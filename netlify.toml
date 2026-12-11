@@ -1,0 +1,17 @@
+# Axlion — Netlify hosts only. No secrets in this file, ever.
+# Add secret VALUES in the Netlify UI (Site settings -> Environment variables):
+#   GROQ_API_KEY, ELEVENLABS_API_KEY, KAGGLE_API_TOKEN
+#   (or KAGGLE_USERNAME + KAGGLE_KEY instead of KAGGLE_API_TOKEN)
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

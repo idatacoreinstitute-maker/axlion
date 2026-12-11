@@ -1,0 +1,203 @@
+// Axlion shared types + constants. No secrets ever live in the browser;
+// every Groq / ElevenLabs / Kaggle call goes through a Netlify Function.
+
+export const GROQ_MODELS = [
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+] as const;
+export type GroqModel = (typeof GROQ_MODELS)[number];
+
+export const GROLO_MAX_DURATION_SECONDS = 20;
+export const GROLO_LENGTHS = [5, 10, 15, 20] as const;
+export const GROLO_OVER_LIMIT_MESSAGE =
+  'Grolo clips are limited to 20 seconds for now.';
+
+export type View =
+  | 'comms'
+  | 'cluster'
+  | 'browser'
+  | 'maker'
+  | 'files'
+  | 'terminal'
+  | 'settings';
+
+export interface DisplayMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+}
+
+export interface ApiMessage {
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+  tool_calls?: ToolCall[];
+  tool_call_id?: string;
+  name?: string;
+}
+
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+export interface Chat {
+  id: string;
+  title: string;
+  createdAt: number;
+  messages: DisplayMessage[];
+  api: ApiMessage[];
+}
+
+export type FileKind = 'app' | 'model3d' | 'video' | 'text';
+
+export interface AxlionFile {
+  id: string;
+  name: string;
+  kind: FileKind;
+  content: string;
+  createdAt: number;
+  /** Playable URL for finished Grolo clips. */
+  videoUrl?: string;
+  /** For model3d files: the extruded polygon. */
+  points?: [number, number][];
+  depth?: number;
+}
+
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
+
+export interface GroloJob {
+  id: string;
+  prompt: string;
+  durationSeconds: number;
+  steps: number;
+  dialogue: string;
+  status: JobStatus;
+  createdAt: number;
+  /** Exact error from the backend, shown on the job. Never hidden. */
+  error?: string;
+  /** Real backend job ID, only when the backend actually issued one. */
+  backendJobId?: string;
+  videoUrl?: string;
+}
+
+export interface Preferences {
+  model: GroqModel;
+  spokenReplies: boolean;
+}
+
+export interface SecretStatus {
+  GROQ_API_KEY: boolean;
+  ELEVENLABS_API_KEY: boolean;
+  KAGGLE_API_TOKEN: boolean;
+  KAGGLE_USERNAME: boolean;
+  KAGGLE_KEY: boolean;
+  kaggleReady: boolean;
+}
+
+export interface StatusResponse {
+  app: string;
+  secrets: SecretStatus;
+  groqModels: string[];
+  grolo: {
+    notebook: string;
+    maxDurationSeconds: number;
+    kaggleSubmissionWired: boolean;
+  };
+}
+
+export function uid(): string {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
+
+const PREFIX = 'axlion.';
+
+export function load<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(PREFIX + key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function save(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(PREFIX + key, JSON.stringify(value));
+  } catch {
+    // Storage full/blocked: the app keeps working in-memory.
+  }
+}
+
+export const BACKEND_UNREACHABLE_MESSAGE =
+  'Could not reach the Axlion backend functions (/.netlify/functions/*). ' +
+  'If you are running plain `npm run dev`, the functions are not served — ' +
+  'run `netlify dev` instead, or use the deployed Netlify site. ' +
+  'The server needs these secret names set in Netlify: GROQ_API_KEY, ' +
+  'ELEVENLABS_API_KEY, KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY). ' +
+  'No reply was faked.';
+
+/** POST/GET a Netlify Function and return parsed JSON, or throw an exact error. */
+export async function callFunction<T>(
+  name: string,
+  options: { method?: string; body?: unknown; query?: string } = {},
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/.netlify/functions/${name}${options.query ?? ''}`, {
+      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
+      headers: options.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch {
+    throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+  }
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // e.g. Vite dev server returning index.html for the function path.
+    throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+  }
+  if (!res.ok) {
+    const message =
+      (data as { error?: string })?.error ||
+      `Backend function ${name} failed with status ${res.status}.`;
+    throw new Error(message);
+  }
+  return data as T;
+}
+
+/**
+ * Isometric extrusion of a 2D polygon (points in 0-100 space) into SVG
+ * polygon point strings: back face, side walls, front face.
+ */
+export function extrudePolygon(
+  points: [number, number][],
+  depth: number,
+): { front: string; back: string; sides: string[]; viewBox: string } {
+  const dx = depth * 0.55;
+  const dy = -depth * 0.38;
+  const frontPts = points.map(([x, y]) => [x, y] as [number, number]);
+  const backPts = points.map(([x, y]) => [x + dx, y + dy] as [number, number]);
+  const fmt = (pts: [number, number][]) =>
+    pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const sides: string[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const j = (i + 1) % points.length;
+    sides.push(fmt([frontPts[i], frontPts[j], backPts[j], backPts[i]]));
+  }
+  const all = [...frontPts, ...backPts];
+  const minX = Math.min(...all.map((p) => p[0])) - 6;
+  const minY = Math.min(...all.map((p) => p[1])) - 6;
+  const maxX = Math.max(...all.map((p) => p[0])) + 6;
+  const maxY = Math.max(...all.map((p) => p[1])) + 6;
+  return {
+    front: fmt(frontPts),
+    back: fmt(backPts),
+    sides,
+    viewBox: `${minX} ${minY} ${maxX - minX} ${maxY - minY}`,
+  };
+}
