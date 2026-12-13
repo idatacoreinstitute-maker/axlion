@@ -14,6 +14,7 @@ import {
   load,
   save,
   uid,
+  type AltaAlias,
   type ApiMessage,
   type AxlionFile,
   type BrowseRequest,
@@ -39,6 +40,7 @@ const VIEW_LABELS: Record<View, string> = {
   comms: 'COMMS',
   cluster: 'Model Cluster',
   browser: 'Browser',
+  email: 'Email · Alta',
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
@@ -95,6 +97,12 @@ export default function App() {
   const [browserResult, setBrowserResult] = useState<BrowseResponse | null>(null);
   const [browserLoading, setBrowserLoading] = useState(false);
   const [browserError, setBrowserError] = useState<string | null>(null);
+  // Alta signup email (addy.io aliases)
+  const [aliases, setAliases] = useState<AltaAlias[]>([]);
+  const [aliasesLoading, setAliasesLoading] = useState(false);
+  const [aliasesError, setAliasesError] = useState<string | null>(null);
+  const [aliasDescription, setAliasDescription] = useState('');
+  const [copiedAlias, setCopiedAlias] = useState<string | null>(null);
   // Direct one-touch interaction (Afraz 2026-12-13: "let me go IN let me
   // tap, type, with one touch not buttons to do it"). No scroll buttons,
   // no type field/buttons: tap the head = click, swipe = scroll, typing
@@ -616,6 +624,7 @@ export default function App() {
   // onBeforeInput (that is also the iOS software-keyboard path), so this
   // listener skips it to avoid double-typing.
   useEffect(() => {
+    if (view === 'email') { void loadAliases(); }
     if (view !== 'browser') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -640,6 +649,31 @@ export default function App() {
     // browserKey/browserTypeChars read refs only; rebind per view change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
+
+
+  async function loadAliases() {
+    setAliasesLoading(true); setAliasesError(null);
+    try {
+      const data = await callFunction<{ aliases: AltaAlias[] }>('aliases');
+      setAliases(data.aliases);
+    } catch (err) {
+      setAliasesError(err instanceof Error ? err.message : String(err));
+    } finally { setAliasesLoading(false); }
+  }
+
+  async function createAlias() {
+    setAliasesLoading(true); setAliasesError(null);
+    try {
+      const data = await callFunction<{ alias: AltaAlias }>('aliases', {
+        method: 'POST',
+        body: { description: aliasDescription.trim() || 'Axlion signup' },
+      });
+      setAliases((prev) => [data.alias, ...prev]);
+      setAliasDescription('');
+    } catch (err) {
+      setAliasesError(err instanceof Error ? err.message : String(err));
+    } finally { setAliasesLoading(false); }
+  }
 
   // ---------- Client-side tool execution ----------
 
@@ -706,6 +740,33 @@ export default function App() {
             error: err instanceof Error ? err.message : String(err),
             note: 'The page was not browsed. Report this exact error; do not invent page contents.',
           });
+        }
+      }
+
+      case 'alta_alias': {
+        // Alta: pick an active alias for this site, or create one.
+        const site = String(args.site || 'Axlion signup').slice(0, 100);
+        try {
+          if (args.createNew !== true) {
+            const data = await callFunction<{ aliases: AltaAlias[] }>('aliases');
+            setAliases(data.aliases);
+            const match = data.aliases.find(
+              (a) => a.active && (a.description || '').toLowerCase().includes(site.toLowerCase()),
+            );
+            if (match) {
+              return JSON.stringify({ ok: true, email: match.email, reused: true,
+                note: 'Type this alias into the signup email field, submit, then STOP and ask the user for the verification code and password step. Never invent a password or bypass CAPTCHA.' });
+            }
+          }
+          const created = await callFunction<{ alias: AltaAlias }>('aliases', {
+            method: 'POST', body: { description: site },
+          });
+          setAliases((prev) => [created.alias, ...prev]);
+          return JSON.stringify({ ok: true, email: created.alias.email, reused: false,
+            note: 'Type this alias into the signup email field, submit, then STOP and ask the user for the verification code and password step. Never invent a password or bypass CAPTCHA.' });
+        } catch (err) {
+          return JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err),
+            note: 'Alta alias failed. Report this exact error; do not invent an email address.' });
         }
       }
       case 'build_app': {
@@ -1092,7 +1153,7 @@ export default function App() {
 
         <div className="side-label">AstraOS</div>
         <nav className="side-nav">
-          {(['cluster', 'maker', 'browser', 'terminal', 'files', 'settings'] as View[]).map((v) => (
+          {(['cluster', 'maker', 'browser', 'email', 'terminal', 'files', 'settings'] as View[]).map((v) => (
             <button
               key={v}
               className={`side-item ${view === v ? 'active' : ''}`}
@@ -1582,6 +1643,58 @@ export default function App() {
                   </p>
                 )
               )}
+            </section>
+          </div>
+        )}
+
+
+        {view === 'email' && (
+          <div className="panel-scroll">
+            <section className="panel">
+              <h2>Email · Alta</h2>
+              <p className="muted">
+                Alta is Axlion's signup flow: when a site shows Sign Up, Axlion picks or
+                creates an addy.io alias and enters it in the email field. Mail forwards to
+                your real inbox — Axlion cannot read verification codes itself, so it stops
+                and asks you for the code and the password step. Free addy forwards
+                10MB/month; some sites block alias domains.
+              </p>
+              <form className="field-row" onSubmit={(e) => { e.preventDefault(); void createAlias(); }}>
+                <input className="grow" value={aliasDescription}
+                  onChange={(e) => setAliasDescription(e.target.value)}
+                  placeholder="What is this alias for? (optional)"
+                  aria-label="Alias description" />
+                <button className="primary-button" type="submit" disabled={aliasesLoading}>
+                  {aliasesLoading ? 'Working…' : 'New alias'}
+                </button>
+              </form>
+              {aliasesError && <p className="error-note" role="alert">{aliasesError}</p>}
+              {aliasesLoading && aliases.length === 0 && <p className="muted">Loading aliases…</p>}
+              {!aliasesLoading && !aliasesError && aliases.length === 0 && (
+                <p className="muted">No aliases yet. Create one above.</p>
+              )}
+              <div className="alias-list">
+                {aliases.map((a) => (
+                  <div key={a.id ?? a.email} className="alias-row">
+                    <div className="alias-main">
+                      <span className="alias-email">{a.email}</span>
+                      <span className={a.active ? 'badge badge-ok' : 'badge badge-unknown'}>
+                        {a.active ? 'active' : 'inactive'}
+                      </span>
+                    </div>
+                    <div className="alias-sub muted">
+                      {a.description || 'No description'} · {a.emails_forwarded} forwarded
+                    </div>
+                    <button className="ghost-button" type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(a.email);
+                        setCopiedAlias(a.email);
+                      }}>
+                      {copiedAlias === a.email ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                ))}
+              </div>
             </section>
           </div>
         )}

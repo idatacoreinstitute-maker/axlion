@@ -9,6 +9,7 @@ import { handler as voice } from '../netlify/functions/voice.mjs';
 import { handler as groloSubmit } from '../netlify/functions/grolo-submit.mjs';
 import { handler as groloStatus } from '../netlify/functions/grolo-status.mjs';
 import { handler as browse } from '../netlify/functions/browse.mjs';
+import { handler as aliases } from '../netlify/functions/aliases.mjs';
 
 const HANDLERS = {
   status,
@@ -16,6 +17,7 @@ const HANDLERS = {
   chat,
   voice,
   browse,
+  aliases,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
 };

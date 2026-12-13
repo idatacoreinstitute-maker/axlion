@@ -43,6 +43,7 @@ export function secretStatus(env = process.env) {
     KAGGLE_API_TOKEN: kaggleToken,
     KAGGLE_USERNAME: Boolean(env.KAGGLE_USERNAME),
     KAGGLE_KEY: Boolean(env.KAGGLE_KEY),
+    ADDY_API_KEY: Boolean(env.ADDY_API_KEY),
     kaggleReady: kaggleToken || kagglePair,
   };
 }

@@ -17,6 +17,7 @@ export type View =
   | 'comms'
   | 'cluster'
   | 'browser'
+  | 'email'
   | 'maker'
   | 'files'
   | 'terminal'
@@ -93,6 +94,7 @@ export interface SecretStatus {
   KAGGLE_API_TOKEN: boolean;
   KAGGLE_USERNAME: boolean;
   KAGGLE_KEY: boolean;
+  ADDY_API_KEY?: boolean;
   kaggleReady: boolean;
 }
 
@@ -297,4 +299,12 @@ export function extrudePolygon(
     sides,
     viewBox: `${minX} ${minY} ${maxX - minX} ${maxY - minY}`,
   };
+}
+
+export interface AltaAlias {
+  id: string | null;
+  email: string;
+  active: boolean;
+  description: string | null;
+  emails_forwarded: number;
 }

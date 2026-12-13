@@ -60,6 +60,7 @@ variables**, then redeploy.
    | `GROQ_API_KEY` | Chat/tool models |
    | `ELEVENLABS_API_KEY` | Character voice, spoken replies |
    | `KAGGLE_API_TOKEN` | Grolo notebook runs (or `KAGGLE_USERNAME` + `KAGGLE_KEY` instead) |
+   | `ADDY_API_KEY` | Alta signup aliases (addy.io API token) |
    | `AXLION_ACCESS_CODE` | **Required.** Security code only authorized people know. Axlion shows a lock screen before the first message; chat/voice/Grolo require the code. If it is not set, Axlion stays locked with a setup message — it never opens silently. Set it in Vercel env vars and redeploy. Never put the code in the repo or chat |
 
 Then open **Settings** or **Model Cluster** in Axlion — the names-only
@@ -73,7 +74,7 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   (400/404/429/503); auth errors are reported exactly, never masked. Order:
   `openai/gpt-oss-20b` (picker in the COMMS header).
 - Tools: `inspect_system`, `open_app`, `browse_page` (accountless headless
-  Chromium, below),
+  Chromium, below), `alta_alias` (Alta signup email, below),
   `build_app`, `generate_3d` (2D polygon extruded to a 3D mesh, Live Maker
   preview, saved to Files), `generate_video`, `list_files`, `read_file`,
   `delete_app` (user confirmation first), `set_preferences`,
@@ -199,3 +200,28 @@ status/output parsing.
   (except `.env.example`, names only), never a `VITE_` prefix on a secret.
 - Missing secret → error naming the exact secret, names only, never values.
 - Names-only status panel in Settings + Model Cluster.
+
+
+## Alta: signup email (addy.io aliases)
+
+Alta is Axlion's alt-signup flow, like OAuth but with an alias: when a
+`browse_page` result shows Sign Up / an email field, Axlion calls
+`alta_alias` (picks an active addy.io alias for that site, or creates one
+with the site name as description), types it into the email field via the
+headless browser, and submits. Then it **stops** and asks Afraz for the
+verification code and password step — it never invents a password, never
+bypasses a CAPTCHA, and never claims an account exists until the site
+confirms it.
+
+- Backend: `/api/aliases` (security-gated) → `https://app.addy.io/api/v1/aliases`
+  with `ADDY_API_KEY` bearer, server-side only. Missing key returns an exact
+  503 naming `ADDY_API_KEY`. Only id/email/active/description/forwarded
+  counts are returned; the key is never returned or logged.
+- AstraOS **Email · Alta** window lists aliases, creates new ones, copies.
+- Honest limits: mail forwards to Afraz's real inbox — Axlion cannot read
+  verification codes itself. Free addy forwards 10MB/month, no replies.
+  Some sites block alias domains; that error is reported exactly.
+- Setup: add `ADDY_API_KEY` (addy.io Settings → API token) in Vercel
+  Project settings → Environment Variables (Production), then redeploy.
+  The Muse secure-connector credential cannot be extracted into Vercel;
+  Afraz pastes the same key there himself.

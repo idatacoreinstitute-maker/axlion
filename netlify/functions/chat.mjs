@@ -9,7 +9,7 @@ import { json, parseBody, missingSecret, accessGate, GROQ_MODELS } from '../lib/
 const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant inside AstraOS.
 Be clear, warm, and concise. Use tools when they genuinely help.
 
-Tools available: inspect_system, open_app, browse_page, build_app, generate_3d,
+Tools available: inspect_system, open_app, browse_page, alta_alias, build_app, generate_3d,
 generate_video, list_files, read_file, delete_app, set_preferences, run_terminal.
 
 Rules:
@@ -21,6 +21,15 @@ Rules:
   in the Browser window. Each action reloads the page; nothing persists.
   Never claim to be logged in anywhere. run_terminal is SIMULATED; say so
   plainly if asked. Never invent page contents or terminal output.
+- ALTA signup flow: when a browse_page result shows a Sign Up page or an
+  email field and the user wants an account, initiate Alta — call alta_alias
+  with the site name as description (it picks/creates an addy.io alias),
+  then browse_page type that alias into the email field and submit. Then STOP
+  and ask the user for the verification code (it forwards to their real
+  inbox; you cannot read it) and for the password step — the user sets/types
+  the password himself in the Browser window. NEVER invent a password, never
+  bypass a CAPTCHA, never claim an account was created until the site itself
+  confirms it. Some sites block alias domains; report that exactly if shown.
 - delete_app always needs the user's confirmation first (the client enforces this).
 - generate_video (Grolo) is limited to 20 seconds max for now. Lengths: 5, 10, 15, 20.
   It is a queued Kaggle T4 x2 job (Wan2.1-T2V-14B) and takes a long time
@@ -51,7 +60,7 @@ const TOOLS = [
         properties: {
           app: {
             type: 'string',
-            enum: ['comms', 'cluster', 'browser', 'maker', 'files', 'terminal', 'settings'],
+            enum: ['comms', 'cluster', 'browser', 'email', 'maker', 'files', 'terminal', 'settings'],
             description: 'Which panel to open.',
           },
         },
@@ -89,6 +98,23 @@ const TOOLS = [
           scrollY: { type: 'number', description: 'Absolute page scroll offset in px.' },
         },
         required: ['url'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'alta_alias',
+      description:
+        'Alta: pick or create an addy.io alias email for signing up on a site. Returns the alias email to type into the signup email field. Mail forwards to the user real inbox; Axlion cannot read verification codes.',
+      parameters: {
+        type: 'object',
+        properties: {
+          site: { type: 'string', description: 'Site name the alias is for, used as description.' },
+          createNew: { type: 'boolean', description: 'Create a fresh alias instead of reusing an active one for this site. Default false.' },
+        },
+        required: ['site'],
         additionalProperties: false,
       },
     },
