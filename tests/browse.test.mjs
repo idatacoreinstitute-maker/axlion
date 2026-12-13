@@ -115,6 +115,34 @@ test('normalizeBrowseRequest: type needs text + target, text capped', () => {
   assert.equal(request.submit, true);
 });
 
+test('normalizeBrowseRequest: key action accepts named keys, rejects others', () => {
+  for (const key of ['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowDown']) {
+    const { request } = normalizeBrowseRequest({
+      url: 'https://example.com',
+      action: 'key',
+      key,
+      x: 100,
+      y: 200,
+    });
+    assert.equal(request.key, key);
+    assert.equal(request.x, 100);
+  }
+  assert.match(
+    normalizeBrowseRequest({ url: 'https://example.com', action: 'key', key: 'F12' }).error,
+    /key must be one of/,
+  );
+  assert.match(
+    normalizeBrowseRequest({ url: 'https://example.com', action: 'key' }).error,
+    /key must be one of/,
+  );
+  // Key without a target is allowed (arrows/Escape on the page itself).
+  assert.equal(
+    normalizeBrowseRequest({ url: 'https://example.com', action: 'key', key: 'Escape' })
+      .request.key,
+    'Escape',
+  );
+});
+
 test('normalizeBrowseRequest: unknown action rejected exactly', () => {
   assert.match(
     normalizeBrowseRequest({ url: 'https://example.com', action: 'login' }).error,

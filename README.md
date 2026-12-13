@@ -91,8 +91,12 @@ The AI has a headless browser; Afraz sees the head. `POST /api/browse`
 (`puppeteer-core` + `@sparticuz/chromium`, 1280x800), loads the page,
 optionally clicks / types / scrolls, and returns a JPEG screenshot plus
 title, text excerpt, and links. The screenshot renders in the AstraOS
-Browser window — click it to click the page, scroll with the buttons,
-click a field then type into it, or click a listed link. In COMMS, the
+Browser window — direct one-touch, no buttons or type field: **tap to
+click, swipe to scroll, type to type**. Tapping the head clicks that
+point in the page (with a tap ripple) and opens the device keyboard via
+a transparent overlay input; keystrokes batch (~600ms) and replay into
+the tapped field. Physical keyboard keys go straight to the page while
+the Browser window is open. In COMMS, the
 model's `browse_page` tool drives the same engine and the screenshot
 shows in the Browser window.
 

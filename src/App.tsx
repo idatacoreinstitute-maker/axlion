@@ -95,8 +95,32 @@ export default function App() {
   const [browserResult, setBrowserResult] = useState<BrowseResponse | null>(null);
   const [browserLoading, setBrowserLoading] = useState(false);
   const [browserError, setBrowserError] = useState<string | null>(null);
-  const [browserTypeText, setBrowserTypeText] = useState('');
-  const [browserLastClick, setBrowserLastClick] = useState<{ x: number; y: number } | null>(null);
+  // Direct one-touch interaction (Afraz 2026-12-13: "let me go IN let me
+  // tap, type, with one touch not buttons to do it"). No scroll buttons,
+  // no type field/buttons: tap the head = click, swipe = scroll, typing
+  // (physical keyboard or the device keyboard from a transparent input
+  // overlay) goes straight to the page. Stateless honesty: every action
+  // reloads the page in a fresh server Chromium and takes a few seconds,
+  // so typed text is kept in a client buffer and replayed in full on
+  // each batch — the page field itself does not persist between actions.
+  const [browserTap, setBrowserTap] = useState<{ xPct: number; yPct: number; id: number } | null>(
+    null,
+  );
+  const [browserDragY, setBrowserDragY] = useState(0);
+  const browserResultRef = useRef<BrowseResponse | null>(null);
+  const browserBusyRef = useRef(false);
+  const browserPendingRef = useRef<BrowseRequest | null>(null);
+  const browserFocusRef = useRef<{ x: number; y: number } | null>(null);
+  const browserTypedRef = useRef('');
+  const browserTypeTimerRef = useRef<number | null>(null);
+  const browserPointerRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    rect: DOMRect;
+    moved: boolean;
+  } | null>(null);
+  const browserKeyInputRef = useRef<HTMLInputElement>(null);
 
   // Simulated panel
 
@@ -429,6 +453,7 @@ export default function App() {
       const data = await callFunction<BrowseResponse>('browse', {
         body: { ...request, url },
       });
+      browserResultRef.current = data;
       setBrowserResult(data);
       setBrowserUrl(data.url);
       return data;
@@ -441,24 +466,180 @@ export default function App() {
     }
   }
 
-  function browseCurrent(action: BrowseRequest['action'], extra: Partial<BrowseRequest> = {}) {
-    const url = browserResult?.url || browserUrl;
-    void runBrowse({
-      url,
-      action,
-      scrollY: browserResult?.scrollY ?? 0,
-      ...extra,
-    }).catch(() => null); // exact error already shown in the window
+  // One Chromium launch at a time. Rapid taps/swipes/keystrokes queue
+  // latest-only instead of firing overlapping launches.
+  function queueBrowse(request: BrowseRequest) {
+    if (browserBusyRef.current) {
+      browserPendingRef.current = request;
+      return;
+    }
+    browserBusyRef.current = true;
+    void (async () => {
+      let next: BrowseRequest | null = request;
+      while (next) {
+        await runBrowse(next).catch(() => null); // exact error shown in window
+        next = browserPendingRef.current;
+        browserPendingRef.current = null;
+      }
+      browserBusyRef.current = false;
+    })();
   }
 
-  function onScreenshotClick(e: React.MouseEvent<HTMLImageElement>) {
-    if (browserLoading || !browserResult) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.round(((e.clientX - rect.left) / rect.width) * BROWSER_VIEWPORT.width);
-    const y = Math.round(((e.clientY - rect.top) / rect.height) * BROWSER_VIEWPORT.height);
-    setBrowserLastClick({ x, y });
+  function browseCurrent(action: BrowseRequest['action'], extra: Partial<BrowseRequest> = {}) {
+    const current = browserResultRef.current;
+    if (!current) return;
+    queueBrowse({
+      url: current.url,
+      action,
+      scrollY: current.scrollY,
+      ...extra,
+    });
+  }
+
+  function resetBrowserTyping() {
+    browserTypedRef.current = '';
+    if (browserTypeTimerRef.current) {
+      window.clearTimeout(browserTypeTimerRef.current);
+      browserTypeTimerRef.current = null;
+    }
+  }
+
+  // Typed characters batch for ~600ms, then the FULL buffer is replayed
+  // into the tapped field (stateless reload: the field starts empty
+  // server-side every action, so replay is what makes typing stick).
+  function scheduleTypedFlush() {
+    if (browserTypeTimerRef.current) window.clearTimeout(browserTypeTimerRef.current);
+    browserTypeTimerRef.current = window.setTimeout(() => {
+      browserTypeTimerRef.current = null;
+      const focus = browserFocusRef.current;
+      if (!focus || !browserTypedRef.current) return;
+      browseCurrent('type', { ...focus, text: browserTypedRef.current });
+    }, 600);
+  }
+
+  function browserTypeChars(chars: string) {
+    if (!browserFocusRef.current || !chars) return;
+    browserTypedRef.current = (browserTypedRef.current + chars).slice(0, 500);
+    scheduleTypedFlush();
+  }
+
+  function browserKey(key: string) {
+    const focus = browserFocusRef.current;
+    if (key === 'Enter') {
+      if (browserTypeTimerRef.current) {
+        window.clearTimeout(browserTypeTimerRef.current);
+        browserTypeTimerRef.current = null;
+      }
+      if (focus && browserTypedRef.current) {
+        browseCurrent('type', { ...focus, text: browserTypedRef.current, submit: true });
+        resetBrowserTyping();
+        browserFocusRef.current = null;
+      } else {
+        browseCurrent('key', { key, ...(focus ?? {}) });
+      }
+      return;
+    }
+    if (key === 'Backspace') {
+      if (browserTypedRef.current) {
+        browserTypedRef.current = browserTypedRef.current.slice(0, -1);
+        if (browserTypedRef.current) scheduleTypedFlush();
+        else if (focus) browseCurrent('click', { ...focus }); // show cleared field
+      } else {
+        browseCurrent('key', { key, ...(focus ?? {}) });
+      }
+      return;
+    }
+    browseCurrent('key', { key, ...(focus ?? {}) });
+  }
+
+  // Tap = click, swipe/drag = scroll. Pointer Events cover touch + mouse
+  // in one path; movement over the threshold turns a tap into a swipe.
+  function onHeadPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (!browserResultRef.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    browserPointerRef.current = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      rect: e.currentTarget.getBoundingClientRect(),
+      moved: false,
+    };
+  }
+
+  function onHeadPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const p = browserPointerRef.current;
+    if (!p || p.id !== e.pointerId) return;
+    const dy = e.clientY - p.startY;
+    if (Math.abs(dy) > 10 || Math.abs(e.clientX - p.startX) > 10) p.moved = true;
+    if (p.moved) setBrowserDragY(dy);
+  }
+
+  function onHeadPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    const p = browserPointerRef.current;
+    browserPointerRef.current = null;
+    setBrowserDragY(0);
+    const current = browserResultRef.current;
+    if (!p || p.id !== e.pointerId || !current) return;
+    if (p.moved) {
+      // Swipe: drag up scrolls down. Scale screen px to page px.
+      const dyPage = Math.round(((e.clientY - p.startY) / p.rect.height) * BROWSER_VIEWPORT.height);
+      if (dyPage !== 0) {
+        browseCurrent('scroll', { scrollY: Math.max(0, current.scrollY - dyPage) });
+      }
+      return;
+    }
+    // Tap: click that exact point in the page, remember it as the typing
+    // focus, and focus the transparent overlay input in this same user
+    // gesture so the iOS/Android keyboard opens for direct typing.
+    const xPct = (e.clientX - p.rect.left) / p.rect.width;
+    const yPct = (e.clientY - p.rect.top) / p.rect.height;
+    const x = Math.round(xPct * BROWSER_VIEWPORT.width);
+    const y = Math.round(yPct * BROWSER_VIEWPORT.height);
+    browserFocusRef.current = { x, y };
+    resetBrowserTyping();
+    setBrowserTap({ xPct: xPct * 100, yPct: yPct * 100, id: Date.now() });
+    browserKeyInputRef.current?.focus({ preventScroll: true });
     browseCurrent('click', { x, y });
   }
+
+  function onHeadWheel(e: React.WheelEvent<HTMLDivElement>) {
+    const current = browserResultRef.current;
+    if (!current) return;
+    browseCurrent('scroll', {
+      scrollY: Math.max(0, current.scrollY + Math.round(e.deltaY)),
+    });
+  }
+
+  // Physical keyboard: while the Browser window is open and the user is
+  // not typing in the address bar, keys go straight to the page. The
+  // transparent overlay input handles its own keystrokes via
+  // onBeforeInput (that is also the iOS software-keyboard path), so this
+  // listener skips it to avoid double-typing.
+  useEffect(() => {
+    if (view !== 'browser') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target === browserKeyInputRef.current) return;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!browserResultRef.current) return;
+      const named = [
+        'Enter', 'Backspace', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown',
+        'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Delete',
+      ];
+      if (named.includes(e.key)) {
+        e.preventDefault();
+        browserKey(e.key);
+      } else if (e.key.length === 1) {
+        e.preventDefault();
+        browserTypeChars(e.key);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // browserKey/browserTypeChars read refs only; rebind per view change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   // ---------- Client-side tool execution ----------
 
@@ -492,7 +673,7 @@ export default function App() {
         // Real accountless headless Chromium server-side. The screenshot
         // ("the head") shows in the Browser window; title/text/links go
         // back to the model as untrusted reference data, never instructions.
-        const action = (['goto', 'click', 'type', 'scroll'] as const).includes(
+        const action = (['goto', 'click', 'type', 'scroll', 'key'] as const).includes(
           args.action as never,
         )
           ? (args.action as BrowseRequest['action'])
@@ -504,6 +685,7 @@ export default function App() {
             action,
             selector: typeof args.selector === 'string' ? args.selector : undefined,
             text: typeof args.text === 'string' ? args.text : undefined,
+            key: typeof args.key === 'string' ? args.key : undefined,
             submit: args.submit === true,
             scrollY: typeof args.scrollY === 'number' ? args.scrollY : 0,
           });
@@ -1249,7 +1431,7 @@ export default function App() {
               <h2>Browser</h2>
               <p className="muted">
                 Accountless headless browser engine: the AI drives a headless Chromium on the
-                server, and you see the head — the rendered page below — and can control it too.
+                server, and you see the head — go IN and control the page directly below.
                 Fresh clean profile every action; no Google or account session at all, no login,
                 no cookies stored. Each action reloads the page on the server, so it takes a
                 few seconds and nothing persists between actions.
@@ -1258,7 +1440,8 @@ export default function App() {
                 className="field-row"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  setBrowserLastClick(null);
+                  browserFocusRef.current = null;
+                  resetBrowserTyping();
                   void runBrowse({ url: browserUrl, action: 'goto', scrollY: 0 }).catch(() => null);
                 }}
               >
@@ -1275,7 +1458,6 @@ export default function App() {
               </form>
 
               {browserError && <p className="error-note" role="alert">{browserError}</p>}
-              {browserLoading && <p className="muted">Headless Chromium is loading the page…</p>}
 
               {browserResult ? (
                 <>
@@ -1283,78 +1465,86 @@ export default function App() {
                     <strong>{browserResult.title || '(no title)'}</strong>
                     <span className="muted small"> · {browserResult.url}</span>
                   </p>
-                  <div className="browser-head">
+                  {/* Direct one-touch head: tap = click, swipe = scroll,
+                      typing goes straight to the page. The transparent
+                      input overlay exists only so the device keyboard
+                      opens on tap — it is not a visible field. */}
+                  <div
+                    className={`browser-head${browserLoading ? ' browser-head-loading' : ''}`}
+                    onPointerDown={onHeadPointerDown}
+                    onPointerMove={onHeadPointerMove}
+                    onPointerUp={onHeadPointerUp}
+                    onPointerCancel={() => {
+                      browserPointerRef.current = null;
+                      setBrowserDragY(0);
+                    }}
+                    onWheel={onHeadWheel}
+                    role="application"
+                    aria-label="Web page — tap to click, swipe to scroll, type to type"
+                  >
                     <img
                       src={`data:${browserResult.screenshotContentType};base64,${browserResult.screenshotBase64}`}
-                      alt={`Screenshot of ${browserResult.title || browserResult.url} — click to click the page`}
-                      onClick={onScreenshotClick}
-                      style={{ cursor: browserLoading ? 'wait' : 'pointer' }}
+                      alt={`Screenshot of ${browserResult.title || browserResult.url}`}
+                      draggable={false}
+                      style={{
+                        transform: browserDragY ? `translateY(${browserDragY}px)` : undefined,
+                      }}
                     />
-                  </div>
-                  <p className="muted small">
-                    Click the screenshot to click the page. Scroll offset: {browserResult.scrollY}px.
-                  </p>
-                  <div className="field-row browser-controls">
-                    <button
-                      className="ghost-button"
-                      disabled={browserLoading}
-                      onClick={() =>
-                        browseCurrent('scroll', {
-                          scrollY: Math.max(0, browserResult.scrollY - 600),
-                        })
-                      }
-                    >
-                      ↑ Scroll up
-                    </button>
-                    <button
-                      className="ghost-button"
-                      disabled={browserLoading}
-                      onClick={() =>
-                        browseCurrent('scroll', { scrollY: browserResult.scrollY + 600 })
-                      }
-                    >
-                      ↓ Scroll down
-                    </button>
+                    {browserTap && (
+                      <span
+                        key={browserTap.id}
+                        className="browser-tap-ripple"
+                        style={{ left: `${browserTap.xPct}%`, top: `${browserTap.yPct}%` }}
+                      />
+                    )}
+                    {browserLoading && <span className="browser-shimmer" aria-hidden="true" />}
                     <input
-                      className="grow"
-                      value={browserTypeText}
-                      onChange={(e) => setBrowserTypeText(e.target.value)}
-                      placeholder={
-                        browserLastClick
-                          ? 'Type into the field you clicked…'
-                          : 'Click a field in the screenshot first, then type here'
-                      }
-                      aria-label="Type into page"
+                      ref={browserKeyInputRef}
+                      className="browser-key-overlay"
+                      type="text"
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      autoComplete="off"
+                      spellCheck={false}
+                      enterKeyHint="go"
+                      aria-label="Type into the page"
+                      onBeforeInput={(e) => {
+                        const ev = e.nativeEvent as InputEvent;
+                        if (ev.inputType === 'insertText' && ev.data) {
+                          e.preventDefault();
+                          browserTypeChars(ev.data);
+                        } else if (ev.inputType === 'deleteContentBackward') {
+                          e.preventDefault();
+                          browserKey('Backspace');
+                        } else if (ev.inputType === 'insertLineBreak') {
+                          e.preventDefault();
+                          browserKey('Enter');
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        // Physical keyboard in the overlay: named keys
+                        // here, printable chars via onBeforeInput.
+                        const named = [
+                          'Enter', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown',
+                          'ArrowLeft', 'ArrowRight', 'Home', 'End',
+                          'PageUp', 'PageDown', 'Delete',
+                        ];
+                        if (named.includes(e.key)) {
+                          e.preventDefault();
+                          browserKey(e.key);
+                        }
+                        // Backspace arrives via deleteContentBackward.
+                      }}
                     />
-                    <button
-                      className="ghost-button"
-                      disabled={browserLoading || !browserTypeText || !browserLastClick}
-                      onClick={() =>
-                        browserLastClick &&
-                        browseCurrent('type', { ...browserLastClick, text: browserTypeText })
-                      }
-                    >
-                      Type
-                    </button>
-                    <button
-                      className="ghost-button"
-                      disabled={browserLoading || !browserTypeText || !browserLastClick}
-                      onClick={() =>
-                        browserLastClick &&
-                        browseCurrent('type', {
-                          ...browserLastClick,
-                          text: browserTypeText,
-                          submit: true,
-                        })
-                      }
-                    >
-                      Type + Enter
-                    </button>
                   </div>
+                  <p className="muted small browser-hint">
+                    Tap to click · swipe to scroll · type to type
+                    {browserLoading ? ' · loading…' : ''}
+                  </p>
 
                   {browserResult.links.length > 0 && (
-                    <>
-                      <h3 className="queue-title">Links on this page</h3>
+                    <details className="browser-links-details">
+                      <summary>Links on this page</summary>
                       <ul className="browser-links">
                         {browserResult.links.map((link) => (
                           <li key={link.href}>
@@ -1362,7 +1552,8 @@ export default function App() {
                               className="browser-link"
                               disabled={browserLoading}
                               onClick={() => {
-                                setBrowserLastClick(null);
+                                browserFocusRef.current = null;
+                                resetBrowserTyping();
                                 void runBrowse({ url: link.href, action: 'goto', scrollY: 0 }).catch(
                                   () => null,
                                 );
@@ -1374,13 +1565,13 @@ export default function App() {
                           </li>
                         ))}
                       </ul>
-                    </>
+                    </details>
                   )}
                   {browserResult.text && (
-                    <>
-                      <h3 className="queue-title">Page text (what the AI sees)</h3>
+                    <details className="browser-links-details">
+                      <summary>Page text (what the AI sees)</summary>
                       <pre className="file-content">{browserResult.text}</pre>
-                    </>
+                    </details>
                   )}
                 </>
               ) : (

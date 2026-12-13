@@ -279,15 +279,56 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .gate-unlock { margin-top: 0.5rem; padding: 0.8rem 1.2rem; }
 .gate-unlock:disabled { opacity: 0.35; cursor: default; }
 
-/* Accountless headless browser: the screenshot is "the head" */
+/* Accountless headless browser: the screenshot is "the head".
+   Direct one-touch: tap = click, swipe = scroll, type = type.
+   No scroll/type buttons or visible type field. */
 .browser-panel { max-width: 1080px; }
 .browser-title { margin: 1.25rem 0 0.6rem; line-height: 1.5; word-break: break-word; }
 .browser-head {
+  position: relative;
   border: 1px solid var(--border); border-radius: var(--radius);
   overflow: hidden; background: var(--surface); box-shadow: var(--shadow);
+  touch-action: none; /* swipes on the head scroll the PAGE, not the panel */
+  cursor: pointer; user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
-.browser-head img { display: block; width: 100%; height: auto; }
-.browser-controls { margin-top: 0.75rem; align-items: center; }
+.browser-head img {
+  display: block; width: 100%; height: auto; pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.browser-head-loading img { opacity: 0.72; }
+.browser-head-loading { cursor: progress; }
+/* Transparent overlay: exists only so tapping the head opens the device
+   keyboard and keystrokes forward to the page. Not a visible field. */
+.browser-key-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; border: none; outline: none; background: transparent;
+  color: transparent; caret-color: transparent;
+  font-size: 16px; /* stops iOS focus zoom */
+  touch-action: none;
+}
+.browser-tap-ripple {
+  position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+  border-radius: 50%; border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none; animation: browser-ripple 0.55s ease-out forwards;
+}
+@keyframes browser-ripple {
+  from { transform: scale(0.35); opacity: 1; }
+  to { transform: scale(1.25); opacity: 0; }
+}
+.browser-shimmer {
+  position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.35) 50%, transparent 70%);
+  background-size: 200% 100%; animation: browser-shimmer 1.2s linear infinite;
+}
+@keyframes browser-shimmer {
+  from { background-position: 180% 0; }
+  to { background-position: -80% 0; }
+}
+.browser-hint { margin-top: 0.5rem; text-align: center; }
+.browser-links-details { margin-top: 0.75rem; }
+.browser-links-details summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .browser-links { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .browser-link {
   text-align: left; width: 100%; padding: 0.5rem 0.7rem; border: none; border-radius: 10px;

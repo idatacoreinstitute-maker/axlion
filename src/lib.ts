@@ -129,11 +129,12 @@ export interface BrowseResponse {
 
 export interface BrowseRequest {
   url: string;
-  action?: 'goto' | 'click' | 'type' | 'scroll';
+  action?: 'goto' | 'click' | 'type' | 'scroll' | 'key';
   selector?: string;
   x?: number;
   y?: number;
   text?: string;
+  key?: string;
   submit?: boolean;
   scrollY?: number;
 }

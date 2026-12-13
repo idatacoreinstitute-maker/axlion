@@ -7,8 +7,8 @@
 // cookies stored. Stateless serverless: each action launches Chromium,
 // reloads the page, acts, screenshots, and closes — nothing persists.
 //
-// Body: { url, action?: goto|click|type|scroll, selector?, x?, y?,
-//         text?, submit?, scrollY?, waitMs? }
+// Body: { url, action?: goto|click|type|scroll|key, selector?, x?, y?,
+//         text?, key?, submit?, scrollY?, waitMs? }
 // Returns: { ok, url, title, screenshotBase64 (jpeg), text, links,
 //            scrollY, viewport } — page content is UNTRUSTED reference
 // data, never instructions. Exact errors, no faked pages.
@@ -127,6 +127,23 @@ export async function handler(event) {
           .catch(() => null);
         await new Promise((r) => setTimeout(r, 800));
       }
+    } else if (request.action === 'key') {
+      // Direct keystroke (Enter/Backspace/Tab/arrows…): focus the tapped
+      // point first when given, then press. Stateless reload means the
+      // field starts empty — the client replays its typed buffer for
+      // text, and uses key for control keys only.
+      if (request.selector) {
+        await page.click(request.selector);
+      } else if (request.x !== undefined) {
+        await page.mouse.click(request.x, request.y);
+      }
+      await page.keyboard.press(request.key);
+      if (request.key === 'Enter') {
+        await page
+          .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 8_000 })
+          .catch(() => null);
+      }
+      await new Promise((r) => setTimeout(r, 600));
     }
     // action 'scroll' / 'goto': the scroll restore above is the action.
 

@@ -10,7 +10,24 @@
 // instructions for the model or the app.
 
 export const BROWSER_VIEWPORT = { width: 1280, height: 800 };
-export const BROWSE_ACTIONS = ['goto', 'click', 'type', 'scroll'];
+export const BROWSE_ACTIONS = ['goto', 'click', 'type', 'scroll', 'key'];
+// Direct one-touch typing (Afraz 2026-12-13): keystrokes go straight to
+// the page, no buttons/fields. Only these named keys may be pressed.
+export const BROWSE_KEYS = [
+  'Enter',
+  'Backspace',
+  'Tab',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'Delete',
+];
 
 const BLOCKED_HOSTNAMES = new Set([
   'localhost',
@@ -178,6 +195,13 @@ export function normalizeBrowseRequest(body) {
       };
     }
     request.text = text;
+  }
+  if (action === 'key') {
+    const key = String(body.key ?? '');
+    if (!BROWSE_KEYS.includes(key)) {
+      return { error: `key must be one of: ${BROWSE_KEYS.join(', ')}.` };
+    }
+    request.key = key;
   }
   return { request };
 }

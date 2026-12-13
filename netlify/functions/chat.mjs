@@ -72,11 +72,19 @@ const TOOLS = [
           url: { type: 'string', description: 'Full http/https URL to load.' },
           action: {
             type: 'string',
-            enum: ['goto', 'click', 'type', 'scroll'],
-            description: 'Default goto. click/type need a selector; scroll uses scrollY.',
+            enum: ['goto', 'click', 'type', 'scroll', 'key'],
+            description: 'Default goto. click/type need a selector; scroll uses scrollY; key presses a named key.',
           },
-          selector: { type: 'string', description: 'CSS selector for click/type.' },
+          selector: { type: 'string', description: 'CSS selector for click/type/key.' },
           text: { type: 'string', description: 'Text to type (action=type).' },
+          key: {
+            type: 'string',
+            enum: [
+              'Enter', 'Backspace', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown',
+              'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Delete',
+            ],
+            description: 'Named key to press (action=key).',
+          },
           submit: { type: 'boolean', description: 'Press Enter after typing.' },
           scrollY: { type: 'number', description: 'Absolute page scroll offset in px.' },
         },
