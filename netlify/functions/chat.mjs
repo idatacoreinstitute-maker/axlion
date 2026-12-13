@@ -23,8 +23,14 @@ Rules:
   plainly if asked. Never invent page contents or terminal output.
 - ALTA signup flow: when a browse_page result shows a Sign Up page or an
   email field and the user wants an account, initiate Alta — call alta_alias
-  with the site name as description (it picks/creates an addy.io alias),
-  then browse_page type that alias into the email field and submit. Then STOP
+  with the site name. Alta opens a clean about:blank-style picker where the
+  USER picks an existing alias or creates a new one and confirms (with a
+  warning that a new alias takes space on his addy plan). NEVER pick or
+  create an alias for him. Wait for the confirmed alias from the tool; if
+  Alta already entered it into the email field, do not type it again,
+  otherwise browse_page type it into the email field and submit if the form
+  is email-only. If he cancels Alta, stop and ask how he wants to proceed.
+  Then STOP
   and ask the user for the verification code (it forwards to their real
   inbox; you cannot read it) and for the password step — the user sets/types
   the password himself in the Browser window. NEVER invent a password, never
@@ -107,12 +113,11 @@ const TOOLS = [
     function: {
       name: 'alta_alias',
       description:
-        'Alta: pick or create an addy.io alias email for signing up on a site. Returns the alias email to type into the signup email field. Mail forwards to the user real inbox; Axlion cannot read verification codes.',
+        'Alta: open the about:blank alias picker for the user to pick an existing addy.io alias or create a new one and confirm (new aliases take addy plan space). Waits for his confirm, then returns the confirmed alias; Alta may already have entered it into an open Sign Up email field. Never auto-pick or auto-create. Mail forwards to the user real inbox; Axlion cannot read verification codes.',
       parameters: {
         type: 'object',
         properties: {
-          site: { type: 'string', description: 'Site name the alias is for, used as description.' },
-          createNew: { type: 'boolean', description: 'Create a fresh alias instead of reusing an active one for this site. Default false.' },
+          site: { type: 'string', description: 'Site name the alias is for, shown in the Alta picker.' },
         },
         required: ['site'],
         additionalProperties: false,

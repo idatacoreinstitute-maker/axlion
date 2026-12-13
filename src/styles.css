@@ -347,3 +347,31 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .alias-main { display: flex; align-items: center; gap: 0.6rem; flex: 1; min-width: 220px; }
 .alias-email { font-weight: 600; word-break: break-all; }
 .alias-sub { flex: 2; min-width: 180px; font-size: 0.9rem; }
+
+/* Alta picker: clean about:blank-style window, pick + confirm */
+.alta-overlay {
+  position: fixed; inset: 0; z-index: 60; background: rgba(255,255,255,0.92);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 2rem 1rem; overflow-y: auto;
+}
+.alta-panel { width: min(560px, 100%); background: #fff; }
+.alta-blank-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--muted); font-size: 0.85rem; margin: 0 0 1.5rem;
+  border: 1px solid var(--border); border-radius: 999px; padding: 0.45rem 0.9rem;
+  display: inline-block; background: var(--surface);
+}
+.alta-options { display: flex; flex-direction: column; gap: 0.6rem; margin: 1rem 0; }
+.alta-option {
+  display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.85rem 1rem; background: var(--surface); cursor: pointer;
+}
+.alta-option.selected { border-color: var(--accent); background: var(--accent-soft); }
+.alta-description { width: 100%; margin: 0 0 1rem; }
+.alta-warning {
+  border: 1px solid #e8d9a8; background: #fdf6e0; border-radius: var(--radius);
+  padding: 0.85rem 1rem; line-height: 1.55;
+}
+.alta-staged { font-size: 1.15rem; font-weight: 650; word-break: break-all; }
+.alta-actions { display: flex; gap: 0.6rem; justify-content: flex-end; margin-top: 1.25rem; flex-wrap: wrap; }

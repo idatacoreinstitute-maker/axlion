@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ALTA_EMAIL_SELECTOR,
   BROWSER_VIEWPORT,
   GROQ_MODELS,
   GROLO_LENGTHS,
   GROLO_MAX_DURATION_SECONDS,
   GROLO_OVER_LIMIT_MESSAGE,
   LOCK_EVENT,
+  altaConfirmWarning,
+  altaSubmitSafe,
   callFunction,
+  canConfirmAlta,
   clearAccessCode,
   extrudePolygon,
   getStoredAccessCode,
+  looksLikeSignupPage,
   verifyAccessCode,
   load,
   save,
   uid,
   type AltaAlias,
+  type AltaChoice,
   type ApiMessage,
   type AxlionFile,
   type BrowseRequest,
@@ -103,6 +109,22 @@ export default function App() {
   const [aliasesError, setAliasesError] = useState<string | null>(null);
   const [aliasDescription, setAliasDescription] = useState('');
   const [copiedAlias, setCopiedAlias] = useState<string | null>(null);
+  // Alta picker: clean about:blank-style window. Afraz picks an alias and
+  // confirms (with the addy-space warning) — nothing is created or used
+  // without his confirm. A confirmed alias is staged, then entered into
+  // an open Sign Up page's email field automatically.
+  const [altaOpen, setAltaOpen] = useState(false);
+  const [altaSite, setAltaSite] = useState('');
+  const [altaChoice, setAltaChoice] = useState<AltaChoice | null>(null);
+  const [altaStage, setAltaStage] = useState<'pick' | 'confirm' | 'done'>('pick');
+  const [altaBusy, setAltaBusy] = useState(false);
+  const [stagedAlias, setStagedAlias] = useState<AltaAlias | null>(null);
+  const [altaNotice, setAltaNotice] = useState<string | null>(null);
+  const stagedAliasRef = useRef<AltaAlias | null>(null);
+  const altaEnteredKeyRef = useRef<string | null>(null);
+  const altaResolverRef = useRef<
+    ((result: { email: string; entered: boolean } | null) => void) | null
+  >(null);
   // Direct one-touch interaction (Afraz 2026-12-13: "let me go IN let me
   // tap, type, with one touch not buttons to do it"). No scroll buttons,
   // no type field/buttons: tap the head = click, swipe = scroll, typing
@@ -464,6 +486,24 @@ export default function App() {
       browserResultRef.current = data;
       setBrowserResult(data);
       setBrowserUrl(data.url);
+      // Staged Alta alias + a Sign Up page just opened = Axlion enters it,
+      // once per page+alias (the type result is itself a signup page).
+      const staged = stagedAliasRef.current;
+      const enteredKey = staged ? `${data.url}|${staged.email}` : null;
+      if (
+        staged && enteredKey && altaEnteredKeyRef.current !== enteredKey &&
+        request.action === 'goto' && looksLikeSignupPage(data)
+      ) {
+        altaEnteredKeyRef.current = enteredKey;
+        return runBrowse({
+          url: data.url,
+          action: 'type',
+          selector: ALTA_EMAIL_SELECTOR,
+          text: staged.email,
+          submit: altaSubmitSafe(data),
+          scrollY: data.scrollY,
+        });
+      }
       return data;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -661,18 +701,175 @@ export default function App() {
     } finally { setAliasesLoading(false); }
   }
 
-  async function createAlias() {
-    setAliasesLoading(true); setAliasesError(null);
+  function openAlta(site: string) {
+    setAltaSite(site);
+    setAliasDescription(site);
+    setAltaChoice(null);
+    setAltaStage('pick');
+    setAltaNotice(null);
+    setAltaOpen(true);
+    void loadAliases();
+  }
+
+  function cancelAlta() {
+    setAltaOpen(false);
+    setAltaStage('pick');
+    setAltaChoice(null);
+    altaResolverRef.current?.(null);
+    altaResolverRef.current = null;
+  }
+
+  // After Afraz confirms: create the alias only if he picked "new", stage
+  // it, and if a Sign Up page is open in the Browser, enter it into the
+  // email field right away (submit only when the form looks email-only).
+  async function confirmAlta() {
+    if (!canConfirmAlta(altaChoice) || altaBusy) return;
+    setAltaBusy(true);
+    setAliasesError(null);
     try {
-      const data = await callFunction<{ alias: AltaAlias }>('aliases', {
-        method: 'POST',
-        body: { description: aliasDescription.trim() || 'Axlion signup' },
-      });
-      setAliases((prev) => [data.alias, ...prev]);
-      setAliasDescription('');
+      let alias: AltaAlias;
+      if (altaChoice?.kind === 'new') {
+        const data = await callFunction<{ alias: AltaAlias }>('aliases', {
+          method: 'POST',
+          body: { description: aliasDescription.trim() || altaSite || 'Axlion signup' },
+        });
+        alias = data.alias;
+        setAliases((prev) => [alias, ...prev]);
+      } else {
+        const found = aliases.find((a) => a.email === altaChoice?.email && a.active);
+        if (!found) throw new Error('That alias is no longer active. Pick another.');
+        alias = found;
+      }
+      stagedAliasRef.current = alias;
+      setStagedAlias(alias);
+      let entered = false;
+      const page = browserResultRef.current;
+      if (looksLikeSignupPage(page) && page) {
+        go('browser');
+        await runBrowse({
+          url: page.url,
+          action: 'type',
+          selector: ALTA_EMAIL_SELECTOR,
+          text: alias.email,
+          submit: altaSubmitSafe(page),
+          scrollY: page.scrollY,
+        });
+        entered = true;
+        setAltaNotice(
+          `Entered ${alias.email} into the Sign Up email field. ` +
+            'Now the verification code / password step is yours.',
+        );
+      } else {
+        setAltaNotice(
+          `${alias.email} is ready — open a Sign Up page and Axlion will enter it.`,
+        );
+      }
+      setAltaStage('done');
+      altaResolverRef.current?.({ email: alias.email, entered });
+      altaResolverRef.current = null;
     } catch (err) {
       setAliasesError(err instanceof Error ? err.message : String(err));
-    } finally { setAliasesLoading(false); }
+      setAltaStage('pick');
+    } finally {
+      setAltaBusy(false);
+    }
+  }
+
+  function renderAltaPicker() {
+    const active = aliases.filter((a) => a.active);
+    return (
+      <div className="alta-blank">
+        <p className="alta-blank-url">about:blank · Alta</p>
+        <h2>Alta — pick an alias</h2>
+        <p className="muted">
+          {altaSite
+            ? `For signing up${altaSite ? ` on ${altaSite}` : ''}. You pick, you confirm — `
+            : 'You pick, you confirm — '}
+          nothing is created or entered without your confirm.
+        </p>
+        {aliasesError && <p className="error-note" role="alert">{aliasesError}</p>}
+        {altaStage === 'done' && stagedAlias ? (
+          <>
+            <p className="alta-staged">{stagedAlias.email}</p>
+            {altaNotice && <p className="muted">{altaNotice}</p>}
+            <div className="alta-actions">
+              <button className="ghost-button" type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(stagedAlias.email);
+                  setCopiedAlias(stagedAlias.email);
+                }}>
+                {copiedAlias === stagedAlias.email ? 'Copied' : 'Copy'}
+              </button>
+              <button className="primary-button" type="button"
+                onClick={() => { setAltaOpen(false); setAltaStage('pick'); setAltaChoice(null); }}>
+                Done
+              </button>
+            </div>
+          </>
+        ) : altaStage === 'confirm' ? (
+          <>
+            <p className="alta-staged">
+              {altaChoice?.kind === 'new' ? 'Create a new alias' : altaChoice?.email}
+            </p>
+            <p className="alta-warning" role="alert">{altaConfirmWarning(altaChoice)}</p>
+            <div className="alta-actions">
+              <button className="ghost-button" type="button" disabled={altaBusy}
+                onClick={() => setAltaStage('pick')}>Back</button>
+              <button className="ghost-button" type="button" disabled={altaBusy}
+                onClick={cancelAlta}>Cancel</button>
+              <button className="primary-button" type="button"
+                disabled={altaBusy || !canConfirmAlta(altaChoice)}
+                onClick={() => void confirmAlta()}>
+                {altaBusy ? 'Working…' : 'Confirm'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {aliasesLoading && active.length === 0 && (
+              <p className="muted">Loading aliases…</p>
+            )}
+            <div className="alta-options" role="radiogroup" aria-label="Pick an alias">
+              {active.map((a) => (
+                <label key={a.id ?? a.email}
+                  className={`alta-option${altaChoice?.kind === 'existing' && altaChoice.email === a.email ? ' selected' : ''}`}>
+                  <input type="radio" name="alta-alias"
+                    checked={altaChoice?.kind === 'existing' && altaChoice.email === a.email}
+                    onChange={() => setAltaChoice({ kind: 'existing', email: a.email })} />
+                  <span className="alias-email">{a.email}</span>
+                  <span className="muted small">
+                    {a.description || 'existing alias'} · no new addy space
+                  </span>
+                </label>
+              ))}
+              <label className={`alta-option${altaChoice?.kind === 'new' ? ' selected' : ''}`}>
+                <input type="radio" name="alta-alias"
+                  checked={altaChoice?.kind === 'new'}
+                  onChange={() => setAltaChoice({ kind: 'new' })} />
+                <span className="alias-email">Create new alias</span>
+                <span className="muted small">takes space on your addy plan</span>
+              </label>
+            </div>
+            {altaChoice?.kind === 'new' && (
+              <input className="grow alta-description" value={aliasDescription}
+                onChange={(e) => setAliasDescription(e.target.value)}
+                placeholder="What is this alias for? (optional)"
+                aria-label="Alias description" />
+            )}
+            <div className="alta-actions">
+              <button className="ghost-button" type="button" onClick={cancelAlta}>
+                Cancel
+              </button>
+              <button className="primary-button" type="button"
+                disabled={!canConfirmAlta(altaChoice)}
+                onClick={() => setAltaStage('confirm')}>
+                Confirm
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    );
   }
 
   // ---------- Client-side tool execution ----------
@@ -744,30 +941,29 @@ export default function App() {
       }
 
       case 'alta_alias': {
-        // Alta: pick an active alias for this site, or create one.
+        // Alta: open the about:blank picker and WAIT for Afraz to pick +
+        // confirm (with the addy-space warning). Never auto-create, never
+        // pick for him. A previously confirmed staged alias returns as-is.
         const site = String(args.site || 'Axlion signup').slice(0, 100);
-        try {
-          if (args.createNew !== true) {
-            const data = await callFunction<{ aliases: AltaAlias[] }>('aliases');
-            setAliases(data.aliases);
-            const match = data.aliases.find(
-              (a) => a.active && (a.description || '').toLowerCase().includes(site.toLowerCase()),
-            );
-            if (match) {
-              return JSON.stringify({ ok: true, email: match.email, reused: true,
-                note: 'Type this alias into the signup email field, submit, then STOP and ask the user for the verification code and password step. Never invent a password or bypass CAPTCHA.' });
-            }
-          }
-          const created = await callFunction<{ alias: AltaAlias }>('aliases', {
-            method: 'POST', body: { description: site },
-          });
-          setAliases((prev) => [created.alias, ...prev]);
-          return JSON.stringify({ ok: true, email: created.alias.email, reused: false,
-            note: 'Type this alias into the signup email field, submit, then STOP and ask the user for the verification code and password step. Never invent a password or bypass CAPTCHA.' });
-        } catch (err) {
-          return JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err),
-            note: 'Alta alias failed. Report this exact error; do not invent an email address.' });
+        if (stagedAliasRef.current) {
+          return JSON.stringify({ ok: true, email: stagedAliasRef.current.email,
+            staged: true, entered: false,
+            note: 'Afraz already confirmed this alias in Alta. Type it into the signup email field, submit if the form is email-only, then STOP and ask for the verification code and password step. Never invent a password or bypass CAPTCHA.' });
         }
+        const confirmed = await new Promise<{ email: string; entered: boolean } | null>(
+          (resolve) => {
+            altaResolverRef.current = resolve;
+            openAlta(site);
+          },
+        );
+        if (!confirmed) {
+          return JSON.stringify({ ok: false, cancelled: true,
+            note: 'Afraz cancelled Alta. Do not retry, do not invent an email address. Ask him how he wants to sign up.' });
+        }
+        return JSON.stringify({ ok: true, email: confirmed.email, entered: confirmed.entered,
+          note: confirmed.entered
+            ? 'Alta already entered this alias into the Sign Up email field. STOP and ask Afraz for the verification code and password step. Never invent a password or bypass CAPTCHA.'
+            : 'Afraz confirmed this alias in Alta. Type it into the signup email field, submit if the form is email-only, then STOP and ask for the verification code and password step. Never invent a password or bypass CAPTCHA.' });
       }
       case 'build_app': {
         const file: AxlionFile = {
@@ -1127,6 +1323,11 @@ export default function App() {
         ☰
       </button>
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
+      {altaOpen && view !== 'email' && (
+        <div className="alta-overlay" role="dialog" aria-modal="true" aria-label="Alta — pick an alias">
+          <section className="panel alta-panel">{renderAltaPicker()}</section>
+        </div>
+      )}
 
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="brand">Axlion</div>
@@ -1650,51 +1851,40 @@ export default function App() {
 
         {view === 'email' && (
           <div className="panel-scroll">
-            <section className="panel">
-              <h2>Email · Alta</h2>
-              <p className="muted">
-                Alta is Axlion's signup flow: when a site shows Sign Up, Axlion picks or
-                creates an addy.io alias and enters it in the email field. Mail forwards to
-                your real inbox — Axlion cannot read verification codes itself, so it stops
-                and asks you for the code and the password step. Free addy forwards
-                10MB/month; some sites block alias domains.
+            <section className="panel alta-panel">
+              {renderAltaPicker()}
+              <p className="muted small">
+                Mail forwards to your real inbox — Axlion cannot read verification
+                codes itself, so after entering the alias it stops and asks you for
+                the code and the password step. Some sites block alias domains.
               </p>
-              <form className="field-row" onSubmit={(e) => { e.preventDefault(); void createAlias(); }}>
-                <input className="grow" value={aliasDescription}
-                  onChange={(e) => setAliasDescription(e.target.value)}
-                  placeholder="What is this alias for? (optional)"
-                  aria-label="Alias description" />
-                <button className="primary-button" type="submit" disabled={aliasesLoading}>
-                  {aliasesLoading ? 'Working…' : 'New alias'}
-                </button>
-              </form>
-              {aliasesError && <p className="error-note" role="alert">{aliasesError}</p>}
-              {aliasesLoading && aliases.length === 0 && <p className="muted">Loading aliases…</p>}
-              {!aliasesLoading && !aliasesError && aliases.length === 0 && (
-                <p className="muted">No aliases yet. Create one above.</p>
-              )}
-              <div className="alias-list">
-                {aliases.map((a) => (
-                  <div key={a.id ?? a.email} className="alias-row">
-                    <div className="alias-main">
-                      <span className="alias-email">{a.email}</span>
-                      <span className={a.active ? 'badge badge-ok' : 'badge badge-unknown'}>
-                        {a.active ? 'active' : 'inactive'}
-                      </span>
-                    </div>
-                    <div className="alias-sub muted">
-                      {a.description || 'No description'} · {a.emails_forwarded} forwarded
-                    </div>
-                    <button className="ghost-button" type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(a.email);
-                        setCopiedAlias(a.email);
-                      }}>
-                      {copiedAlias === a.email ? 'Copied' : 'Copy'}
-                    </button>
+              {aliases.length > 0 && (
+                <details className="browser-links-details">
+                  <summary>All aliases ({aliases.length})</summary>
+                  <div className="alias-list">
+                    {aliases.map((a) => (
+                      <div key={a.id ?? a.email} className="alias-row">
+                        <div className="alias-main">
+                          <span className="alias-email">{a.email}</span>
+                          <span className={a.active ? 'badge badge-ok' : 'badge badge-unknown'}>
+                            {a.active ? 'active' : 'inactive'}
+                          </span>
+                        </div>
+                        <div className="alias-sub muted">
+                          {a.description || 'No description'} · {a.emails_forwarded} forwarded
+                        </div>
+                        <button className="ghost-button" type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(a.email);
+                            setCopiedAlias(a.email);
+                          }}>
+                          {copiedAlias === a.email ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </details>
+              )}
             </section>
           </div>
         )}

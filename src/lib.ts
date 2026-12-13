@@ -308,3 +308,53 @@ export interface AltaAlias {
   description: string | null;
   emails_forwarded: number;
 }
+
+// Alta picker (Afraz 2026-12-13): a clean about:blank-style window where
+// Afraz picks an alias himself and confirms. Nothing is created or used
+// without his confirm. Creating a new alias takes space on the addy plan.
+export type AltaChoice =
+  | { kind: 'existing'; email: string }
+  | { kind: 'new' };
+
+export const ALTA_NEW_ALIAS_WARNING =
+  'Creating a new alias takes space on your addy plan ' +
+  '(free: 10 shared-domain aliases, 10MB of forwarded mail/month).';
+export const ALTA_EXISTING_ALIAS_WARNING =
+  'Using an existing alias takes no new space on your addy plan ' +
+  '(its mail still counts toward the free 10MB/month).';
+
+export function altaConfirmWarning(choice: AltaChoice | null): string | null {
+  if (!choice) return null;
+  return choice.kind === 'new' ? ALTA_NEW_ALIAS_WARNING : ALTA_EXISTING_ALIAS_WARNING;
+}
+
+export function canConfirmAlta(choice: AltaChoice | null): boolean {
+  return choice !== null && (choice.kind === 'new' || choice.email.includes('@'));
+}
+
+/** Does the open Browser page look like a Sign Up page with an email field? */
+export function looksLikeSignupPage(page: {
+  url?: string;
+  title?: string;
+  text?: string;
+} | null): boolean {
+  if (!page) return false;
+  const hay = `${page.url ?? ''} ${page.title ?? ''} ${page.text ?? ''}`.toLowerCase();
+  const signup =
+    /sign[\s-]?up|create (an |your )?account|register|join now/.test(hay);
+  const email = /e-?mail/.test(hay);
+  return signup && email;
+}
+
+/**
+ * Enter submits only when the page looks email-only. If a password field
+ * is part of the form, typing the alias and stopping is the safe move —
+ * Afraz sets the password himself.
+ */
+export function altaSubmitSafe(page: { text?: string } | null): boolean {
+  return !/password/.test((page?.text ?? '').toLowerCase());
+}
+
+export const ALTA_EMAIL_SELECTOR =
+  'input[type="email"], input[autocomplete="email"], ' +
+  'input[name*="email" i], input[id*="email" i]';

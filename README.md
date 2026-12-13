@@ -204,20 +204,32 @@ status/output parsing.
 
 ## Alta: signup email (addy.io aliases)
 
-Alta is Axlion's alt-signup flow, like OAuth but with an alias: when a
-`browse_page` result shows Sign Up / an email field, Axlion calls
-`alta_alias` (picks an active addy.io alias for that site, or creates one
-with the site name as description), types it into the email field via the
-headless browser, and submits. Then it **stops** and asks Afraz for the
-verification code and password step — it never invents a password, never
-bypasses a CAPTCHA, and never claims an account exists until the site
-confirms it.
+Alta is Axlion's alt-signup flow, like OAuth but with an alias — and
+Afraz picks. When a `browse_page` result shows Sign Up / an email field,
+Axlion initiates Alta: a clean about:blank-style picker window opens
+listing his active addy.io aliases plus "Create new alias". He picks one
+and confirms, with a warning on the confirm step: creating a new alias
+takes space on his addy plan (free: 10 shared-domain aliases, 10MB of
+forwarded mail/month); using an existing alias takes no new space.
+Nothing is created or used without his confirm, and Axlion never picks
+for him. Cancel stops Alta.
+
+After he confirms: if a Sign Up page is open in the Browser, Axlion
+enters the confirmed alias into the email field automatically (submits
+only when the form looks email-only) and shows the result screenshot.
+If no Sign Up page is open, the alias is staged with Copy and a
+"ready — open a Sign Up page and Axlion will enter it" note; the
+`alta_alias` tool returns the staged alias only after confirm. Then
+Axlion **stops** and asks Afraz for the verification code and password
+step — it never invents a password, never bypasses a CAPTCHA, and never
+claims an account exists until the site confirms it.
 
 - Backend: `/api/aliases` (security-gated) → `https://app.addy.io/api/v1/aliases`
   with `ADDY_API_KEY` bearer, server-side only. Missing key returns an exact
   503 naming `ADDY_API_KEY`. Only id/email/active/description/forwarded
   counts are returned; the key is never returned or logged.
-- AstraOS **Email · Alta** window lists aliases, creates new ones, copies.
+- AstraOS **Email · Alta** window is the same about:blank picker, with
+  the staged alias and full alias list below.
 - Honest limits: mail forwards to Afraz's real inbox — Axlion cannot read
   verification codes itself. Free addy forwards 10MB/month, no replies.
   Some sites block alias domains; that error is reported exactly.
