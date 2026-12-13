@@ -25,7 +25,10 @@ import {
   appendSerialLog,
   canTransitionLinux,
   cleanSerialChunk,
+  containFit,
   formatMb,
+  guestPointerFraction,
+  guestScreenPixels,
   linuxDownloadBytes,
   linuxNetDevice,
   linuxStatusLine,
@@ -182,4 +185,59 @@ test('guest internet: net_device per mode, selector defaults to relay, alpine on
   assert.match(linuxApp, /\.\.\.\(netDevice \? \{ net_device: netDevice \} : \{\}\)/);
   assert.match(linuxApp, /Boot AstraOS/);
   assert.match(linuxApp, /<h2>✦ AstraOS<\/h2>/);
+});
+
+test('VGA scaling: contain-fit fills viewport, aspect preserved', () => {
+  // Boot text 720x400 on a 1600x900 laptop stage: width-bound.
+  const text = containFit(1600, 900, 720, 400);
+  assert.equal(text.width, 1600);
+  assert.equal(text.height, 888);
+  assert.ok(Math.abs(text.width / text.height - 720 / 400) < 0.01);
+  // Desktop 1280x720 in 800x600: letterboxed top/bottom.
+  assert.deepEqual(containFit(800, 600, 1280, 720), {
+    width: 800, height: 450, scale: 0.625,
+  });
+  // Portrait phone: width-bound, no overflow either axis.
+  const phone = containFit(390, 700, 1280, 720);
+  assert.equal(phone.width, 390);
+  assert.ok(phone.height <= 700 && phone.height > 200);
+  // Exact fit and degenerate inputs.
+  assert.deepEqual(containFit(1280, 720, 1280, 720), {
+    width: 1280, height: 720, scale: 1,
+  });
+  assert.deepEqual(containFit(0, 900, 720, 400), { width: 0, height: 0, scale: 0 });
+  assert.deepEqual(containFit(1600, 900, 0, 0), { width: 0, height: 0, scale: 0 });
+});
+
+test('VGA scaling: screen-set-size text cols/rows vs graphical px', () => {
+  assert.deepEqual(guestScreenPixels(80, 25, 0), {
+    width: 720, height: 400, graphical: false,
+  });
+  assert.deepEqual(guestScreenPixels(1280, 720, 32), {
+    width: 1280, height: 720, graphical: true,
+  });
+  // Wiring: listener + ResizeObserver + fitted container + fullscreen.
+  assert.match(linuxApp, /screen-set-size/);
+  assert.match(linuxApp, /ResizeObserver/);
+  assert.match(linuxApp, /containFit\(/);
+  assert.match(linuxApp, /requestFullscreen/);
+  assert.match(linuxApp, /astraos-linux-stage/);
+  const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.astraos-linux-stage \{[^}]*background: #000/);
+  assert.match(styles, /guest-text canvas \{ image-rendering: pixelated; \}/);
+  assert.match(styles, /guest-graphical canvas \{ image-rendering: auto; \}/);
+  assert.doesNotMatch(styles, /\.astraos-linux-screen canvas \{ max-width: 100%; max-height: 100%; width: auto/);
+});
+
+test('VGA scaling: pointer fraction maps fitted box edges to guest edges', () => {
+  // Fitted 1280x720 box centered in a 1600x900 stage at (160, 90):
+  // v86 mouse-absolute uses this container rect, so fractions are
+  // exactly what the guest tablet receives.
+  const rect = { left: 160, top: 90, width: 1280, height: 720 };
+  assert.deepEqual(guestPointerFraction(160, 90, rect), { x: 0, y: 0 });
+  assert.deepEqual(guestPointerFraction(1440, 810, rect), { x: 1, y: 1 });
+  assert.deepEqual(guestPointerFraction(800, 450, rect), { x: 0.5, y: 0.5 });
+  // Letterbox clicks clamp to the edge instead of going negative.
+  assert.deepEqual(guestPointerFraction(0, 0, rect), { x: 0, y: 0 });
+  assert.deepEqual(guestPointerFraction(1600, 900, rect), { x: 1, y: 1 });
 });

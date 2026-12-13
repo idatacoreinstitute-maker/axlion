@@ -9,10 +9,13 @@ import {
   LINUX_NET_MODE_LABELS,
   LINUX_NET_MODE_NOTES,
   LINUX_XUBUNTU_NOTE,
+  GUEST_SCREEN_DEFAULT,
   alpineHostingReady,
   appendSerialLog,
   bootStageIndex,
   bootStageLabel,
+  containFit,
+  guestScreenPixels,
   isGuiReady,
   isTerminalReady,
   formatMb,
@@ -21,6 +24,7 @@ import {
   linuxStatusLine,
   registerLinuxCommandSender,
   validateLinuxConfig,
+  type GuestScreenSize,
   type LinuxBootState,
   type LinuxImageId,
   type LinuxNetMode,
@@ -90,6 +94,14 @@ export default function LinuxApp({
   const [desktopReady, setDesktopReady] = useState(false);
   const [manualShow, setManualShow] = useState(false);
   const [bootCount, setBootCount] = useState(0);
+  // VGA scaling: guest resolution from v86 screen-set-size, stage
+  // size from ResizeObserver; the screen container is sized to
+  // the contain-fit box so it fills the viewport (letterboxed on
+  // black) and v86 mouse-absolute mapping stays edge-exact.
+  const [guestScreen, setGuestScreen] = useState<GuestScreenSize>(GUEST_SCREEN_DEFAULT);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
   const emuRef = useRef<V86Emulator | null>(null);
@@ -98,6 +110,17 @@ export default function LinuxApp({
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [log]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) setStageSize({ width: rect.width, height: rect.height });
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (imageId === 'alpine-xfce' ? isGuiReady(log) : isTerminalReady(log)) {
@@ -142,6 +165,7 @@ export default function LinuxApp({
     setDesktopReady(false);
     setManualShow(false);
     setShowSerial(false);
+    setGuestScreen(GUEST_SCREEN_DEFAULT);
     setBootCount((c) => c + 1);
     setState('loading-driver');
     try {
@@ -177,6 +201,13 @@ export default function LinuxApp({
         setLog((prev) => appendSerialLog(prev, String.fromCharCode(byte)));
       }) as never);
       emu.add_listener('emulator-ready', (() => setState('running')) as never);
+      // [width, height, bpp]; bpp 0 = text cols/rows. Drives the
+      // contain-fit scaling of the screen container.
+      emu.add_listener('screen-set-size', ((size: [number, number, number]) => {
+        if (Array.isArray(size)) {
+          setGuestScreen(guestScreenPixels(size[0], size[1], size[2]));
+        }
+      }) as never);
     } catch (err) {
       setState('error');
       setError(err instanceof Error ? err.message : String(err));
@@ -204,9 +235,23 @@ export default function LinuxApp({
   const alpine = imageId === 'alpine-xfce';
   const bootOverlay = running && !desktopReady && !manualShow;
   const stage = bootStageIndex(log);
+  const fit = containFit(
+    stageSize.width,
+    stageSize.height,
+    guestScreen.width,
+    guestScreen.height,
+  );
+
+  function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void rootRef.current?.requestFullscreen();
+    } catch { /* fullscreen unsupported (e.g. iPhone Safari) */ }
+  }
 
   return (
     <div
+      ref={rootRef}
       className={`astraos-linux-fullscreen${hidden ? ' astraos-hidden' : ''}`}
       aria-label="AstraOS — real Linux desktop"
     >
@@ -239,6 +284,13 @@ export default function LinuxApp({
         >
           ⌨ Terminal
         </button>
+        <button
+          type="button"
+          className="astraos-overlay-btn"
+          onClick={toggleFullscreen}
+        >
+          ⛶ Fullscreen
+        </button>
         {running ? (
           <button type="button" className="astraos-overlay-btn" onClick={stop}>
             ⏻ Power off
@@ -255,9 +307,25 @@ export default function LinuxApp({
         )}
       </div>
 
-      <div ref={screenRef} className="linux-screen astraos-linux-screen" aria-label="AstraOS Linux guest screen">
-        <div />
-        <canvas />
+      <div ref={stageRef} className="astraos-linux-stage">
+        <div
+          ref={screenRef}
+          className={`linux-screen astraos-linux-screen${guestScreen.graphical ? ' guest-graphical' : ' guest-text'}`}
+          aria-label="AstraOS Linux guest screen"
+          style={
+            fit.width > 0
+              ? {
+                  width: `${fit.width}px`,
+                  height: `${fit.height}px`,
+                  ['--guest-w' as string]: `${fit.width}px`,
+                  ['--guest-h' as string]: `${fit.height}px`,
+                }
+              : undefined
+          }
+        >
+          <div />
+          <canvas />
+        </div>
       </div>
 
       {bootOverlay && (

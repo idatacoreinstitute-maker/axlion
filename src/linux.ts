@@ -299,6 +299,87 @@ export function isTerminalReady(log: string): boolean {
 export const ASTRAOS_BOOT_PROGRESS_HINT =
   'Wanna see the progress? Click Terminal';
 
+// VGA scaling (Afraz photo 2026-12-13: guest canvas tiny in the
+// center of fullscreen — "outta ratio" bug). The v86 screen
+// container is sized to the exact contain-fit box of the guest
+// resolution inside the stage, centered on black. Sizing the
+// CONTAINER (not just the canvas) is what keeps the mouse right:
+// v86's mouse adapter sends mouse-absolute as
+// [clientX-rect.left, clientY-rect.top, rect.width, rect.height]
+// using the screen_container rect (verified in libv86 0.5.494),
+// so a letterboxed canvas inside a full-size container would
+// offset the guest cursor by the letterbox margin, while a
+// container that IS the fitted guest box maps edges to edges.
+export interface GuestScreenSize {
+  width: number;
+  height: number;
+  graphical: boolean;
+}
+
+/** Boot text mode until v86 reports a real size. */
+export const GUEST_SCREEN_DEFAULT: GuestScreenSize = {
+  width: 720,
+  height: 400,
+  graphical: false,
+};
+
+/**
+ * v86 'screen-set-size' args are [width, height, bpp]: bpp 0 is
+ * text mode (width/height are columns/rows, 9x16 px cells),
+ * bpp > 0 is graphical pixels (e.g. 1280x720 desktop).
+ */
+export function guestScreenPixels(
+  width: number,
+  height: number,
+  bpp: number,
+): GuestScreenSize {
+  const w = Math.max(1, Math.floor(width) || 0);
+  const h = Math.max(1, Math.floor(height) || 0);
+  if (!bpp) return { width: w * 9, height: h * 16, graphical: false };
+  return { width: w, height: h, graphical: true };
+}
+
+/** Largest box with the content aspect that fits the container. */
+export function containFit(
+  containerWidth: number,
+  containerHeight: number,
+  contentWidth: number,
+  contentHeight: number,
+): { width: number; height: number; scale: number } {
+  if (
+    !(containerWidth > 0) || !(containerHeight > 0) ||
+    !(contentWidth > 0) || !(contentHeight > 0)
+  ) {
+    return { width: 0, height: 0, scale: 0 };
+  }
+  const scale = Math.min(
+    containerWidth / contentWidth,
+    containerHeight / contentHeight,
+  );
+  return {
+    width: Math.floor(contentWidth * scale),
+    height: Math.floor(contentHeight * scale),
+    scale,
+  };
+}
+
+/**
+ * Pointer position as a 0..1 fraction of the fitted guest box —
+ * the same fraction v86 derives from the container rect for
+ * mouse-absolute, clamped so letterbox clicks pin to the edge.
+ */
+export function guestPointerFraction(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number },
+): { x: number; y: number } {
+  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+  return {
+    x: rect.width > 0 ? clamp01((clientX - rect.left) / rect.width) : 0,
+    y: rect.height > 0 ? clamp01((clientY - rect.top) / rect.height) : 0,
+  };
+}
+
 export const LINUX_SERIAL_LOG_CAP = 20000;
 export function appendSerialLog(log: string, chunk: string): string {
   const next = log + cleanSerialChunk(chunk);
