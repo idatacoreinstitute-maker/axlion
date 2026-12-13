@@ -4,6 +4,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { callFunction, load, save, type GroqModel } from './lib';
 import {
+  MP4_RECORDER_CANDIDATES,
+  WEBM_RECORDER_CANDIDATES,
+  canvasToWebpBytes,
+  downloadBlob,
+  exportFileName,
+  muxAnimatedWebp,
+  pickRecorderMimeType,
+} from './mediaExport';
+import {
   ANIMATUS_STAGE,
   cloneFrame,
   cursorPathForFrame,
@@ -70,15 +79,6 @@ async function decodeImage(dataUrl: string | null): Promise<HTMLImageElement | n
   });
 }
 
-function download(name: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
 export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props) {
   const [project, setProject] = useState<AnimProject>(() => loadProject(ownerId));
   const [frameIndex, setFrameIndex] = useState(0);
@@ -92,6 +92,7 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
   const [textValue, setTextValue] = useState('Hello');
   const [prompt, setPrompt] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [clipboard, setClipboard] = useState<AnimFrame | null>(null);
   // AI self-animation: visible cursor paints/edits frame by frame when
@@ -441,8 +442,8 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
       onSaveFile(`Animatus — ${project.title}`, 'app', html);
       onNotice('Saved standalone HTML animation to Files (preview in Live Maker).');
     } else {
-      download(
-        `${project.title.replace(/[^\w-]+/g, '-').toLowerCase() || 'animatus'}.html`,
+      downloadBlob(
+        exportFileName(project.title, 'html'),
         new Blob([html], { type: 'text/html' }),
       );
     }
@@ -474,38 +475,107 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
       await renderFrameTo(ctx, i, (i % cols) * project.width, Math.floor(i / cols) * project.height);
     }
     c.toBlob((blob) => {
-      if (blob) download('animatus-sprite-sheet.png', blob);
+      if (blob) downloadBlob('animatus-sprite-sheet.png', blob);
       else setError('Sprite sheet export failed in this browser.');
     }, 'image/png');
   }
 
-  async function exportWebm() {
+  // MP4 / WebM: record the stage canvas in real time, honoring
+  // per-frame durations, effects (drawFrame applies them) and speed.
+  // MP4 recording only exists in some browsers (Safari, newer Chrome);
+  // where MediaRecorder has no video/mp4 we say so exactly and point
+  // at WebM — never a renamed WebM pretending to be MP4.
+  async function exportVideo(format: 'mp4' | 'webm') {
+    if (exportBusy) return;
+    const label = format.toUpperCase();
+    setError(null);
     const c = document.createElement('canvas');
     c.width = project.width;
     c.height = project.height;
     const stream = (c as HTMLCanvasElement & {
       captureStream?: (fps: number) => MediaStream;
     }).captureStream?.(project.fps);
-    if (!stream || typeof MediaRecorder === 'undefined') {
-      setError('WebM export is not supported in this browser — HTML and sprite PNG still work.');
+    const mimeType = typeof MediaRecorder === 'undefined'
+      ? null
+      : pickRecorderMimeType(
+          format === 'mp4' ? MP4_RECORDER_CANDIDATES : WEBM_RECORDER_CANDIDATES,
+          (candidate) => MediaRecorder.isTypeSupported(candidate),
+        );
+    if (!stream || !mimeType) {
+      setError(
+        format === 'mp4'
+          ? 'MP4 export is not supported in this browser (MediaRecorder has no video/mp4 here) — Download WebM or HTML instead.'
+          : 'WebM export is not supported in this browser — HTML and sprite PNG still work.',
+      );
       return;
     }
-    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
-    const chunks: Blob[] = [];
-    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    const done = new Promise<void>((resolve) => {
-      recorder.onstop = () => resolve();
-    });
-    recorder.start();
-    const ctx = c.getContext('2d')!;
-    for (let i = 0; i < project.frames.length; i++) {
-      await renderFrameTo(ctx, i);
-      await new Promise((r) => setTimeout(r, project.frames[i].durationMs));
+    setExportBusy(`Recording ${label}…`);
+    try {
+      const recorder = new MediaRecorder(stream, { mimeType });
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      const done = new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+      recorder.start();
+      const ctx = c.getContext('2d')!;
+      for (let i = 0; i < project.frames.length; i++) {
+        await renderFrameTo(ctx, i);
+        await new Promise((r) => setTimeout(r, project.frames[i].durationMs / speedRef.current));
+      }
+      recorder.stop();
+      await done;
+      downloadBlob(
+        exportFileName(project.title, format),
+        new Blob(chunks, { type: mimeType.split(';')[0] }),
+      );
+      onNotice(`${label} exported (${project.frames.length} frames, ${speedRef.current}× speed).`);
+    } catch (err) {
+      setError(`${label} export failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setExportBusy(null);
     }
-    recorder.stop();
-    await done;
-    download('animatus.webm', new Blob(chunks, { type: 'video/webm' }));
-    onNotice('WebM exported.');
+  }
+
+  // Animated WebP: encode each frame as a still WebP, then mux the
+  // bitstreams into one looping animated WebP (pure JS, mediaExport).
+  async function exportWebp() {
+    if (exportBusy) return;
+    setError(null);
+    setExportBusy('Encoding WebP…');
+    try {
+      const c = document.createElement('canvas');
+      c.width = project.width;
+      c.height = project.height;
+      const ctx = c.getContext('2d')!;
+      const frames = [];
+      for (let i = 0; i < project.frames.length; i++) {
+        setExportBusy(`Encoding WebP frame ${i + 1}/${project.frames.length}…`);
+        await renderFrameTo(ctx, i);
+        frames.push({
+          stillWebp: await canvasToWebpBytes(c, 0.85),
+          durationMs: Math.round(project.frames[i].durationMs / speedRef.current),
+        });
+      }
+      const bytes = muxAnimatedWebp({
+        width: project.width,
+        height: project.height,
+        frames,
+        loopCount: 0,
+      });
+      downloadBlob(
+        exportFileName(project.title, 'webp'),
+        new Blob([bytes.buffer as ArrayBuffer], { type: 'image/webp' }),
+      );
+      onNotice(
+        `Animated WebP exported (${frames.length} frames, loops forever, ` +
+          `${(bytes.length / 1024).toFixed(0)} KB).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExportBusy(null);
+    }
   }
 
   useEffect(() => { speedRef.current = speed; }, [speed]);
@@ -879,7 +949,9 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
             <div className="animatus-tool-grid">
               <button className="ghost-button" onClick={() => exportHtml(true)}>HTML → Files</button>
               <button className="ghost-button" onClick={() => exportHtml(false)}>Download HTML</button>
-              <button className="ghost-button" onClick={() => void exportWebm()}>Download WebM</button>
+              <button className="ghost-button" disabled={Boolean(exportBusy)} onClick={() => void exportVideo('mp4')}>Download MP4</button>
+              <button className="ghost-button" disabled={Boolean(exportBusy)} onClick={() => void exportWebp()}>Download WebP</button>
+              <button className="ghost-button" disabled={Boolean(exportBusy)} onClick={() => void exportVideo('webm')}>Download WebM</button>
               <button className="ghost-button" onClick={() => void exportSprite()}>PNG sprite sheet</button>
               <button className="primary-button" onClick={() => {
                 onSaveFile(`Animatus — ${project.title}`, 'animation', JSON.stringify(project));
@@ -892,8 +964,11 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
             </div>
             <p className="muted small">
               Working project autosaves on this device for your owner profile.
-              Saved projects and HTML exports land in Files. WebM needs
-              MediaRecorder support; HTML plays anywhere.
+              Saved projects and HTML exports land in Files. MP4/WebM record in
+              real time via MediaRecorder (MP4 only in browsers that support
+              recording it — otherwise you get an exact error, use WebM);
+              WebP is an animated image that loops forever. HTML plays anywhere.
+              {exportBusy ? ` ${exportBusy}` : ''}
             </p>
           </div>
         </div>

@@ -75,6 +75,13 @@ import {
   type SelfHealRun,
 } from './selfHeal';
 import { tweenProject, validateSceneSpec } from './animatus';
+import {
+  GROLO_WEBP_FPS,
+  downloadBlob,
+  downloadOriginalMp4,
+  exportFileName,
+  videoToAnimatedWebpBlob,
+} from './mediaExport';
 
 const SHAPE_PRESETS: Record<string, [number, number][]> = {
   Hexagon: [[50, 8], [86, 29], [86, 71], [50, 92], [14, 71], [14, 29]],
@@ -2238,7 +2245,14 @@ export default function App() {
                       {job.dialogue && <p className="muted small">Dialogue: “{job.dialogue}”</p>}
                       {job.error && <p className="error-note">{job.error}</p>}
                       {job.status === 'done' && job.videoUrl && (
-                        <video className="job-video" src={job.videoUrl} controls playsInline />
+                        <>
+                          <video className="job-video" src={job.videoUrl} controls playsInline />
+                          <GroloExportButtons
+                            videoUrl={job.videoUrl}
+                            baseName={`grolo-${job.prompt}`}
+                            onNotice={setNotice}
+                          />
+                        </>
                       )}
                     </li>
                   ))}
@@ -2718,7 +2732,14 @@ export default function App() {
                         </div>
                       </div>
                       {file.kind === 'video' && file.videoUrl && (
-                        <video className="job-video" src={file.videoUrl} controls playsInline />
+                        <>
+                          <video className="job-video" src={file.videoUrl} controls playsInline />
+                          <GroloExportButtons
+                            videoUrl={file.videoUrl}
+                            baseName={file.name}
+                            onNotice={setNotice}
+                          />
+                        </>
                       )}
                       {file.kind === 'text' && <pre className="file-content">{file.content}</pre>}
                     </li>
@@ -2911,6 +2932,74 @@ function simulatedTerminal(command: string): string {
     default:
       return `(simulated) "${cmd}" is not a simulated command. Type "help". Nothing ran on any real machine.`;
   }
+}
+
+/**
+ * Export a finished Grolo clip: MP4 downloads the original Kaggle
+ * file as-is; WebP samples frames client-side into a looping
+ * animated WebP (capped fps/frames/width so the file stays sane).
+ * Only rendered for finished clips with a playable URL.
+ */
+function GroloExportButtons({
+  videoUrl,
+  baseName,
+  onNotice,
+}: {
+  videoUrl: string;
+  baseName: string;
+  onNotice: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function exportMp4() {
+    if (busy) return;
+    setError(null);
+    setBusy('Downloading MP4…');
+    try {
+      const result = await downloadOriginalMp4(videoUrl, exportFileName(baseName, 'mp4'));
+      onNotice(
+        result === 'downloaded'
+          ? 'Grolo MP4 downloaded (original clip, as-is).'
+          : 'The clip host blocked a direct download, so the original MP4 opened in a new tab — save it from there.',
+      );
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function exportWebp() {
+    if (busy) return;
+    setError(null);
+    setBusy('Sampling clip for WebP…');
+    try {
+      const result = await videoToAnimatedWebpBlob(videoUrl, {
+        onProgress: (frame, total) => setBusy(`Sampling WebP frame ${frame}/${total}…`),
+      });
+      downloadBlob(exportFileName(baseName, 'webp'), result.blob);
+      onNotice(
+        `Animated WebP exported (${result.frameCount} frames at ${GROLO_WEBP_FPS}fps, ` +
+          `${result.width}x${result.height}, ${(result.blob.size / 1024 / 1024).toFixed(1)} MB, loops forever).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="export-actions">
+      <button className="ghost-button" disabled={Boolean(busy)} onClick={() => void exportMp4()}>
+        Export MP4
+      </button>
+      <button className="ghost-button" disabled={Boolean(busy)} onClick={() => void exportWebp()}>
+        Export WebP
+      </button>
+      {busy && <span className="muted small">{busy}</span>}
+      {error && <p className="error-note" role="alert">{error}</p>}
+    </div>
+  );
 }
 
 function downloadFile(file: AxlionFile) {

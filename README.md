@@ -228,16 +228,28 @@ owner-scoped like chats/files/jobs.
   shadow** per frame, **speed** control (cursor + playback), easing,
   in-betweens count. Exports include the effects.
 - **Export/save:** standalone HTML file (HTML/CSS/JS, plays anywhere,
-  to Files or download), WebM via `canvas.captureStream` +
-  MediaRecorder where supported (exact error where not), PNG sprite
+  to Files or download), **MP4** and WebM via `canvas.captureStream` +
+  MediaRecorder where supported (exact error where not — MP4 recording
+  only exists in some browsers, e.g. Safari/newer Chrome; never a
+  renamed WebM), **animated WebP** (frames encoded as still WebP and
+  muxed in pure JS, `src/mediaExport.ts`, loops forever), PNG sprite
   sheet, project JSON saved to Files (`animation` kind, owner-scoped,
-  Supabase-synced when signed in). Working project autosaves on this
-  device per owner profile.
+  Supabase-synced when signed in). MP4/WebM record in real time and
+  WebP durations both honor per-frame durations, effects, and speed.
+  Working project autosaves on this device per owner profile.
+  Finished **Grolo** clips export too (Model Cluster queue + Files):
+  **Export MP4** downloads the original Kaggle clip as-is, **Export
+  WebP** samples it client-side into a looping animated WebP (8fps,
+  max 160 frames, max 640px wide, 32 MB cap). WebP sampling needs the
+  clip host to allow cross-origin canvas reads (CORS); where it does
+  not, the exact error shows and MP4 export still works.
 
 Limits, honestly: vector shapes + one paint raster layer per frame
-(not a full raster editor), max 60 frames, WebM is browser-dependent,
-AI scene quality depends on the Groq model following the spec —
-invalid specs error exactly and change nothing.
+(not a full raster editor), max 60 frames, MP4/WebM recording is
+browser-dependent, animated WebP of photographic content is much
+larger than MP4 (hence the Grolo fps/width/size caps), AI scene
+quality depends on the Groq model following the spec — invalid specs
+error exactly and change nothing.
 
 
 ## Self-Heal / Break Lab (Phase 1)
