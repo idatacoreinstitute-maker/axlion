@@ -668,6 +668,22 @@ export const CAD_PRESETS: MiniCadModel[] = [
     ['Headlight', 'sphere', [1.82, -0.45, 0.55], [0.22, 0.34, 0.4], '#f7e08a'],
     ['Headlight', 'sphere', [1.82, -0.45, -0.55], [0.22, 0.34, 0.4], '#f7e08a'],
   ]),
+  preset('cad-blue-smile', 'Blue Smile',
+    'Glossy blue sphere with a black smiley face, chilling on Minecraft-grass green. Sculpt him.',
+    'cad', [
+    ['Blue head', 'sphere', [0, 0.15, 0], [2.6, 2.6, 2.6], '#1e7fe0'],
+    ['Eye', 'sphere', [-0.46, 0.55, 1.16], [0.3, 0.42, 0.2], '#14181f'],
+    ['Eye', 'sphere', [0.46, 0.55, 1.16], [0.3, 0.42, 0.2], '#14181f'],
+    ['Eye shine', 'sphere', [-0.38, 0.68, 1.3], [0.1, 0.14, 0.08], '#ffffff'],
+    ['Eye shine', 'sphere', [0.54, 0.68, 1.3], [0.1, 0.14, 0.08], '#ffffff'],
+    ['Smile', 'capsule', [-0.51, -0.29, 1.10], [0.16, 0.42, 0.16], '#14181f', [0, 0, 145]],
+    ['Smile', 'capsule', [-0.29, -0.46, 1.12], [0.16, 0.42, 0.16], '#14181f', [0, 0, 118]],
+    ['Smile', 'capsule', [0.00, -0.52, 1.13], [0.16, 0.42, 0.16], '#14181f', [0, 0, 90]],
+    ['Smile', 'capsule', [0.29, -0.46, 1.12], [0.16, 0.42, 0.16], '#14181f', [0, 0, 62]],
+    ['Smile', 'capsule', [0.51, -0.29, 1.10], [0.16, 0.42, 0.16], '#14181f', [0, 0, 35]],
+    ['Grass ground', 'cube', [0, -1.32, 0], [3.8, 0.35, 3.4], '#58a83c'],
+    ['Dirt under grass', 'cube', [0, -1.62, 0], [3.8, 0.3, 3.4], '#8a5a33'],
+  ]),
 ];
 
 export const ALL_PRESETS: MiniCadModel[] = [...BIOLOGY_PRESETS, ...CAD_PRESETS];

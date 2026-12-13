@@ -220,3 +220,18 @@ test('realism shader + adaptive quality + batching', async () => {
   assert.match(component, /Subdivide mesh/);
   assert.match(component, /Redo sculpt/);
 });
+
+test('Blue Smile preset: glossy blue sphere, face, grass, sculptable', () => {
+  const model = presetById('cad-blue-smile');
+  assert.ok(model);
+  assert.equal(model.name, 'Blue Smile');
+  const labels = model.parts.map((p) => p.label);
+  for (const label of ['Blue head', 'Eye', 'Smile', 'Grass ground']) {
+    assert.ok(labels.includes(label), label);
+  }
+  const head = model.parts.find((p) => p.label === 'Blue head');
+  assert.equal(head.shape, 'sphere');
+  assert.equal(head.color, '#1e7fe0');
+  const dab = sculptDab(head, undefined, [0, 1.45, 0.4], [0, 1, 0.2], 'push', 0.9, 0.2);
+  assert.ok(dab.some((v) => v !== 0), 'head sculptable');
+});

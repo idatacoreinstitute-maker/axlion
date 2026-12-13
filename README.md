@@ -703,8 +703,9 @@ the fallback and the UI says so.
   virus, neuron, skull, leaf + chloroplast. Honest limit: these
   are **stylized teaching models**, not medical/anatomical
   accuracy.
-- **CAD presets** (10): cube, sphere, cylinder, cone, torus,
-  pyramid, gear, house, rocket, car.
+- **CAD presets** (11): cube, sphere, cylinder, cone, torus,
+  pyramid, gear, house, rocket, car, Blue Smile (glossy blue
+  smiley sphere on Minecraft-grass green).
 - **Editor**: add shapes (cube/sphere/cylinder/cone/torus/
   pyramid/gear/capsule/prism), select part, move/rotate/scale
   sliders, color + opacity, duplicate/delete, undo, clear,

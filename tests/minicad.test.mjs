@@ -87,12 +87,12 @@ test('biology presets: 10 labelled stylized models, all parts valid', () => {
 });
 
 test('cad presets: shapes plus house/rocket/car composites', () => {
-  assert.equal(CAD_PRESETS.length, 10);
+  assert.equal(CAD_PRESETS.length, 11);
   for (const id of [
     'cad-cube', 'cad-sphere', 'cad-cylinder', 'cad-cone', 'cad-torus',
     'cad-pyramid', 'cad-gear', 'cad-house', 'cad-rocket', 'cad-car',
   ]) assert.ok(presetById(id), id);
-  assert.equal(ALL_PRESETS.length, 20);
+  assert.equal(ALL_PRESETS.length, 21);
   assert.equal(presetById('nope'), null);
   // Cloned presets do not mutate the catalog.
   const a = presetById('cad-car');
