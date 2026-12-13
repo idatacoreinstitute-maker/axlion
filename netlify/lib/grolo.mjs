@@ -184,6 +184,11 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
     throw new Error('Grolo clips are limited to 20 seconds for now.');
   }
   const nb = JSON.parse(JSON.stringify(notebook));
+  // A successful submit pushes the transformed notebook as the new Kaggle
+  // version, so the next submit pulls an already-transformed notebook.
+  // Drop prior injected param cells; anchors below accept either the
+  // original v26 shape or the already-transformed shape (idempotent).
+  nb.cells = nb.cells.filter((cell) => !cell?.metadata?.axlion_grolo_params);
   const segments = segmentsForDuration(params.GROLO_DURATION_SECONDS);
   const segmentTuple =
     '(' +
@@ -195,28 +200,32 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
     {
       name: 'PROMPT assignment',
       pattern: /^PROMPT = \([\s\S]*?^\)$/m,
+      already: /^PROMPT = GROLO_PROMPT$/m,
       replace: 'PROMPT = GROLO_PROMPT',
     },
     {
       name: 'steps assignment',
       pattern: /^(\s*)steps = 4$/m,
+      already: /^\s*steps = GROLO_STEPS$/m,
       replace: '$1steps = GROLO_STEPS',
     },
     {
       name: 'segment loop tuple',
       pattern:
-        /for _aw, _ah, _afr, _label, _seed in \(\(832, 480, 81, "seg1", 42\), \(832, 480, 81, "seg2", 43\)\):/,
+        /for _aw, _ah, _afr, _label, _seed in \((?:\(832, 480, 81, "seg\d+", \d+\),? ?)+\):/,
       replace: `for _aw, _ah, _afr, _label, _seed in ${segmentTuple}:`,
     },
     {
       name: 'stitched label',
       pattern: /_delivered_label = "stitched_2x81f" if len\(segments\) == 2 else segments\[0\]\[0\]/,
+      already: /_delivered_label = f"stitched_\{len\(segments\)\}x81f" if len\(segments\) > 1 else segments\[0\]\[0\]/,
       replace:
         '_delivered_label = f"stitched_{len(segments)}x81f" if len(segments) > 1 else segments[0][0]',
     },
     {
       name: 'NARRATION assignment',
       pattern: /^\s*NARRATION = \([\s\S]*?\)$/m,
+      already: /^\s*NARRATION = GROLO_DIALOGUE$/m,
       replace: '    NARRATION = GROLO_DIALOGUE',
     },
     {
@@ -232,27 +241,32 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
     {
       name: 'speech items',
       pattern: /^\s*_speech_items = \[.*\](?: \+ \\\n.*)?$/m,
+      already: /^\s*_speech_items = \[\]  # Axlion: no in-notebook TTS, no narrator$/m,
       replace: '    _speech_items = []  # Axlion: no in-notebook TTS, no narrator',
     },
     {
       name: 'dialogue wav loader anchor (_wavs = {})',
       pattern: /^(\s*)_wavs = \{\}$/m,
+      already: /Axlion: character dialogue pre-generated server-side by ElevenLabs/,
       replace: `$1_wavs = {}\n${DIALOGUE_LOADER}`,
     },
     {
       name: 'ElevenLabs in-notebook branch',
       pattern: /^(\s*)if elevenlabs_available:$/m,
+      already: /^\s*if False:  # Axlion: dialogue audio already generated server-side$/m,
       replace: '$1if False:  # Axlion: dialogue audio already generated server-side',
     },
     {
       name: 'Edge fallback provider label',
       pattern: /^\s*speech_provider = "Microsoft Edge.*$/m,
+      already: /^\s*speech_provider = speech_provider or "No character dialogue for this job"$/m,
       replace:
         '            speech_provider = speech_provider or "No character dialogue for this job"',
     },
     {
       name: 'Edge fallback model label',
       pattern: /^\s*audio_model = "Edge neural.*$/m,
+      already: /^\s*audio_model = audio_model or "Real internet animal\/ambience only \(no dialogue\)"$/m,
       replace:
         '            audio_model = audio_model or "Real internet animal/ambience only (no dialogue)"',
     },
@@ -264,6 +278,10 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
     for (const cell of nb.cells) {
       if (cell.cell_type !== 'code') continue;
       const src = Array.isArray(cell.source) ? cell.source.join('') : String(cell.source ?? '');
+      if (t.already && t.already.test(src)) {
+        applied = true;
+        break;
+      }
       if (t.pattern.test(src)) {
         cell.source = src.replace(t.pattern, t.replace);
         applied = true;

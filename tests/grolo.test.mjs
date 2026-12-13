@@ -94,6 +94,22 @@ test('transform: prompt/steps/segments/dialogue applied, narration gone', () => 
   assert.deepEqual(out.cells[2].outputs, []);
 });
 
+test('transform: already-transformed notebook transforms again for the next job', () => {
+  const first = transformNotebook(fixtureNotebook(), params({ GROLO_DURATION_SECONDS: 10 }), 'QUJD');
+  const second = transformNotebook(
+    first,
+    params({ GROLO_PROMPT: 'a dog on a beach', GROLO_DURATION_SECONDS: 5, GROLO_JOB_ID: 'grolo_next' }),
+    'REVG',
+  );
+  const src = second.cells.map((c) => (Array.isArray(c.source) ? c.source.join('') : c.source)).join('\n');
+  assert.equal(second.cells.filter((c) => c.metadata?.axlion_grolo_params).length, 1);
+  assert.equal(src.match(/dialogue_mono\.wav/g).length, 1);
+  assert.ok(src.includes('PROMPT = GROLO_PROMPT'));
+  assert.ok(src.includes('NARRATION = GROLO_DIALOGUE'));
+  assert.ok(src.includes('((832, 480, 81, "seg1", 42),):'));
+  assert.ok(!src.includes('"seg2", 43'));
+});
+
 test('transform: drifted notebook fails closed listing anchors', () => {
   const nb = fixtureNotebook();
   nb.cells[1].source = 'print("totally different notebook")';
