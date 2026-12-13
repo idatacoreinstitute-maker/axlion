@@ -528,9 +528,10 @@ export const ALTA_PASSWORD_SELECTOR =
 // enters both, and the session jar keeps him logged in. Ordinary pages
 // and typing an auth URL into the address bar do not summon Alta.
 // Afraz 2026-12-13: every AstraOS feature combines into ONE sidebar
-// button — "AstraOS". Clicking it opens the AstraOS desktop (app
-// icons, dock, windows, its own cursor); the feature apps themselves
-// (ASTRAOS_APPS in src/astraos.ts) live inside the OS, not the sidebar.
+// button — "AstraOS". Clicking it opens the AstraOS desktop with a
+// Windows 11 feel (centered taskbar + Start menu, snap windows, its
+// own cursor); the feature apps themselves (ASTRAOS_APPS in
+// src/astraos.ts) live inside the OS, not the sidebar.
 export const SIDEBAR_VIEWS = ['astraos'] as const;
 
 export type BrowseOrigin = 'user' | 'ai' | 'internal';

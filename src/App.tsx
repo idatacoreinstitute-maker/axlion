@@ -2984,6 +2984,7 @@ export default function App() {
             renderApp={renderAppContent}
             selfHealPending={selfHealPending}
             onExitToComms={() => go('comms')}
+            ownerLabel={profile.email ?? profile.label}
             hidden={view !== 'astraos'}
           />
         )}

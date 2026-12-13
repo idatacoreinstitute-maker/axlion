@@ -2,8 +2,8 @@
 
 A white, minimalistic, peaceful AI app — like ChatGPT, but way more.
 Chat (COMMS) with tools, and **AstraOS** — one sidebar button that opens
-an actual OS desktop inside Axlion (app icons, dock, windows, its own
-cursor) holding every feature app: Model Cluster Studio, Animatus,
+an actual OS desktop inside Axlion with a Windows 11 feel (centered
+taskbar + Start menu, snap windows, its own cursor) holding every feature app: Model Cluster Studio, Animatus,
 Self-Heal Break Lab, Neois, Live Maker, Browser (Alta controlled login),
 Terminal (simulated, labelled), Files, and Settings. Plus Grolo video
 generation.
@@ -12,31 +12,55 @@ generation.
 
 The sidebar is minimal: New chat, chats, and **one AstraOS button**
 (the Self-Heal pending badge sits on it). Clicking AstraOS opens the
-desktop full-area: white, minimal, peaceful — no dark sci-fi console,
-no Windows clone. Desktop icons open each app in a window; the dock
-shows open apps with running indicators, a COMMS button back to chat,
-and a clock. Windows drag by their title bar, focus with z-order,
-minimize to the dock (the app stays mounted, so Neois runs, Animatus
-projects, and the Browser session survive), maximize/restore, close
-(unmounts only that app; saved Files/projects are untouched), and
-resize from the bottom-right corner on desktop. Multiple windows can
-be open at once. Leaving to COMMS keeps the desktop mounted hidden,
-so window state survives the trip.
+desktop full-area with a **Windows 11 feel** (Afraz asked for it
+specifically) in Axlion's white, peaceful palette and AstraOS
+branding — no Microsoft logos, assets, or trademarks:
+
+- **Taskbar** along the bottom, acrylic/frosted: Start button and
+  every app icon **centered**, running underline (longer + accent on
+  the active app), click the focused app to minimize it. **System
+  tray** bottom-right with COMMS back-to-chat and clock + date.
+- **Start menu** centered above the taskbar: search box filtering
+  apps (Enter opens the first match), **Pinned** grid of all 9 apps,
+  **Recommended** recently-opened apps, and an owner footer with
+  Settings + COMMS. Esc or clicking outside closes it; opening an
+  app closes it too.
+- **Desktop icons in left columns** over a soft bloom-style CSS
+  wallpaper (calm blue/teal/cream gradients, no image assets). One
+  tap/click opens — no double-click select-then-open on iPhone.
+- **Windows**: rounded corners, acrylic title bar with app icon +
+  title left and minimize / maximize / close top-right in Windows
+  order (close hovers red), active window stronger shadow, inactive
+  faded. Drag by title bar, double-click title bar to
+  maximize/restore, resize from the bottom-right corner on desktop.
+  **Snap**: drag a title bar to the top edge to maximize or a side
+  edge to half-snap, with a preview; dragging away un-snaps.
+  Minimizing keeps the app mounted (Neois runs, Animatus projects,
+  and the Browser session survive); closing unmounts only that app.
+- **Right-click desktop menu** (real actions only): Refresh, Open
+  Settings, Back to COMMS. **Esc** closes Start/menus; **Alt+Tab**
+  cycles windows where the browser lets the key through.
+- Leaving to COMMS keeps the desktop mounted hidden, so window
+  state survives the trip.
 
 **Its own cursor:** inside AstraOS the native cursor is hidden and
-AstraOS renders its own — a clean pointer that changes over clickable
-things, text fields (I-beam), title bars (grab/grabbing), and the
-Browser head / Animatus stage (crosshair), with a press state and a
-click ripple (skipped under `prefers-reduced-motion`). It never
-blocks clicks (`pointer-events: none`) and moves by transform, so it
-does not lag. On touch there is no floating cursor; a tap shows a
-ripple dot at the tap point. Inside embedded iframes (Live Maker
-preview, Self-Heal sandbox) the browser keeps the native cursor —
-that is a browser limit, labelled here rather than faked.
+AstraOS renders its own Windows-style set — white arrow with dark
+outline, hand over clickable things, I-beam over text fields,
+resize arrows over the resize handle, crosshair over the Browser
+head / Animatus stage, press state and click ripple (skipped under
+`prefers-reduced-motion`). It never blocks clicks
+(`pointer-events: none`) and moves by transform, so it does not
+lag. On touch there is no floating cursor; a tap shows a ripple dot
+at the tap point, and touch drags never snap. Inside embedded
+iframes (Live Maker preview, Self-Heal sandbox) the browser keeps
+the native cursor — that is a browser limit, labelled here rather
+than faked.
 
-**Mobile:** icons in a 4-column grid, dock along the bottom, windows
-open near-full-screen above the dock, title-bar drag still works,
-tap targets stay big, no horizontal overflow.
+**Mobile:** icons in left columns (3 rows, then next column),
+taskbar Start + icons scroll in the middle with the tray pinned
+right, Start grid 4-wide, windows open near-full-screen above the
+taskbar, title-bar drag still works, tap targets stay big, no
+horizontal overflow.
 
 **Deep links/tools:** `open_app`, `animatus_create`, `self_heal_run`,
 `neois_run`, `browse_page`, Grolo queueing, Files "Open in Animatus" /
@@ -44,8 +68,9 @@ Live Maker preview, and Neois hand-offs all open AstraOS and
 focus/open the right app window instead of switching a sidebar view.
 
 **Honest limit:** AstraOS is an OS shell inside the web app — real
-apps, real windows, real cursor — not a bootable OS or a VM. The
-Computer VM backend is separate and still not connected.
+apps, real windows, real cursor — not Windows, not a bootable OS,
+and not a VM. The Computer VM backend is separate and still not
+connected.
 
 Muse builds the code; Vercel (or Netlify) only hosts. The backend handlers
 are host-agnostic: Netlify Functions in `netlify/functions/*.mjs`, with a
