@@ -11,9 +11,10 @@ export const GROQ_MODELS = [
 export const ELEVENLABS_VOICE_ID = 'onwK4e9ZLuTAKqWW03F9'; // Daniel
 export const ELEVENLABS_MODEL_ID = 'eleven_turbo_v2_5';
 
-export const GROLO_MAX_DURATION_SECONDS = 20;
-export const GROLO_OVER_LIMIT_MESSAGE =
-  'Grolo clips are limited to 20 seconds for now.';
+export {
+  GROLO_MAX_DURATION_SECONDS,
+  GROLO_OVER_LIMIT_MESSAGE,
+} from '../../shared/groloValidation.mjs';
 export const GROLO_NOTEBOOK = 'idatacore/grolov2-ipynb';
 
 export function json(statusCode, body) {

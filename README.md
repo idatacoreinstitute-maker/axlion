@@ -2,7 +2,7 @@
 
 A white, minimalistic, peaceful AI app — like ChatGPT, but way more.
 Chat (COMMS) with tools, AstraOS workspace panels (Model Cluster Studio,
-Browser [Alta controlled login], Live Maker, Files, Terminal
+Browser [Alta controlled login], Self-Heal Break Lab, Live Maker, Files, Terminal
 [simulated, labelled]), and Grolo video generation.
 
 Muse builds the code; Vercel (or Netlify) only hosts. The backend handlers
@@ -77,7 +77,8 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 - Tools: `inspect_system`, `open_app`, `browse_page` (Alta controlled
   login browser, below), `alta_alias` (Alta signup/login, below),
   `build_app`, `generate_3d` (2D polygon extruded to a 3D mesh, Live Maker
-  preview, saved to Files), `generate_video`, `list_files`, `read_file`,
+  preview, saved to Files), `generate_video`, `animatus_create`,
+  `self_heal_run` (Break Lab, below), `list_files`, `read_file`,
   `delete_app` (user confirmation first), `set_preferences`,
   `run_terminal` (simulated, labelled).
 - Client-side tool loop, max 5 rounds. Web pages/file contents are untrusted
@@ -237,6 +238,59 @@ Limits, honestly: vector shapes + one paint raster layer per frame
 (not a full raster editor), max 60 frames, WebM is browser-dependent,
 AI scene quality depends on the Groq model following the spec —
 invalid specs error exactly and change nothing.
+
+
+## Self-Heal / Break Lab (Phase 1)
+
+Axlion tries to break itself, submits what it finds to an **inbox**, and
+Afraz makes the call. Sidebar entry **Self-Heal** (with a pending-count
+badge), behind the same security gate, owner-scoped like chats/files.
+
+The loop, in Afraz's words: *"there's an inbox and it finds errors and
+submits; if it knows how to fix it, it asks me — it's my call; if it's
+still working I click no, but if it's legitimate I'll pass it."*
+
+- **Breaker:** "Run break test" runs deterministic attacks against safe
+  surfaces — Animatus scene-spec validation/tweening, Live Maker HTML
+  (static classification; canned hostile HTML only ever renders in a
+  sandboxed iframe, `sandbox="allow-scripts"` with **no**
+  allow-same-origin), chat tool-argument shapes (simulated, never
+  executed), the shared browser URL/SSRF guard (`shared/urlGuard.mjs`,
+  the same code the server browser uses), Alta Sign Up/Log In detection
+  on canned page text, Grolo request validation (`shared/groloValidation.mjs`,
+  the same code `grolo-submit` uses — 20s cap, exact messages), and
+  status honesty. The model can also attack via the `self_heal_run`
+  chat tool: structured cases only (surface enum, max 24, input capped),
+  validated/clamped before anything runs.
+- **Inbox:** every confirmed finding (failure or known risk) is
+  submitted as a pending card — surface, minimal repro, expected vs
+  actual, severity, and a proposed fix when the Fixer knows one.
+  Findings without a known fix land as bug-only cards.
+- **Pass / No — Afraz's call:** **Pass** = legitimate; the approved
+  bug+fix report is saved to Files (owner-scoped, Supabase-synced when
+  signed in) and kept in the ledger as approved/ready. **No** = still
+  working / not legitimate; the card is rejected and the same repro is
+  suppressed from re-submitting as pending on future runs (shown as
+  previously rejected if it recurs). "Ask Axlion to propose a fix"
+  stages a Fixer prompt in COMMS — proposal only.
+- **Seeded lesson:** secret *presence* does not prove *permission*.
+  Status said ready while a scoped Kaggle token lacked `kernels.get`
+  (live 403 on 2026-12-13), so Break Lab always submits that as a
+  known-risk card with exact fix guidance, without calling Kaggle or
+  exposing secrets.
+- **Persistence:** inbox decisions + run ledger persist owner-scoped in
+  localStorage (`selfHealLedger:<ownerId>`) and survive reload. The
+  ledger itself is local-only (no Supabase table); approved reports in
+  Files sync like other files when signed in.
+
+Hard guardrails: Phase 1 is validation/sandbox only. No real tool
+execution, no browsing/fetching, no Alta, no Grolo/Kaggle/ElevenLabs
+spend, no deletions, no emails/aliases. The security gate, Alta
+passwords, session jar, secrets and Supabase RLS are never attack
+surfaces. **Nothing auto-applies a patch or deploys** — approved items
+wait for Phase 2 (branch + PR + CI tests/build/secret-scan judge +
+preview + Afraz approval) or for Muse to implement on his say-so.
+Phase 2 is not included in this build.
 
 
 ## Grolo video (verified v26 spec)

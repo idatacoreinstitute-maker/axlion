@@ -23,6 +23,7 @@ export type View =
   | 'cluster'
   | 'browser'
   | 'animatus'
+  | 'selfheal'
   | 'maker'
   | 'files'
   | 'terminal'
@@ -525,7 +526,7 @@ export const ALTA_PASSWORD_SELECTOR =
 // enters both, and the session jar keeps him logged in. Ordinary pages
 // and typing an auth URL into the address bar do not summon Alta.
 export const SIDEBAR_VIEWS = [
-  'cluster', 'animatus', 'maker', 'browser', 'terminal', 'files', 'settings',
+  'cluster', 'animatus', 'selfheal', 'maker', 'browser', 'terminal', 'files', 'settings',
 ] as const;
 
 export type BrowseOrigin = 'user' | 'ai' | 'internal';

@@ -67,6 +67,13 @@ import {
   type SupabaseIdentity,
 } from './supabase';
 import Animatus from './Animatus';
+import SelfHeal from './SelfHeal';
+import {
+  parseLedger,
+  pendingInboxCount,
+  runModelCases,
+  type SelfHealRun,
+} from './selfHeal';
 import { tweenProject, validateSceneSpec } from './animatus';
 
 const SHAPE_PRESETS: Record<string, [number, number][]> = {
@@ -82,6 +89,7 @@ const VIEW_LABELS: Record<View, string> = {
   cluster: 'Model Cluster',
   browser: 'Browser',
   animatus: 'Animatus',
+  selfheal: 'Self-Heal',
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
@@ -110,6 +118,10 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [selfHealPending, setSelfHealPending] = useState(0);
+  const [selfHealExternalRun, setSelfHealExternalRun] = useState<
+    { id: string; run: SelfHealRun } | null
+  >(null);
 
   // Security-code gate: lock screen before the first message, authorized
   // people only. 'checking' while a stored code is verified silently.
@@ -425,6 +437,12 @@ export default function App() {
   const visibleFiles = scopeToOwner(files, profile.ownerId);
   const visibleJobs = scopeToOwner(jobs, profile.ownerId);
   const activeChat = visibleChats.find((c) => c.id === activeChatId) ?? null;
+
+  // Self-Heal inbox badge: pending Pass/No decisions for this owner.
+  useEffect(() => {
+    const ledger = parseLedger(load(`selfHealLedger:${profile.ownerId}`, null));
+    setSelfHealPending(pendingInboxCount(ledger.inbox));
+  }, [profile.ownerId, view]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -1514,6 +1532,47 @@ export default function App() {
             'It is open in the Animatus workstation; Afraz can press "AI animates itself" ' +
             'to watch the cursor paint it frame by frame, or Play to loop it.' });
       }
+      case 'self_heal_run': {
+        // Break Lab Phase 1: model Breaker cases are validated/clamped
+        // and evaluated against safe surfaces only. No real tool runs,
+        // no browse/Alta/Grolo/delete/email, no patch applied. Confirmed
+        // findings submit to Afraz's Self-Heal inbox for his Pass/No.
+        let currentStatus = status;
+        try {
+          currentStatus = await callFunction<StatusResponse>('status');
+          setStatus(currentStatus);
+        } catch {
+          // Status honesty check reports unverified honestly.
+        }
+        const { run, rejected } = runModelCases(args.cases, currentStatus);
+        setSelfHealExternalRun({ id: uid(), run });
+        go('selfheal');
+        return JSON.stringify({
+          ok: true,
+          selfHeal: {
+            total: run.total,
+            passed: run.passed,
+            failed: run.failed,
+            knownRisks: run.knownRisks,
+            rejectedCases: rejected,
+            bugs: run.bugs.map((bug) => ({
+              name: bug.name,
+              surface: bug.surface,
+              severity: bug.severity,
+              status: bug.status,
+              repro: bug.repro,
+              expected: bug.expected,
+              actual: bug.actual,
+              proposedFix: bug.suggestedFix,
+              fixKnown: bug.fixKnown,
+            })),
+          },
+          note:
+            'Break Lab ran validation/sandbox only — no real tools, browsing, Alta, Grolo submit, deletion, or patch application. ' +
+            'Confirmed findings were submitted to the Self-Heal inbox; Afraz decides Pass (legitimate) or No (still working). ' +
+            'Report exact counts and bug cards; never claim a fix was applied.',
+        });
+      }
       case 'build_app': {
         const file: AxlionFile = {
           id: uid(),
@@ -1949,6 +2008,9 @@ export default function App() {
               onClick={() => go(v)}
             >
               {VIEW_LABELS[v]}
+              {v === 'selfheal' && selfHealPending > 0 && (
+                <span className="badge badge-failed">{selfHealPending}</span>
+              )}
               {v === 'terminal' && <span className="sim-tag">simulated</span>}
             </button>
           ))}
@@ -2064,7 +2126,7 @@ export default function App() {
                 </button>
               </div>
               <p className="composer-foot">
-                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, AstraOS panels, and the
+                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, AstraOS panels, and the
                 Alta controlled login browser. Terminal is simulated and labelled.
               </p>
             </div>
@@ -2198,6 +2260,30 @@ export default function App() {
               };
               setFiles((prev) => [file, ...prev]);
               setSelectedFileId(file.id);
+            }}
+          />
+        )}
+
+        {view === 'selfheal' && (
+          <SelfHeal
+            ownerId={profile.ownerId}
+            status={status}
+            supabaseSync={Boolean(supabaseIdentity)}
+            externalRun={selfHealExternalRun}
+            onNotice={setNotice}
+            onPendingCount={setSelfHealPending}
+            onSaveFile={(name, kind, content) => {
+              const file: AxlionFile = {
+                id: uid(), ownerId: profile.ownerId, name, kind, content,
+                createdAt: Date.now(),
+              };
+              setFiles((prev) => [file, ...prev]);
+              setSelectedFileId(file.id);
+            }}
+            onAskFix={(prompt) => {
+              setInput(prompt);
+              go('comms');
+              setNotice('Fixer prompt staged in COMMS — press send when ready. Proposal only; nothing auto-applies.');
             }}
           />
         )}
@@ -2796,6 +2882,10 @@ function summarizeToolResult(result: string): string {
     if (parsed.ok && parsed.title !== undefined) return `browsed “${String(parsed.title || parsed.url)}” — screenshot in Browser`;
     if (parsed.saved) return `saved “${String(parsed.saved)}” to Files`;
     if (parsed.queued) return 'Grolo job queued — see Model Cluster for status';
+    if (parsed.selfHeal) {
+      const sh = parsed.selfHeal as { total?: number; failed?: number; knownRisks?: number };
+      return `Self-Heal: ${sh.total ?? 0} checks, ${sh.failed ?? 0} failed, ${sh.knownRisks ?? 0} known risk(s) — inbox in Self-Heal`;
+    }
     if (parsed.opened) return `opened ${String(parsed.opened)}`;
     if (parsed.deleted === true) return `deleted “${String(parsed.name)}”`;
     if (parsed.deleted === false) return 'not deleted (no confirmation)';

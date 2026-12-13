@@ -30,7 +30,6 @@ import {
   ELEVENLABS_VOICE_ID,
   ELEVENLABS_MODEL_ID,
   GROLO_MAX_DURATION_SECONDS,
-  GROLO_OVER_LIMIT_MESSAGE,
   GROLO_NOTEBOOK,
   accessGate,
 } from '../lib/shared.mjs';
@@ -42,8 +41,8 @@ import {
   segmentsForDuration,
   MAX_DIALOGUE_AUDIO_BYTES,
 } from '../lib/grolo.mjs';
+import { validateGroloRequest } from '../../shared/groloValidation.mjs';
 
-const ALLOWED_LENGTHS = [5, 10, 15, 20];
 
 export async function handler(event) {
   if (event.httpMethod !== 'POST') {
@@ -54,34 +53,9 @@ export async function handler(event) {
   const body = parseBody(event);
   if (!body) return json(400, { error: 'Request body must be valid JSON.' });
 
-  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
-  if (!prompt) return json(400, { error: 'A Grolo prompt is required.' });
-  if (prompt.length > 2000) {
-    return json(400, { error: 'prompt is too long (max 2000 characters).' });
-  }
-
-  const durationSeconds = Number(body.durationSeconds ?? 10);
-  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-    return json(400, { error: 'durationSeconds must be a positive number.' });
-  }
-  if (durationSeconds > GROLO_MAX_DURATION_SECONDS) {
-    return json(400, { error: GROLO_OVER_LIMIT_MESSAGE });
-  }
-  if (!ALLOWED_LENGTHS.includes(durationSeconds)) {
-    return json(400, {
-      error: `Grolo lengths are ${ALLOWED_LENGTHS.join(' / ')} seconds for now.`,
-    });
-  }
-
-  const steps = Number(body.steps ?? 4);
-  if (!Number.isInteger(steps) || steps < 1 || steps > 50) {
-    return json(400, { error: 'steps must be a whole number between 1 and 50 (default 4).' });
-  }
-
-  const dialogue = typeof body.dialogue === 'string' ? body.dialogue.trim() : '';
-  if (dialogue.length > 500) {
-    return json(400, { error: 'dialogue is too long (max 500 characters).' });
-  }
+  const checked = validateGroloRequest(body);
+  if (checked.error) return json(400, { error: checked.error });
+  const { prompt, durationSeconds, steps, dialogue } = checked.value;
 
   const secrets = secretStatus();
   if (!secrets.kaggleReady) {

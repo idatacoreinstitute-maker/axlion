@@ -19,7 +19,7 @@
     "build": "tsc -b && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "node --test tests/grolo.test.mjs tests/verify.test.mjs tests/browse.test.mjs tests/aliases.test.mjs tests/alta-picker.test.mjs tests/supabase.test.mjs tests/animatus.test.mjs"
+    "test": "node --test tests/grolo.test.mjs tests/verify.test.mjs tests/browse.test.mjs tests/aliases.test.mjs tests/alta-picker.test.mjs tests/supabase.test.mjs tests/animatus.test.mjs tests/self-heal.test.mjs"
   },
   "type": "module",
   "version": "0.1.0"

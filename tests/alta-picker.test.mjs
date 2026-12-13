@@ -101,7 +101,7 @@ test('sidebar has no Alta/Email option', () => {
   assert.equal(SIDEBAR_VIEWS.includes('email'), false);
   assert.equal(SIDEBAR_VIEWS.includes('alta'), false);
   assert.deepEqual([...SIDEBAR_VIEWS],
-    ['cluster', 'animatus', 'maker', 'browser', 'terminal', 'files', 'settings']);
+    ['cluster', 'animatus', 'selfheal', 'maker', 'browser', 'terminal', 'files', 'settings']);
 });
 
 test('Alta appears only when a Sign Up click lands on a signup page', () => {
