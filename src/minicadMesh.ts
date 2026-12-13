@@ -7,8 +7,9 @@
 
 import { shapeMesh, type MiniCadModel, type MiniCadPart, type MiniCadShape, type Vec3 } from './minicad.ts';
 
-export type SculptMode = 'push' | 'pull' | 'smooth' | 'inflate';
-export const SCULPT_MODES: SculptMode[] = ['push', 'pull', 'smooth', 'inflate'];
+export type SculptMode = 'push' | 'pull' | 'smooth' | 'inflate' | 'pinch' | 'flatten';
+export const SCULPT_MODES: SculptMode[] = ['push', 'pull', 'smooth', 'inflate', 'pinch', 'flatten'];
+export const MAX_SUBDIVIDE_LEVEL = 2;
 
 export interface EditableMesh {
   /** Unit-space vertices (before part transform), sculpt offsets applied separately. */
@@ -18,7 +19,7 @@ export interface EditableMesh {
   neighbors: number[][];
 }
 
-const meshCache = new Map<MiniCadShape, EditableMesh>();
+const meshCache = new Map<string, EditableMesh>();
 
 function lathe(profile: [number, number][], segments: number): { vertices: Vec3[]; faces: number[][] } {
   const vertices: Vec3[] = [];
@@ -86,49 +87,55 @@ function subdividedCube(div = 6): { vertices: Vec3[]; faces: number[][] } {
 }
 
 /** Denser sculptable mesh for a shape (unit size, centered). */
-export function sculptMesh(shape: MiniCadShape): EditableMesh {
-  const cached = meshCache.get(shape);
+export function sculptMesh(shape: MiniCadShape, level = 0): EditableMesh {
+  const lvl = Math.max(0, Math.min(MAX_SUBDIVIDE_LEVEL, Math.floor(level)));
+  const key = `${shape}:${lvl}`;
+  const cached = meshCache.get(key);
   if (cached) return cached;
+  const density = 1 + lvl; // subdivision multiplier
   let base: { vertices: Vec3[]; faces: number[][] };
   switch (shape) {
     case 'sphere': {
       const profile: [number, number][] = [];
-      for (let i = 0; i <= 18; i++) {
-        const phi = (i / 18) * Math.PI;
+      const rings = 18 * density;
+      for (let i = 0; i <= rings; i++) {
+        const phi = (i / rings) * Math.PI;
         profile.push([Math.max(0.001, Math.sin(phi) * 0.5), Math.cos(phi) * 0.5]);
       }
-      base = lathe(profile, 24);
+      base = lathe(profile, 24 * density);
       break;
     }
     case 'capsule': {
       const profile: [number, number][] = [];
-      for (let i = 0; i <= 9; i++) {
-        const phi = (i / 9) * (Math.PI / 2);
+      const capRings = 9 * density;
+      for (let i = 0; i <= capRings; i++) {
+        const phi = (i / capRings) * (Math.PI / 2);
         profile.push([Math.max(0.001, Math.cos(phi) * 0.34), 0.32 + Math.sin(phi) * 0.34]);
       }
       profile.reverse();
       const bottom = profile.map(([r, y]) => [r, -y] as [number, number]).reverse();
-      base = lathe([...profile, ...bottom.slice(1)], 24);
+      base = lathe([...profile, ...bottom.slice(1)], 24 * density);
       break;
     }
     case 'cylinder':
       base = lathe(
-        [[0.001, 0.5], [0.42, 0.5], [0.42, 0.25], [0.42, 0], [0.42, -0.25], [0.42, -0.5], [0.001, -0.5]], 28,
+        [[0.001, 0.5], [0.42, 0.5], [0.42, 0.25], [0.42, 0], [0.42, -0.25], [0.42, -0.5], [0.001, -0.5]], 28 * density,
       );
       break;
     case 'cone': {
       const profile: [number, number][] = [];
-      for (let i = 0; i <= 8; i++) {
-        profile.push([0.001 + (i / 8) * 0.479, 0.55 - (i / 8) * 1.0]);
+      const coneRings = 8 * density;
+      for (let i = 0; i <= coneRings; i++) {
+        profile.push([0.001 + (i / coneRings) * 0.479, 0.55 - (i / coneRings) * 1.0]);
       }
       profile.push([0.001, -0.45]);
-      base = lathe(profile, 28);
+      base = lathe(profile, 28 * density);
       break;
     }
     case 'torus': {
       const vertices: Vec3[] = [];
       const faces: number[][] = [];
-      const ringSegs = 36, tubeSegs = 18, R = 0.36, r = 0.15;
+      const ringSegs = 36 * density, tubeSegs = 18 * density, R = 0.36, r = 0.15;
       for (let i = 0; i < ringSegs; i++) {
         const a = (i / ringSegs) * Math.PI * 2;
         for (let j = 0; j < tubeSegs; j++) {
@@ -153,7 +160,7 @@ export function sculptMesh(shape: MiniCadShape): EditableMesh {
       break;
     }
     case 'cube':
-      base = subdividedCube(6);
+      base = subdividedCube(6 * density);
       break;
     default:
       // pyramid / prism / gear: base mesh (flat faces sculpt coarsely).
@@ -173,7 +180,7 @@ export function sculptMesh(shape: MiniCadShape): EditableMesh {
     faces: base.faces,
     neighbors: neighborSets.map((s) => [...s]),
   };
-  meshCache.set(shape, mesh);
+  meshCache.set(key, mesh);
   return mesh;
 }
 
@@ -195,8 +202,8 @@ export const inverseRotateVec = (v: Vec3, r: Vec3): Vec3 =>
 /** Sculpt offsets per part id: flat [x,y,z,...] in unit-mesh space. */
 export type SculptOffsets = Record<string, number[]>;
 
-export function partWorldVertices(part: MiniCadPart, offsets?: number[]): Vec3[] {
-  const mesh = sculptMesh(part.shape);
+export function partWorldVertices(part: MiniCadPart, offsets?: number[], level = 0): Vec3[] {
+  const mesh = sculptMesh(part.shape, level);
   return mesh.vertices.map((v, i) => {
     const o = offsets && offsets.length >= (i + 1) * 3
       ? [offsets[i * 3], offsets[i * 3 + 1], offsets[i * 3 + 2]] as Vec3
@@ -264,13 +271,22 @@ export function sculptDab(
   mode: SculptMode,
   radius: number,
   strength: number,
+  opts: { symmetry?: boolean; level?: number } = {},
 ): number[] {
-  const mesh = sculptMesh(part.shape);
+  if (opts.symmetry) {
+    const once = sculptDab(part, offsets, hitPoint, hitNormal, mode, radius, strength,
+      { level: opts.level });
+    return sculptDab(part, once,
+      [-hitPoint[0], hitPoint[1], hitPoint[2]],
+      [-hitNormal[0], hitNormal[1], hitNormal[2]],
+      mode, radius, strength, { level: opts.level });
+  }
+  const mesh = sculptMesh(part.shape, opts.level ?? 0);
   const next = new Array(mesh.vertices.length * 3).fill(0);
   if (offsets) {
     for (let i = 0; i < Math.min(offsets.length, next.length); i++) next[i] = offsets[i] || 0;
   }
-  const world = partWorldVertices(part, next);
+  const world = partWorldVertices(part, next, opts.level ?? 0);
   const normals = computeNormals(world, mesh.faces);
   const snapshot = [...next];
 
@@ -288,6 +304,20 @@ export function sculptDab(
     } else if (mode === 'inflate') {
       const n = normals[i];
       deltaWorld = [n[0] * amt, n[1] * amt, n[2] * amt];
+    } else if (mode === 'pinch') {
+      // Pull vertices toward the brush center line (hit point).
+      deltaWorld = [
+        (hitPoint[0] - w[0]) * amt * 0.9,
+        (hitPoint[1] - w[1]) * amt * 0.9,
+        (hitPoint[2] - w[2]) * amt * 0.9,
+      ];
+    } else if (mode === 'flatten') {
+      // Move vertices toward the tangent plane at the hit point.
+      const d = (w[0] - hitPoint[0]) * hitNormal[0]
+        + (w[1] - hitPoint[1]) * hitNormal[1]
+        + (w[2] - hitPoint[2]) * hitNormal[2];
+      const k = clamp(amt * 2.4, 0, 0.9);
+      deltaWorld = [-hitNormal[0] * d * k, -hitNormal[1] * d * k, -hitNormal[2] * d * k];
     } else {
       // smooth: move toward neighbor average (in offset space below)
       const nb = mesh.neighbors[i];
@@ -325,11 +355,12 @@ export function raycastModel(
   offsets: SculptOffsets,
   origin: Vec3,
   direction: Vec3,
+  level = 0,
 ): RayHit | null {
   let best: RayHit | null = null;
   for (const part of model.parts) {
-    const mesh = sculptMesh(part.shape);
-    const world = partWorldVertices(part, offsets[part.id]);
+    const mesh = sculptMesh(part.shape, level);
+    const world = partWorldVertices(part, offsets[part.id], level);
     for (const face of mesh.faces) {
       for (let t = 1; t + 1 < face.length; t++) {
         const a = world[face[0]], b = world[face[t]], c = world[face[t + 1]];
@@ -411,7 +442,8 @@ export function webglAvailable(env: {
 export function detectWebgl(canvas: HTMLCanvasElement | null): WebGLRenderingContext | null {
   if (!canvas) return null;
   try {
-    const ctx = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    const attrs = { antialias: true, alpha: true, depth: true };
+    const ctx = canvas.getContext('webgl2', attrs) || canvas.getContext('webgl', attrs);
     return webglAvailable({ hasCanvas: true, context: ctx })
       ? (ctx as WebGLRenderingContext)
       : null;
@@ -421,16 +453,49 @@ export function detectWebgl(canvas: HTMLCanvasElement | null): WebGLRenderingCon
 }
 
 /** Sanitize persisted sculpt offsets (caps + finite numbers). */
-export function sanitizeSculptOffsets(raw: unknown, model: MiniCadModel): SculptOffsets {
+export function sanitizeSculptOffsets(raw: unknown, model: MiniCadModel, level = 0): SculptOffsets {
   if (!raw || typeof raw !== 'object') return {};
   const out: SculptOffsets = {};
   for (const part of model.parts) {
     const arr = (raw as Record<string, unknown>)[part.id];
     if (!Array.isArray(arr)) continue;
-    const max = sculptMesh(part.shape).vertices.length * 3;
+    const max = sculptMesh(part.shape, level).vertices.length * 3;
     const clean = arr.slice(0, max).map((v) =>
       typeof v === 'number' && Number.isFinite(v) ? clamp(v, -1.2, 1.2) : 0);
     if (clean.some((v) => v !== 0)) out[part.id] = clean;
   }
   return out;
+}
+
+/** Relax every vertex offset toward neighbor average (smooth-all). */
+export function smoothAllOffsets(
+  part: MiniCadPart, offsets: number[] | undefined, iterations = 2, level = 0,
+): number[] {
+  const mesh = sculptMesh(part.shape, level);
+  let current = new Array(mesh.vertices.length * 3).fill(0);
+  if (offsets) {
+    for (let i = 0; i < Math.min(offsets.length, current.length); i++) {
+      current[i] = offsets[i] || 0;
+    }
+  }
+  for (let iter = 0; iter < iterations; iter++) {
+    const snapshot = [...current];
+    for (let i = 0; i < mesh.vertices.length; i++) {
+      const nb = mesh.neighbors[i];
+      if (!nb.length) continue;
+      for (let k = 0; k < 3; k++) {
+        const avg = nb.reduce((sum, j) => sum + snapshot[j * 3 + k], 0) / nb.length;
+        current[i * 3 + k] += (avg - snapshot[i * 3 + k]) * 0.45;
+      }
+    }
+  }
+  return current;
+}
+
+export type WebglTier = 'webgl2' | 'webgl1' | 'canvas';
+/** Pure renderer-tier decision: WebGL2 > WebGL1 > canvas fallback. */
+export function webglTier(env: { webgl2: unknown; webgl1: unknown }): WebglTier {
+  if (env.webgl2) return 'webgl2';
+  if (env.webgl1) return 'webgl1';
+  return 'canvas';
 }

@@ -717,12 +717,24 @@ the fallback and the UI says so.
 - **Press & sculpt**: hit the sculpt button and press/drag
   directly on the mesh — vertices deform under a cosine-falloff
   brush (size + strength sliders) in push / pull / smooth /
-  inflate modes, touch and mouse, on biology and CAD presets
-  alike. Undo sculpt strokes, reset mesh to the clean shape;
-  sculpt offsets autosave with the model. Dense editable meshes
-  and sculpt math live in `src/minicadMesh.ts` (raycast picking,
-  normal recompute). This is a WebGL 3D viewport experience, not
-  camera AR.
+  inflate / pinch / flatten modes, touch and mouse, on biology
+  and CAD presets alike. Mirror-X symmetry, sculpt-selected-only,
+  undo/redo strokes, reset mesh, subdivide mesh (denser vertices,
+  2 levels), smooth-all. Sculpt offsets autosave with the model.
+  Dense editable meshes and sculpt math live in
+  `src/minicadMesh.ts` (raycast picking, normal recompute).
+- **Ultra-realistic, light**: PBR-ish shader (GGX specular,
+  fresnel rim, hemisphere + key/fill/rim lights, procedural noise
+  bump, wrap-lighting subsurface fake for biology, clearcoat
+  lobe, environment gradient, ACES tone mapping + gamma, contact
+  ground shadow), matcap-style materials (clay/glossy/metal/
+  translucent), wet-heart/glossy-DNA per-part specular. No texture
+  downloads, repeated parts batched into single draw calls.
+  Quality selector Auto/Ultra/Lite: Auto measures fps and scales
+  DPR, detail, shadow and mesh level so phones stay smooth;
+  face caps ~60k Lite / ~200k laptop Ultra. WebGL2 preferred,
+  WebGL1 next, canvas painter last. This is a WebGL 3D viewport
+  experience, not camera AR.
 
 
 ## Challenge

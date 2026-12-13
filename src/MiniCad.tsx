@@ -26,16 +26,24 @@ import {
   type Projection,
 } from './minicad';
 import {
+  MAX_SUBDIVIDE_LEVEL,
   SCULPT_MODES,
   detectWebgl,
   raycastModel,
   sanitizeSculptOffsets,
   screenRay,
   sculptDab,
+  smoothAllOffsets,
   type SculptMode,
   type SculptOffsets,
 } from './minicadMesh';
-import { MiniCadWebgl } from './minicadWebgl';
+import {
+  MINICAD_MATERIALS,
+  MiniCadWebgl,
+  qualitySettings,
+  type MiniCadMaterial,
+  type MiniCadQuality,
+} from './minicadWebgl';
 
 // MiniCAD 3D window: Google-AR-style preset gallery (Biology + CAD),
 // real orbit viewport (drag/touch rotate, pinch/wheel zoom, pan),
@@ -94,6 +102,14 @@ export default function MiniCad({
       : {};
   });
   const [sculptHistory, setSculptHistory] = useState<SculptOffsets[]>([]);
+  const [sculptRedo, setSculptRedo] = useState<SculptOffsets[]>([]);
+  const [symmetry, setSymmetry] = useState(false);
+  const [sculptSelectedOnly, setSculptSelectedOnly] = useState(false);
+  const [subdivideLevel, setSubdivideLevel] = useState(0);
+  const [material, setMaterial] = useState<MiniCadMaterial>('glossy');
+  const [wireOverlay, setWireOverlay] = useState(false);
+  const [quality, setQuality] = useState<MiniCadQuality>('auto');
+  const [fps, setFps] = useState(0);
   const [webglOk, setWebglOk] = useState<boolean | null>(null);
   const [gyroOn, setGyroOn] = useState(false);
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -172,10 +188,32 @@ export default function MiniCad({
         return;
       }
     }
+    const isMobile = Math.min(window.innerWidth, window.innerHeight) < 820;
+    const q = qualitySettings(quality, fps, isMobile);
     webglRef.current.render(model, offsets, camera, size.width, size.height, {
-      wireframe, showGrid, selectedId,
+      wireframe, wireframeOverlay: wireOverlay, showGrid, selectedId,
+      material, level: Math.min(subdivideLevel, q.levelCap), quality: q,
     });
-  }, [model, offsets, camera, size, wireframe, showGrid, selectedId]);
+  }, [model, offsets, camera, size, wireframe, wireOverlay, showGrid, selectedId, material, subdivideLevel, quality, fps]);
+
+  // Adaptive quality: sample fps while animating/sculpting.
+  useEffect(() => {
+    if (quality !== 'auto' || (!autoRotate && !sculptOn)) return;
+    let frames = 0;
+    let start = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      frames += 1;
+      if (now - start >= 1000) {
+        setFps(Math.round((frames * 1000) / (now - start)));
+        frames = 0;
+        start = now;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [quality, autoRotate, sculptOn]);
 
   // Device-orientation look-around (permission-gated on iOS).
   useEffect(() => {
@@ -220,14 +258,16 @@ export default function MiniCad({
     const { origin, direction } = screenRay(
       camera, clientX - rect.left, clientY - rect.top, size.width, size.height,
     );
-    const hit = raycastModel(model, offsetsRef.current, origin, direction);
+    const hit = raycastModel(model, offsetsRef.current, origin, direction, subdivideLevel);
     if (!hit) return false;
     const part = model.parts.find((pt) => pt.id === hit.partId);
     if (!part) return false;
+    if (sculptSelectedOnly && selectedId && part.id !== selectedId) return false;
     setSelectedId(part.id);
     const next = sculptDab(
       part, offsetsRef.current[part.id], hit.point, hit.normal,
       sculptMode, brushRadius, brushStrength * scaleStrength,
+      { symmetry, level: subdivideLevel },
     );
     const merged = { ...offsetsRef.current, [part.id]: next };
     offsetsRef.current = merged;
@@ -429,6 +469,7 @@ export default function MiniCad({
     if (sculptOn && pointersRef.current.size === 0) {
       setSculptHistory((h) => [...h.slice(-29),
         JSON.parse(JSON.stringify(offsetsRef.current)) as SculptOffsets]);
+      setSculptRedo([]);
       if (sculptAt(e.clientX, e.clientY, 1)) {
         sculptingRef.current = true;
         pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -575,7 +616,7 @@ export default function MiniCad({
           <button className="ghost-button" onClick={() => setCamera((c) => clampCamera({ ...c, zoom: c.zoom / 1.2 }))}>Zoom −</button>
           <button className="ghost-button" onClick={() => setCamera(DEFAULT_CAMERA)}>Reset view</button>
           <label className="check-field minicad-check">
-            <input type="checkbox" checked={autoRotate} onChange={(e) => setAutoRotate(e.target.checked)} /> Spin
+            <input type="checkbox" checked={autoRotate} onChange={(e) => setAutoRotate(e.target.checked)} /> Turntable spin
           </label>
           <label className="check-field minicad-check">
             <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> Labels
@@ -618,6 +659,7 @@ export default function MiniCad({
               const prev = sculptHistory[sculptHistory.length - 1];
               if (!prev) return;
               setSculptHistory((h) => h.slice(0, -1));
+              setSculptRedo((h) => [...h.slice(-29), offsets]);
               offsetsRef.current = prev;
               setOffsets(prev);
             }}
@@ -636,6 +678,84 @@ export default function MiniCad({
           >
             Reset mesh
           </button>
+          <button
+            className="ghost-button"
+            disabled={!sculptRedo.length}
+            onClick={() => {
+              const next = sculptRedo[sculptRedo.length - 1];
+              if (!next) return;
+              setSculptRedo((h) => h.slice(0, -1));
+              setSculptHistory((h) => [...h.slice(-29), offsets]);
+              offsetsRef.current = next;
+              setOffsets(next);
+            }}
+          >
+            Redo sculpt
+          </button>
+          <button
+            className="ghost-button"
+            disabled={subdivideLevel >= MAX_SUBDIVIDE_LEVEL}
+            onClick={() => {
+              setSubdivideLevel((l) => Math.min(MAX_SUBDIVIDE_LEVEL, l + 1));
+              offsetsRef.current = {};
+              setOffsets({});
+              setSculptHistory([]);
+              setSculptRedo([]);
+              onNotice('Mesh subdivided — denser vertices, smoother sculpting. Sculpt reset for the new mesh.');
+            }}
+          >
+            Subdivide mesh ({subdivideLevel}/{MAX_SUBDIVIDE_LEVEL})
+          </button>
+          <button
+            className="ghost-button"
+            onClick={() => {
+              setSculptHistory((h) => [...h.slice(-29), offsets]);
+              const next: SculptOffsets = {};
+              for (const part of model.parts) {
+                next[part.id] = smoothAllOffsets(part, offsets[part.id], 2, subdivideLevel);
+              }
+              offsetsRef.current = next;
+              setOffsets(next);
+              onNotice('Smoothed the whole mesh.');
+            }}
+          >
+            Smooth all
+          </button>
+          <label className="check-field minicad-check">
+            <input type="checkbox" checked={symmetry} onChange={(e) => setSymmetry(e.target.checked)} />
+            Mirror X symmetry
+          </label>
+          <label className="check-field minicad-check">
+            <input
+              type="checkbox" checked={sculptSelectedOnly}
+              onChange={(e) => setSculptSelectedOnly(e.target.checked)}
+            />
+            Sculpt selected part only
+          </label>
+          <label className="check-field minicad-check">
+            <input type="checkbox" checked={wireOverlay} onChange={(e) => setWireOverlay(e.target.checked)} />
+            Wireframe overlay
+          </label>
+          {(['auto', 'ultra', 'lite'] as MiniCadQuality[]).map((q) => (
+            <button
+              key={q}
+              className={`chip-button${quality === q ? ' active' : ''}`}
+              aria-pressed={quality === q}
+              onClick={() => setQuality(q)}
+            >
+              {q === 'auto' ? `Quality: Auto${fps ? ` (${fps} fps)` : ''}` : q === 'ultra' ? 'Ultra' : 'Lite'}
+            </button>
+          ))}
+          {MINICAD_MATERIALS.map((m) => (
+            <button
+              key={m}
+              className={`chip-button${material === m ? ' active' : ''}`}
+              aria-pressed={material === m}
+              onClick={() => setMaterial(m)}
+            >
+              {m}
+            </button>
+          ))}
           <button className="ghost-button" onClick={() => void toggleGyro()}>
             {gyroOn ? 'Tilt look: on' : 'Tilt to look'}
           </button>
@@ -680,6 +800,8 @@ export default function MiniCad({
               {sculptMode === 'pull' && 'Pull out: raises the mesh toward you.'}
               {sculptMode === 'smooth' && 'Smooth: relaxes bumps under the brush.'}
               {sculptMode === 'inflate' && 'Inflate: puffs the surface outward.'}
+              {sculptMode === 'pinch' && 'Pinch: pulls vertices toward the brush center.'}
+              {sculptMode === 'flatten' && 'Flatten: presses the surface into a flat plane.'}
             </span>
           </div>
         )}

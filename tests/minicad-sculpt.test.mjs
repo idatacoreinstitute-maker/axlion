@@ -7,6 +7,9 @@ import { readFileSync } from 'node:fs';
 import { presetById } from '../src/minicad.ts';
 import {
   SCULPT_MODES,
+  MAX_SUBDIVIDE_LEVEL,
+  smoothAllOffsets,
+  webglTier,
   brushFalloff,
   computeNormals,
   inverseRotateVec,
@@ -139,7 +142,7 @@ test('webgl fallback detection is a pure honest gate', () => {
 });
 
 test('sculpt UI wiring: modes, brush, undo, reset, gyro, fullscreen; no export/AR viewer', () => {
-  assert.deepEqual(SCULPT_MODES, ['push', 'pull', 'smooth', 'inflate']);
+  assert.deepEqual(SCULPT_MODES, ['push', 'pull', 'smooth', 'inflate', 'pinch', 'flatten']);
   assert.match(component, /Press &amp; sculpt|Press & sculpt/);
   assert.match(component, /Undo sculpt/);
   assert.match(component, /Reset mesh/);
@@ -152,4 +155,68 @@ test('sculpt UI wiring: modes, brush, undo, reset, gyro, fullscreen; no export/A
   assert.match(chat, /press-and-sculpt/);
   assert.match(readme, /Press & sculpt/);
   assert.match(readme, /WebGL/);
+});
+
+test('pinch pulls toward center, flatten presses to plane, symmetry mirrors', () => {
+  const model = presetById('cad-sphere');
+  const part = model.parts[0];
+  const before = partWorldVertices(part, undefined);
+  const front = before.findIndex((v) => v[2] > 1.2);
+  const pinched = sculptDab(part, undefined, [0.4, 0, 1.2], [0, 0, 1], 'pinch', 1.2, 0.3);
+  const afterPinch = partWorldVertices(part, pinched);
+  assert.ok(Math.abs(afterPinch[front][0] - 0.4) < Math.abs(before[front][0] - 0.4) + 0.001);
+  const flattened = sculptDab(part, undefined, [0, 0, 1.3], [0, 0, 1], 'flatten', 1.4, 0.4);
+  const afterFlat = partWorldVertices(part, flattened);
+  assert.ok(Math.abs(afterFlat[front][2] - 1.3) < Math.abs(before[front][2] - 1.3),
+    'flatten moves vertex toward tangent plane');
+  const sym = sculptDab(part, undefined, [0.7, 0.84, 0.7], [0.45, 0.54, 0.45], 'push', 0.85, 0.25,
+    { symmetry: true });
+  const world = partWorldVertices(part, sym);
+  const right = before.findIndex((v) => v[0] > 0.7 && v[2] > 0.7);
+  const left = before.findIndex((v) => v[0] < -0.7 && v[2] > 0.7);
+  assert.ok(right >= 0 && left >= 0);
+  assert.ok(world[right][2] !== before[right][2] || world[right][0] !== before[right][0]);
+  assert.ok(world[left][2] !== before[left][2] || world[left][0] !== before[left][0],
+    'mirrored side also deformed');
+});
+
+test('subdivision increases density; smooth-all relaxes; tier order', () => {
+  const l0 = sculptMesh('sphere', 0).vertices.length;
+  const l1 = sculptMesh('sphere', 1).vertices.length;
+  const l2 = sculptMesh('sphere', 2).vertices.length;
+  assert.ok(l1 > l0 && l2 > l1, `${l0} ${l1} ${l2}`);
+  assert.equal(MAX_SUBDIVIDE_LEVEL, 2);
+  const model = presetById('cad-sphere');
+  const part = model.parts[0];
+  const mesh = sculptMesh(part.shape);
+  const spiked = new Array(mesh.vertices.length * 3).fill(0);
+  spiked[30] = 0.6;
+  const smoothed = smoothAllOffsets(part, spiked, 3);
+  assert.ok(Math.abs(smoothed[30]) < 0.6);
+  assert.equal(webglTier({ webgl2: {}, webgl1: {} }), 'webgl2');
+  assert.equal(webglTier({ webgl2: null, webgl1: {} }), 'webgl1');
+  assert.equal(webglTier({ webgl2: null, webgl1: null }), 'canvas');
+});
+
+test('realism shader + adaptive quality + batching', async () => {
+  const webglSrc = read('../src/minicadWebgl.ts');
+  for (const token of ['ggx', 'fresnel', 'uWrap', 'noise(', 'ACES', 'pow(col, vec3(0.4545))',
+    'drawGroundShadow', 'qualitySettings', 'partSpecBoost']) {
+    assert.ok(webglSrc.includes(token), token);
+  }
+  const { qualitySettings, repeatedPartGroups, partSpecBoost } =
+    await import('../src/minicadWebgl.ts');
+  assert.equal(qualitySettings('lite', 60, true).levelCap, 0);
+  assert.ok(qualitySettings('ultra', 60, false).maxFaces >= 200_000);
+  assert.ok(qualitySettings('auto', 20, true).dprCap < qualitySettings('auto', 60, true).dprCap);
+  assert.ok(qualitySettings('auto', 20, true).maxFaces <= 60_000);
+  const virus = presetById('bio-virus');
+  const groups = repeatedPartGroups(virus);
+  assert.ok(groups.sphere >= 10, 'spikes batched by shape');
+  assert.ok(partSpecBoost('Left ventricle') > partSpecBoost('Cube'));
+  assert.ok(partSpecBoost('Adenine (A)') > 0.5);
+  assert.match(component, /Quality: Auto/);
+  assert.match(component, /Mirror X symmetry/);
+  assert.match(component, /Subdivide mesh/);
+  assert.match(component, /Redo sculpt/);
 });
