@@ -759,6 +759,68 @@ the fallback and the UI says so.
   experience, not camera AR.
 
 
+## Axlion MCP server
+
+Other AIs can call Axlion as MCP tools. Remote **Streamable HTTP**
+(stateless, JSON responses, no SSE stream), protocol versions
+2025-06-18 / 2025-03-26 / 2024-11-05, at:
+
+```
+POST https://axlion.vercel.app/api/mcp
+```
+
+Auth is the Axlion security code, as an `x-axlion-code` header (or
+`Authorization: Bearer <code>`). Fail-closed: 503 when
+`AXLION_ACCESS_CODE` is unset on the host, 401 when wrong. Keep the
+code in your MCP client's secret/env settings — **never commit it**.
+
+Tools: `axlion_status`, `axlion_chat`, `axlion_voice` (ElevenLabs
+MP3 audio content), `grolo_generate` + `grolo_status` (slow Kaggle
+job, 20s max, poll for the video URL), `animatus_create` and
+`minicad_create` (validated spec JSON to open in the app — no
+server-side render/export), `neois_run` (plan → workers → synthesis,
+text only), `appstore_search` (Flathub), `browse_page` (sessionless,
+SSRF-guarded, untrusted content labelled), `self_heal_run`
+(deterministic checks, report only). Tool failures return MCP
+`isError` content. Settings in the app shows the endpoint + a copyable
+config with a placeholder code.
+
+Claude Code:
+
+```bash
+claude mcp add --transport http axlion https://axlion.vercel.app/api/mcp \
+  --header "x-axlion-code: YOUR_AXLION_SECURITY_CODE"
+```
+
+Cursor / generic `mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "axlion": {
+      "type": "http",
+      "url": "https://axlion.vercel.app/api/mcp",
+      "headers": { "x-axlion-code": "YOUR_AXLION_SECURITY_CODE" }
+    }
+  }
+}
+```
+
+Stdio-only clients: `mcp/axlion-mcp-stdio.mjs` proxies stdio JSON-RPC
+to the remote endpoint, code from the environment only:
+
+```json
+{
+  "mcpServers": {
+    "axlion": {
+      "command": "node",
+      "args": ["/path/to/axlion/mcp/axlion-mcp-stdio.mjs"],
+      "env": { "AXLION_ACCESS_CODE": "YOUR_AXLION_SECURITY_CODE" }
+    }
+  }
+}
+```
+
 ## Challenge
 
 If you can guess the access code, congratulations — you're a dev. Here's a hint: "This is the SHA-512 hash of the access code: 730aafb52bf65d995c4c21676027d52a84ac16c4c8ce3fa79823be98e6cc4fe315042341cf8db36cd159b739459fc7b8051d19401aafe4a90a79608482884cc6. Guess it and you win."

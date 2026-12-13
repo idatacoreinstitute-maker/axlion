@@ -2819,6 +2819,52 @@ export default function App() {
               )}
               {authNotice && <p className="muted" role="status">{authNotice}</p>}
 
+              <h3 className="queue-title">Axlion MCP server</h3>
+              <p className="muted">
+                Other AIs can call Axlion as MCP tools (chat, voice, Grolo, Animatus,
+                MiniCAD, Neois, App Store search, browse, Self-Heal) over Streamable HTTP.
+                Endpoint: <strong>{`${window.location.origin}/api/mcp`}</strong>. Auth is
+                your security code as an <code>x-axlion-code</code> header — keep it in
+                your MCP client's secret/env settings, never in a committed file.
+              </p>
+              <pre className="file-content">{JSON.stringify(
+                {
+                  mcpServers: {
+                    axlion: {
+                      type: 'http',
+                      url: `${window.location.origin}/api/mcp`,
+                      headers: { 'x-axlion-code': 'YOUR_AXLION_SECURITY_CODE' },
+                    },
+                  },
+                },
+                null,
+                2,
+              )}</pre>
+              <button
+                className="ghost-button"
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(
+                    JSON.stringify(
+                      {
+                        mcpServers: {
+                          axlion: {
+                            type: 'http',
+                            url: `${window.location.origin}/api/mcp`,
+                            headers: { 'x-axlion-code': 'YOUR_AXLION_SECURITY_CODE' },
+                          },
+                        },
+                      },
+                      null,
+                      2,
+                    ),
+                  );
+                  setNotice('MCP config copied — replace the placeholder with your security code in your client.');
+                }}
+              >
+                Copy MCP config
+              </button>
+
               <h3 className="queue-title">Storage</h3>
               <p className="muted">
                 Chats, files, Grolo jobs, preferences, and the Alta browser session jar are

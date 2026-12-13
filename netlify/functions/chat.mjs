@@ -546,6 +546,8 @@ export const NEOIS_CALL_TYPES = {
   worker: { maxTokens: 900, maxPromptChars: 8000, temperature: 0.6 },
   synthesis: { maxTokens: 900, maxPromptChars: 10000, temperature: 0.5 },
   blueprint: { maxTokens: 1600, maxPromptChars: 6000, temperature: 0.4 },
+  // MCP Animatus/MiniCAD scene-spec JSON generation (lean, no tools).
+  spec: { maxTokens: 2500, maxPromptChars: 6000, temperature: 0.4 },
 };
 
 export function estimateTokens(text) {
@@ -688,7 +690,7 @@ async function handleNeois(event, body, model) {
       }
       if (typeof message.content === 'string') {
         // Blueprint JSON must survive untouched; other Neoi text is cleaned.
-        if (callType !== 'blueprint') message.content = cleanAssistantText(message.content);
+        if (callType !== 'blueprint' && callType !== 'spec') message.content = cleanAssistantText(message.content);
       }
       return json(200, { model: candidate, message, attempts, mode: 'neois', callType });
     }

@@ -12,6 +12,7 @@ import { handler as browse } from '../netlify/functions/browse.mjs';
 import { handler as aliases } from '../netlify/functions/aliases.mjs';
 import { handler as appstore } from '../netlify/functions/appstore.mjs';
 import { handler as netproxy } from '../netlify/functions/netproxy.mjs';
+import { handler as mcp } from '../netlify/functions/mcp.mjs';
 
 const HANDLERS = {
   status,
@@ -22,6 +23,7 @@ const HANDLERS = {
   aliases,
   appstore,
   netproxy,
+  mcp,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
 };
