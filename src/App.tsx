@@ -66,6 +66,8 @@ import {
   syncToSupabase,
   type SupabaseIdentity,
 } from './supabase';
+import Animatus from './Animatus';
+import { tweenProject, validateSceneSpec } from './animatus';
 
 const SHAPE_PRESETS: Record<string, [number, number][]> = {
   Hexagon: [[50, 8], [86, 29], [86, 71], [50, 92], [14, 71], [14, 29]],
@@ -79,6 +81,7 @@ const VIEW_LABELS: Record<View, string> = {
   comms: 'COMMS',
   cluster: 'Model Cluster',
   browser: 'Browser',
+  animatus: 'Animatus',
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
@@ -1482,6 +1485,35 @@ export default function App() {
             ? 'Alta entered the alias and the password Afraz typed in the Alta window (never shown to you) and submitted; the login session is saved on his device. Check the page result, then STOP for any verification code/CAPTCHA/2FA step. Never invent or ask for a password.'
             : 'Afraz confirmed this alias in Alta. It is staged for the next Sign Up/Log In page. Never invent or ask for a password.' });
       }
+      case 'animatus_create': {
+        // Animatus: model outputs structured scene spec; validate +
+        // sanitize, tween in-betweens so it is not choppy, stage it for
+        // the Animatus window (owner-scoped), open it. Shapes only —
+        // no eval, no arbitrary HTML.
+        const checked = validateSceneSpec(args.spec ?? args);
+        if ('error' in checked) {
+          return JSON.stringify({ ok: false, error: checked.error,
+            note: 'Scene spec was invalid; nothing was created. Fix the spec and retry.' });
+        }
+        const smoothed = tweenProject(checked.project, 2, 'ease-in-out', true);
+        const project = { ...smoothed, ownerId: profileRef.current.ownerId };
+        save(`animatusProject:${profileRef.current.ownerId}`, project);
+        const file: AxlionFile = {
+          id: uid(),
+          ownerId: profileRef.current.ownerId,
+          name: `Animatus — ${project.title}`,
+          kind: 'animation',
+          content: JSON.stringify(project),
+          createdAt: Date.now(),
+        };
+        setFiles((prev) => [file, ...prev]);
+        go('animatus');
+        return JSON.stringify({ ok: true, title: project.title,
+          frames: project.frames.length, fileId: file.id,
+          note: 'Animatus animation created instantly in-browser (code/canvas, not Grolo/Kaggle). ' +
+            'It is open in the Animatus workstation; Afraz can press "AI animates itself" ' +
+            'to watch the cursor paint it frame by frame, or Play to loop it.' });
+      }
       case 'build_app': {
         const file: AxlionFile = {
           id: uid(),
@@ -1793,6 +1825,17 @@ export default function App() {
         'injects your prompt/length/dialogue, generates the character voice with ElevenLabs ' +
         'server-side, pushes a private Kaggle GPU run, and polls for the finished clip.',
     },
+    {
+      name: 'Animatus',
+      role: 'Animator · HTML/TSX/CSS + canvas · instant',
+      model: 'scene spec + paint studio',
+      badge: <span className="badge badge-ok">ready in-browser</span>,
+      note:
+        'Grolo sibling: code/canvas animation rendered instantly, no Kaggle queue. ' +
+        'AI scene specs, paint studio, editing workstation, and AI self-animation: ' +
+        'a visible cursor paints frame by frame with tweening, blur, speed and easing ' +
+        'when code motion looks flat or choppy.',
+    },
   ];
 
   if (gate !== 'unlocked') {
@@ -2021,7 +2064,7 @@ export default function App() {
                 </button>
               </div>
               <p className="composer-foot">
-                Axlion can use tools: files, Live Maker, Grolo video, AstraOS panels, and the
+                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, AstraOS panels, and the
                 Alta controlled login browser. Terminal is simulated and labelled.
               </p>
             </div>
@@ -2141,6 +2184,22 @@ export default function App() {
               )}
             </section>
           </div>
+        )}
+
+        {view === 'animatus' && (
+          <Animatus
+            ownerId={profile.ownerId}
+            model={prefs.model}
+            onNotice={setNotice}
+            onSaveFile={(name, kind, content) => {
+              const file: AxlionFile = {
+                id: uid(), ownerId: profile.ownerId, name, kind, content,
+                createdAt: Date.now(),
+              };
+              setFiles((prev) => [file, ...prev]);
+              setSelectedFileId(file.id);
+            }}
+          />
         )}
 
         {view === 'maker' && (
@@ -2525,6 +2584,24 @@ export default function App() {
                           </span>
                         </div>
                         <div className="file-actions">
+                          {file.kind === 'animation' && (
+                            <button
+                              className="ghost-button"
+                              onClick={() => {
+                                try {
+                                  const parsed = JSON.parse(file.content) as unknown;
+                                  const checked = validateSceneSpec(parsed);
+                                  if ('project' in checked) {
+                                    save(`animatusProject:${profile.ownerId}`,
+                                      { ...checked.project, ownerId: profile.ownerId });
+                                  }
+                                } catch { /* exact error surfaces in Animatus */ }
+                                go('animatus');
+                              }}
+                            >
+                              Open in Animatus
+                            </button>
+                          )}
                           {(file.kind === 'app' || file.kind === 'model3d') && (
                             <button
                               className="ghost-button"

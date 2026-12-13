@@ -22,6 +22,7 @@ export type View =
   | 'comms'
   | 'cluster'
   | 'browser'
+  | 'animatus'
   | 'maker'
   | 'files'
   | 'terminal'
@@ -57,7 +58,7 @@ export interface Chat {
   api: ApiMessage[];
 }
 
-export type FileKind = 'app' | 'model3d' | 'video' | 'text';
+export type FileKind = 'app' | 'model3d' | 'video' | 'text' | 'animation';
 
 export interface AxlionFile {
   id: string;
@@ -524,7 +525,7 @@ export const ALTA_PASSWORD_SELECTOR =
 // enters both, and the session jar keeps him logged in. Ordinary pages
 // and typing an auth URL into the address bar do not summon Alta.
 export const SIDEBAR_VIEWS = [
-  'cluster', 'maker', 'browser', 'terminal', 'files', 'settings',
+  'cluster', 'animatus', 'maker', 'browser', 'terminal', 'files', 'settings',
 ] as const;
 
 export type BrowseOrigin = 'user' | 'ai' | 'internal';

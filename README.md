@@ -194,6 +194,50 @@ Axlion needs to know what chats belong to who (Afraz, 2026-12-13):
 3. GPT-OSS-20B — chat/tools, Groq
 4. SmolLM2-360M — local fallback, q4, WebGPU/WASM — **not wired yet**, labelled as such
 5. Grolo — Video Generation, Kaggle T4 x2, max 20s
+6. Animatus — Animator, HTML/TSX/CSS + canvas, instant in-browser
+
+## Animatus: animator (Grolo's sibling)
+
+Animatus is animation made of code — HTML/TSX/CSS concepts on a
+1280x720 canvas, rendered instantly in the browser. **Animatus =
+code/canvas, instant. Grolo = AI video on Kaggle, slow, photoreal.**
+Sidebar entry + Model Cluster node; behind the same security gate,
+owner-scoped like chats/files/jobs.
+
+- **Stage + timeline:** scaled 1280x720 canvas, frame thumbnails,
+  add/duplicate/delete/reorder (move), copy/paste frame, flip
+  horizontal, rotate 90°, per-frame duration, fps control, play/pause
+  loop, onion skin, layers (background / paint / shapes-AI toggles).
+- **Paint studio:** brush, eraser, line, rect, ellipse, flood fill,
+  text; color palette + custom color, brush size, undo/redo, clear
+  frame. One-touch pointer/touch drawing on the stage.
+- **AI animator:** "Describe animation" in the window, or the
+  `animatus_create` chat tool. The model outputs a structured scene
+  spec (JSON shapes/text per keyframe); the client validates and
+  sanitizes it (shapes only — no eval, no arbitrary HTML injection,
+  colors/text/numbers clamped, paint layer only PNG/JPEG data URLs)
+  and renders it on canvas.
+- **AI animates itself:** when HTML/CSS/JS motion looks flat and
+  choppy, Animatus animates itself with a **visible cursor**, frame by
+  frame, in the editing workstation — the cursor moves across the
+  canvas painting/placing each frame's shapes in order. Keyframes are
+  auto in-betweened (tweening: position/scale/opacity/color, easing
+  linear/ease-in/ease-out/ease-in-out/bounce, optional squash &
+  stretch) to fix choppiness. Effects panel: **motion blur, glow,
+  shadow** per frame, **speed** control (cursor + playback), easing,
+  in-betweens count. Exports include the effects.
+- **Export/save:** standalone HTML file (HTML/CSS/JS, plays anywhere,
+  to Files or download), WebM via `canvas.captureStream` +
+  MediaRecorder where supported (exact error where not), PNG sprite
+  sheet, project JSON saved to Files (`animation` kind, owner-scoped,
+  Supabase-synced when signed in). Working project autosaves on this
+  device per owner profile.
+
+Limits, honestly: vector shapes + one paint raster layer per frame
+(not a full raster editor), max 60 frames, WebM is browser-dependent,
+AI scene quality depends on the Groq model following the spec —
+invalid specs error exactly and change nothing.
+
 
 ## Grolo video (verified v26 spec)
 

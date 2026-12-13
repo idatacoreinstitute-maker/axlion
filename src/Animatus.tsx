@@ -1,0 +1,920 @@
+// Animatus workstation: paint studio + editing timeline + AI animator.
+// Grolo (Kaggle AI video, slow) vs Animatus (code/canvas animation,
+// instant). Stage 1280x720 scaled to fit; one-touch pointer drawing.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { callFunction, load, save, type GroqModel } from './lib';
+import {
+  ANIMATUS_STAGE,
+  cloneFrame,
+  cursorPathForFrame,
+  tweenProject,
+  type AnimEasing,
+  deleteFrame,
+  drawFrame,
+  drawShape,
+  exportStandaloneHtml,
+  extractSceneSpec,
+  flipFrameShapes,
+  frameAtTime,
+  makeFrame,
+  makeProject,
+  makeShape,
+  moveFrame,
+  rotateFrameShapes,
+  spriteLayout,
+  starterProject,
+  totalDurationMs,
+  validateSceneSpec,
+  type AnimFrame,
+  type AnimProject,
+  type AnimShape,
+} from './animatus';
+
+type Tool = 'brush' | 'eraser' | 'line' | 'rect' | 'ellipse' | 'fill' | 'text';
+
+const PALETTE = [
+  '#1f2321', '#ffffff', '#2f7d6b', '#57a773', '#f2c94c', '#e07a5f',
+  '#b3261e', '#3d5a80', '#98c1d9', '#7b5ea7', '#e8a2bf', '#8a6642',
+];
+
+interface Props {
+  ownerId: string;
+  model: GroqModel;
+  onSaveFile: (name: string, kind: 'app' | 'animation', content: string) => void;
+  onNotice: (message: string) => void;
+}
+
+function storageKey(ownerId: string): string {
+  return `animatusProject:${ownerId}`;
+}
+
+function loadProject(ownerId: string): AnimProject {
+  const saved = load<AnimProject | null>(storageKey(ownerId), null);
+  if (saved) {
+    const checked = validateSceneSpec(saved);
+    if ('project' in checked) {
+      // validateSceneSpec re-ids frames; keep paint images it sanitized.
+      return { ...checked.project, id: saved.id, ownerId, title: saved.title };
+    }
+  }
+  return starterProject(ownerId);
+}
+
+async function decodeImage(dataUrl: string | null): Promise<HTMLImageElement | null> {
+  if (!dataUrl) return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function download(name: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props) {
+  const [project, setProject] = useState<AnimProject>(() => loadProject(ownerId));
+  const [frameIndex, setFrameIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [onion, setOnion] = useState(true);
+  const [tool, setTool] = useState<Tool>('brush');
+  const [color, setColor] = useState('#2f7d6b');
+  const [brushSize, setBrushSize] = useState(10);
+  const [textValue, setTextValue] = useState('Hello');
+  const [prompt, setPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [clipboard, setClipboard] = useState<AnimFrame | null>(null);
+  // AI self-animation: visible cursor paints/edits frame by frame when
+  // code animation looks flat/choppy. Speed drives cursor + playback.
+  const [speed, setSpeed] = useState(1);
+  const [easing, setEasing] = useState<AnimEasing>('ease-in-out');
+  const [squash, setSquash] = useState(true);
+  const [inbetweens, setInbetweens] = useState(2);
+  const [cursor, setCursor] = useState<{ x: number; y: number; label: string } | null>(null);
+  const [selfAnimating, setSelfAnimating] = useState(false);
+  const selfAnimCancelRef = useRef(false);
+  const undoRef = useRef<string[]>([]);
+  const redoRef = useRef<string[]>([]);
+  const [, setHistoryTick] = useState(0);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const paintRef = useRef<HTMLCanvasElement | null>(null);
+  const drawingRef = useRef<{
+    points: [number, number][];
+    start: [number, number];
+    shape: AnimShape | null;
+  } | null>(null);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const frameIndexRef = useRef(frameIndex);
+  frameIndexRef.current = frameIndex;
+  const speedRef = useRef(1);
+
+  const frame = project.frames[Math.min(frameIndex, project.frames.length - 1)];
+
+  // Owner-scoped autosave on this device (Supabase sync covers Files;
+  // the working project itself is device-local until saved to Files).
+  useEffect(() => {
+    save(storageKey(ownerId), { ...project, ownerId, updatedAt: Date.now() });
+  }, [project, ownerId]);
+
+  // A chat animatus_create tool may have staged a project while this
+  // window was closed; pick it up on mount / owner change.
+  useEffect(() => {
+    setProject(loadProject(ownerId));
+    setFrameIndex(0);
+  }, [ownerId]);
+
+  const mutate = useCallback((next: AnimProject, record = true) => {
+    if (record) {
+      undoRef.current = [...undoRef.current.slice(-49), JSON.stringify(projectRef.current)];
+      redoRef.current = [];
+      setHistoryTick((t) => t + 1);
+    }
+    setProject({ ...next, updatedAt: Date.now() });
+  }, []);
+
+  const updateFrame = useCallback(
+    (index: number, patch: Partial<AnimFrame>, record = true) => {
+      const p = projectRef.current;
+      mutate(
+        { ...p, frames: p.frames.map((f, i) => (i === index ? { ...f, ...patch } : f)) },
+        record,
+      );
+    },
+    [mutate],
+  );
+
+  // ---------- Stage rendering ----------
+  const render = useCallback(async () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const p = projectRef.current;
+    const idx = Math.min(frameIndexRef.current, p.frames.length - 1);
+    const current = p.frames[idx];
+    const [paint, onionPaint] = await Promise.all([
+      decodeImage(current.image),
+      onion && idx > 0 ? decodeImage(p.frames[idx - 1].image) : Promise.resolve(null),
+    ]);
+    // A newer render may have superseded us; still safe to draw latest refs.
+    drawFrame(
+      ctx, p, current, paint,
+      onion && idx > 0 ? { frame: p.frames[idx - 1], image: onionPaint } : null,
+    );
+    const draft = drawingRef.current?.shape;
+    if (draft) drawShape(ctx, draft);
+  }, [onion]);
+
+  useEffect(() => {
+    void render();
+  }, [project, frameIndex, render]);
+
+  // Playback loop honoring per-frame durations.
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    const start = performance.now() - project.frames
+      .slice(0, frameIndexRef.current)
+      .reduce((s, f) => s + f.durationMs, 0);
+    const tick = (now: number) => {
+      setFrameIndex(frameAtTime(projectRef.current, (now - start) * speedRef.current));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing]);
+
+  // ---------- Paint studio ----------
+  function stagePoint(e: React.PointerEvent): [number, number] {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    return [
+      ((e.clientX - rect.left) / rect.width) * ANIMATUS_STAGE.width,
+      ((e.clientY - rect.top) / rect.height) * ANIMATUS_STAGE.height,
+    ];
+  }
+
+  async function paintCanvas(): Promise<HTMLCanvasElement> {
+    if (!paintRef.current) {
+      paintRef.current = document.createElement('canvas');
+      paintRef.current.width = ANIMATUS_STAGE.width;
+      paintRef.current.height = ANIMATUS_STAGE.height;
+    }
+    const c = paintRef.current;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, c.width, c.height);
+    const img = await decodeImage(frame.image);
+    if (img) ctx.drawImage(img, 0, 0);
+    return c;
+  }
+
+  async function floodFill(x: number, y: number, fillColor: string) {
+    // Flood fill on a composite of background+paint, stored back as paint.
+    const c = await paintCanvas();
+    const ctx = c.getContext('2d')!;
+    const { width: W, height: H } = ANIMATUS_STAGE;
+    const data = ctx.getImageData(0, 0, W, H);
+    const px = Math.floor(x);
+    const py = Math.floor(y);
+    if (px < 0 || py < 0 || px >= W || py >= H) return;
+    const idx = (py * W + px) * 4;
+    const target = [data.data[idx], data.data[idx + 1], data.data[idx + 2], data.data[idx + 3]];
+    const probe = document.createElement('canvas').getContext('2d')!;
+    probe.fillStyle = fillColor;
+    probe.fillRect(0, 0, 1, 1);
+    const fc = probe.getImageData(0, 0, 1, 1).data;
+    if (target.every((v, i) => v === fc[i])) return;
+    const stack: [number, number][] = [[px, py]];
+    const seen = new Uint8Array(W * H);
+    while (stack.length) {
+      const [cx, cy] = stack.pop()!;
+      if (cx < 0 || cy < 0 || cx >= W || cy >= H || seen[cy * W + cx]) continue;
+      const i = (cy * W + cx) * 4;
+      if (!target.every((v, k) => Math.abs(data.data[i + k] - v) < 24)) continue;
+      seen[cy * W + cx] = 1;
+      data.data[i] = fc[0]; data.data[i + 1] = fc[1];
+      data.data[i + 2] = fc[2]; data.data[i + 3] = 255;
+      stack.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+    }
+    ctx.putImageData(data, 0, 0);
+    updateFrame(frameIndex, { image: c.toDataURL('image/png'), showPaint: true });
+  }
+
+  function onPointerDown(e: React.PointerEvent) {
+    if (playing) return;
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    const point = stagePoint(e);
+    setError(null);
+    if (tool === 'fill') {
+      void floodFill(point[0], point[1], color);
+      return;
+    }
+    if (tool === 'text') {
+      const shape = makeShape({
+        kind: 'text', x: point[0], y: point[1], text: textValue || 'Text',
+        fill: color, fontSize: Math.max(20, brushSize * 5),
+      });
+      updateFrame(frameIndex, { shapes: [...frame.shapes, shape], showShapes: true });
+      return;
+    }
+    let shape: AnimShape | null = null;
+    if (tool === 'brush' || tool === 'eraser') {
+      shape = makeShape({
+        kind: 'stroke', points: [point], x: point[0], y: point[1],
+        stroke: tool === 'eraser' ? frame.background : color,
+        fill: tool === 'eraser' ? frame.background : color,
+        strokeWidth: brushSize,
+      });
+    } else if (tool === 'line') {
+      shape = makeShape({
+        kind: 'line', x: point[0], y: point[1], x2: point[0], y2: point[1],
+        stroke: color, fill: color, strokeWidth: brushSize,
+      });
+    } else {
+      shape = makeShape({
+        kind: tool, x: point[0], y: point[1], w: 0, h: 0,
+        fill: color, stroke: color, strokeWidth: Math.max(1, brushSize / 3),
+      });
+    }
+    drawingRef.current = { points: [point], start: point, shape };
+    void render();
+  }
+
+  function onPointerMove(e: React.PointerEvent) {
+    const drawing = drawingRef.current;
+    if (!drawing?.shape) return;
+    const point = stagePoint(e);
+    const s = drawing.shape;
+    if (s.kind === 'stroke') {
+      drawing.points.push(point);
+      drawing.shape = { ...s, points: [...drawing.points] };
+    } else if (s.kind === 'line') {
+      drawing.shape = { ...s, x2: point[0], y2: point[1] };
+    } else {
+      drawing.shape = {
+        ...s,
+        x: Math.min(drawing.start[0], point[0]),
+        y: Math.min(drawing.start[1], point[1]),
+        w: Math.abs(point[0] - drawing.start[0]),
+        h: Math.abs(point[1] - drawing.start[1]),
+      };
+    }
+    void render();
+  }
+
+  async function onPointerUp() {
+    const drawing = drawingRef.current;
+    drawingRef.current = null;
+    if (!drawing?.shape) return;
+    const s = drawing.shape;
+    if (tool === 'brush' || tool === 'eraser') {
+      // Bake strokes into the paint raster layer.
+      const c = await paintCanvas();
+      const ctx = c.getContext('2d')!;
+      if (tool === 'eraser') ctx.globalCompositeOperation = 'destination-out';
+      drawShape(ctx, { ...s, stroke: tool === 'eraser' ? '#000' : s.stroke });
+      ctx.globalCompositeOperation = 'source-over';
+      updateFrame(frameIndex, { image: c.toDataURL('image/png'), showPaint: true });
+    } else if (s.kind === 'line' || s.w > 4 || s.h > 4) {
+      updateFrame(frameIndex, { shapes: [...frame.shapes, s], showShapes: true });
+    } else {
+      void render();
+    }
+  }
+
+  // ---------- Editing workstation ----------
+  const undo = () => {
+    const prev = undoRef.current[undoRef.current.length - 1];
+    if (!prev) return;
+    undoRef.current = undoRef.current.slice(0, -1);
+    redoRef.current = [...redoRef.current, JSON.stringify(projectRef.current)];
+    setProject(JSON.parse(prev) as AnimProject);
+    setHistoryTick((t) => t + 1);
+  };
+  const redo = () => {
+    const next = redoRef.current[redoRef.current.length - 1];
+    if (!next) return;
+    redoRef.current = redoRef.current.slice(0, -1);
+    undoRef.current = [...undoRef.current, JSON.stringify(projectRef.current)];
+    setProject(JSON.parse(next) as AnimProject);
+    setHistoryTick((t) => t + 1);
+  };
+
+  async function transformPaint(fn: (ctx: CanvasRenderingContext2D, c: HTMLCanvasElement) => void) {
+    if (!frame.image) return null;
+    const src = await decodeImage(frame.image);
+    if (!src) return null;
+    const c = document.createElement('canvas');
+    c.width = ANIMATUS_STAGE.width;
+    c.height = ANIMATUS_STAGE.height;
+    const ctx = c.getContext('2d')!;
+    fn(ctx, c);
+    ctx.drawImage(src, 0, 0);
+    return c.toDataURL('image/png');
+  }
+
+  async function flipFrame() {
+    const image = await transformPaint((ctx, c) => {
+      ctx.translate(c.width, 0);
+      ctx.scale(-1, 1);
+    });
+    const flipped = flipFrameShapes(frame);
+    updateFrame(frameIndex, { shapes: flipped.shapes, ...(image ? { image } : {}) });
+  }
+
+  async function rotateFrame() {
+    const image = await transformPaint((ctx, c) => {
+      ctx.translate(c.width / 2, c.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.scale(c.width / c.height, c.height / c.width);
+      ctx.translate(-c.width / 2, -c.height / 2);
+    });
+    const rotated = rotateFrameShapes(frame);
+    updateFrame(frameIndex, { shapes: rotated.shapes, ...(image ? { image } : {}) });
+  }
+
+  // ---------- AI animator ----------
+  async function aiCreate() {
+    const description = prompt.trim();
+    if (!description || aiBusy) return;
+    setAiBusy(true);
+    setError(null);
+    try {
+      const data = await callFunction<{
+        message: { content: string | null };
+      }>('chat', {
+        body: {
+          model,
+          messages: [
+            {
+              role: 'user',
+              content:
+                'Create an Animatus animation. Reply with ONLY a JSON scene spec, no prose, ' +
+                'no markdown fences. Schema: {"title":string,"fps":number,"frames":[' +
+                '{"durationMs":number,"background":"#rrggbb","shapes":[' +
+                '{"kind":"rect"|"ellipse"|"line"|"text","x":number,"y":number,"w":number,' +
+                '"h":number,"x2":number,"y2":number,"text":string,"fill":"#rrggbb",' +
+                '"stroke":"#rrggbb","strokeWidth":number,"fontSize":number,"rotation":number,' +
+                '"opacity":number}]}]}. Stage is 1280x720, origin top-left. ' +
+                'Use 6-16 frames, move shapes gradually between frames for real motion, ' +
+                'keep a consistent background and characters. Animation: ' +
+                description,
+            },
+          ],
+        },
+      });
+      const result = extractSceneSpec(data.message.content ?? '');
+      if ('error' in result) {
+        setError(`${result.error} Nothing was changed — try describing it again.`);
+        return;
+      }
+      const smoothed = tweenProject(result.project, 2, easing, squash);
+      mutate({ ...smoothed, ownerId });
+      setFrameIndex(0);
+      setTimeout(() => void aiAnimatesItself(), 350);
+      onNotice(
+        `Animatus created “${result.project.title}” (${result.project.frames.length} frames) — ` +
+          'instant code/canvas animation, not a Grolo Kaggle render.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  // ---------- Exports ----------
+  function exportHtml(saveToFiles: boolean) {
+    const html = exportStandaloneHtml(project);
+    if (saveToFiles) {
+      onSaveFile(`Animatus — ${project.title}`, 'app', html);
+      onNotice('Saved standalone HTML animation to Files (preview in Live Maker).');
+    } else {
+      download(
+        `${project.title.replace(/[^\w-]+/g, '-').toLowerCase() || 'animatus'}.html`,
+        new Blob([html], { type: 'text/html' }),
+      );
+    }
+  }
+
+  async function renderFrameTo(
+    ctx: CanvasRenderingContext2D,
+    index: number,
+    dx = 0,
+    dy = 0,
+  ) {
+    const f = project.frames[index];
+    const img = await decodeImage(f.image);
+    ctx.save();
+    ctx.translate(dx, dy);
+    drawFrame(ctx, project, f, img);
+    ctx.restore();
+  }
+
+  async function exportSprite() {
+    const { cols, sheetWidth, sheetHeight } = spriteLayout(
+      project.frames.length, project.width, project.height,
+    );
+    const c = document.createElement('canvas');
+    c.width = sheetWidth;
+    c.height = sheetHeight;
+    const ctx = c.getContext('2d')!;
+    for (let i = 0; i < project.frames.length; i++) {
+      await renderFrameTo(ctx, i, (i % cols) * project.width, Math.floor(i / cols) * project.height);
+    }
+    c.toBlob((blob) => {
+      if (blob) download('animatus-sprite-sheet.png', blob);
+      else setError('Sprite sheet export failed in this browser.');
+    }, 'image/png');
+  }
+
+  async function exportWebm() {
+    const c = document.createElement('canvas');
+    c.width = project.width;
+    c.height = project.height;
+    const stream = (c as HTMLCanvasElement & {
+      captureStream?: (fps: number) => MediaStream;
+    }).captureStream?.(project.fps);
+    if (!stream || typeof MediaRecorder === 'undefined') {
+      setError('WebM export is not supported in this browser — HTML and sprite PNG still work.');
+      return;
+    }
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const done = new Promise<void>((resolve) => {
+      recorder.onstop = () => resolve();
+    });
+    recorder.start();
+    const ctx = c.getContext('2d')!;
+    for (let i = 0; i < project.frames.length; i++) {
+      await renderFrameTo(ctx, i);
+      await new Promise((r) => setTimeout(r, project.frames[i].durationMs));
+    }
+    recorder.stop();
+    await done;
+    download('animatus.webm', new Blob(chunks, { type: 'video/webm' }));
+    onNotice('WebM exported.');
+  }
+
+  useEffect(() => { speedRef.current = speed; }, [speed]);
+
+  // AI animates itself: cursor visibly moves tool-to-canvas, paints each
+  // frame's shapes in order, frame by frame, at chosen speed.
+  async function aiAnimatesItself() {
+    if (selfAnimating) { selfAnimCancelRef.current = true; return; }
+    setSelfAnimating(true);
+    setPlaying(false);
+    selfAnimCancelRef.current = false;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms / speedRef.current));
+    try {
+      const frames = projectRef.current.frames;
+      for (let i = 0; i < frames.length; i++) {
+        if (selfAnimCancelRef.current) break;
+        setFrameIndex(i);
+        const path = cursorPathForFrame(frames[i]);
+        if (!path.length) {
+          setCursor({ x: 640, y: 360, label: `frame ${i + 1}` });
+          await sleep(320);
+          continue;
+        }
+        for (const point of path) {
+          if (selfAnimCancelRef.current) break;
+          setCursor({ ...point, label: `frame ${i + 1}: ${point.label}` });
+          await sleep(point.label === 'painting stroke' ? 70 : 260);
+        }
+        await sleep(Math.min(600, frames[i].durationMs));
+      }
+      if (!selfAnimCancelRef.current) {
+        onNotice('AI animated itself frame by frame — cursor painted every frame in the workstation.');
+        setPlaying(true);
+      }
+    } finally {
+      setCursor(null);
+      setSelfAnimating(false);
+    }
+  }
+
+  function smoothChoppiness() {
+    const before = project.frames.length;
+    const next = tweenProject(project, inbetweens, easing, squash);
+    if (next.frames.length === before) {
+      setError('Nothing to tween — need at least 2 keyframes and in-betweens above 0.');
+      return;
+    }
+    mutate(next);
+    setFrameIndex(0);
+    onNotice(
+      `Tweened ${before} keyframes into ${next.frames.length} frames (${easing}` +
+        `${squash ? ', squash & stretch' : ''}) — choppiness smoothed. ` +
+        'Run “AI animates itself” to watch the cursor paint it.',
+    );
+  }
+
+  const totalSeconds = useMemo(
+    () => (totalDurationMs(project) / 1000).toFixed(1),
+    [project],
+  );
+
+  return (
+    <div className="panel-scroll">
+      <section className="panel animatus-panel">
+        <div className="panel-head">
+          <div>
+            <h2>Animatus</h2>
+            <p className="muted">
+              Grolo's animator sibling: animation in HTML/TSX/CSS + canvas, rendered
+              instantly in your browser. <strong>Animatus = code/canvas, instant.</strong>{' '}
+              Grolo = AI video on Kaggle, slow and photoreal. Paint by hand, cut frames
+              in the workstation, or describe it and the AI animates a scene spec.
+            </p>
+          </div>
+          <span className="badge badge-ok">instant · no GPU queue</span>
+        </div>
+
+        <div className="field-row">
+          <label className="field grow">
+            <span>Title</span>
+            <input
+              value={project.title}
+              onChange={(e) => mutate({ ...project, title: e.target.value }, false)}
+            />
+          </label>
+          <label className="field">
+            <span>FPS</span>
+            <input
+              type="number" min={1} max={60} value={project.fps}
+              onChange={(e) => {
+                const fps = Math.max(1, Math.min(60, Number(e.target.value) || 12));
+                mutate({
+                  ...project, fps,
+                  frames: project.frames.map((f) => ({ ...f, durationMs: Math.round(1000 / fps) })),
+                }, false);
+              }}
+            />
+          </label>
+          <span className="muted small">
+            {project.frames.length} frames · {totalSeconds}s loop · 1280×720
+          </span>
+        </div>
+
+        <div className="animatus-ai field-row">
+          <label className="field grow">
+            <span>Describe animation (AI animator)</span>
+            <input
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="A cat chases a red ball across a sunny park…"
+              onKeyDown={(e) => e.key === 'Enter' && void aiCreate()}
+            />
+          </label>
+          <button className="primary-button" disabled={aiBusy || !prompt.trim()} onClick={() => void aiCreate()}>
+            {aiBusy ? 'Animating…' : 'Animate it'}
+          </button>
+        </div>
+        {error && <p className="error-note" role="alert">{error}</p>}
+
+        <div className="animatus-stage-wrap">
+          <canvas
+            ref={canvasRef}
+            className="animatus-stage"
+            width={ANIMATUS_STAGE.width}
+            height={ANIMATUS_STAGE.height}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={() => void onPointerUp()}
+            aria-label="Animatus stage — tap and drag to paint"
+          />
+          {cursor && (
+            <div
+              className="animatus-cursor"
+              style={{
+                left: `${(cursor.x / ANIMATUS_STAGE.width) * 100}%`,
+                top: `${(cursor.y / ANIMATUS_STAGE.height) * 100}%`,
+              }}
+              aria-live="polite"
+            >
+              <span className="animatus-cursor-arrow">➤</span>
+              <span className="animatus-cursor-label">AI · {cursor.label}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="animatus-transport">
+          <button className="primary-button" onClick={() => setPlaying((p) => !p)}>
+            {playing ? 'Pause' : 'Play'}
+          </button>
+          <button className="ghost-button" onClick={() => setFrameIndex((i) => Math.max(0, i - 1))}>← Frame</button>
+          <span className="muted small">Frame {frameIndex + 1} / {project.frames.length}</span>
+          <button className="ghost-button" onClick={() => setFrameIndex((i) => Math.min(project.frames.length - 1, i + 1))}>Frame →</button>
+          <label className="check-field animatus-check">
+            <input type="checkbox" checked={onion} onChange={(e) => setOnion(e.target.checked)} />
+            Onion skin
+          </label>
+          <button className="ghost-button" disabled={!undoRef.current.length} onClick={undo}>Undo</button>
+          <button className="ghost-button" disabled={!redoRef.current.length} onClick={redo}>Redo</button>
+        </div>
+
+        <div className="animatus-effects">
+          <div>
+            <h3>AI animates itself</h3>
+            <p className="muted small">
+              When HTML/CSS/JS motion looks flat and choppy, Animatus animates
+              itself with a visible cursor, frame by frame, in this workstation —
+              painting each frame, with blur, speed, easing and tweening.
+            </p>
+            <div className="animatus-tool-grid">
+              <button className="primary-button" onClick={() => void aiAnimatesItself()}>
+                {selfAnimating ? 'Stop cursor' : '▶ AI animates itself'}
+              </button>
+              <button className="ghost-button" onClick={smoothChoppiness}>
+                Tween keyframes (fix choppy)
+              </button>
+            </div>
+          </div>
+          <label className="field">
+            <span>Speed: {speed}× (cursor + playback)</span>
+            <input type="range" min={0.25} max={3} step={0.25} value={speed}
+              onChange={(e) => setSpeed(Number(e.target.value))} />
+          </label>
+          <label className="field">
+            <span>Easing</span>
+            <select value={easing} onChange={(e) => setEasing(e.target.value as AnimEasing)}>
+              {(['linear', 'ease-in', 'ease-out', 'ease-in-out', 'bounce'] as AnimEasing[]).map((e) => (
+                <option key={e} value={e}>{e}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>In-betweens per keyframe: {inbetweens}</span>
+            <input type="range" min={0} max={8} step={1} value={inbetweens}
+              onChange={(e) => setInbetweens(Number(e.target.value))} />
+          </label>
+          <label className="check-field animatus-check">
+            <input type="checkbox" checked={squash} onChange={(e) => setSquash(e.target.checked)} />
+            Squash &amp; stretch
+          </label>
+          <label className="field">
+            <span>Motion blur: {Math.round(frame.blur)}px</span>
+            <input type="range" min={0} max={40} step={1} value={frame.blur}
+              onChange={(e) => updateFrame(frameIndex, { blur: Number(e.target.value) }, false)} />
+          </label>
+          <label className="field">
+            <span>Glow: {Math.round(frame.glow)}px</span>
+            <input type="range" min={0} max={80} step={1} value={frame.glow}
+              onChange={(e) => updateFrame(frameIndex, { glow: Number(e.target.value) }, false)} />
+          </label>
+          <label className="field">
+            <span>Shadow: {Math.round(frame.shadow)}px</span>
+            <input type="range" min={0} max={80} step={1} value={frame.shadow}
+              onChange={(e) => updateFrame(frameIndex, { shadow: Number(e.target.value) }, false)} />
+          </label>
+        </div>
+
+        <div className="animatus-columns">
+          <div className="animatus-tools">
+            <h3>Paint studio</h3>
+            <div className="animatus-tool-grid">
+              {(['brush', 'eraser', 'line', 'rect', 'ellipse', 'fill', 'text'] as Tool[]).map((t) => (
+                <button
+                  key={t}
+                  className={`ghost-button ${tool === t ? 'animatus-active' : ''}`}
+                  onClick={() => setTool(t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <label className="field">
+              <span>Color</span>
+              <span className="animatus-palette">
+                {PALETTE.map((c) => (
+                  <button
+                    key={c}
+                    aria-label={`Color ${c}`}
+                    className={`animatus-swatch ${color === c ? 'animatus-active' : ''}`}
+                    style={{ background: c }}
+                    onClick={() => setColor(c)}
+                  />
+                ))}
+                <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Custom color" />
+              </span>
+            </label>
+            <label className="field">
+              <span>Brush size: {brushSize}</span>
+              <input type="range" min={1} max={80} value={brushSize}
+                onChange={(e) => setBrushSize(Number(e.target.value))} />
+            </label>
+            {tool === 'text' && (
+              <label className="field">
+                <span>Text (tap stage to place)</span>
+                <input value={textValue} onChange={(e) => setTextValue(e.target.value)} />
+              </label>
+            )}
+            <label className="field">
+              <span>Frame background</span>
+              <input
+                type="color"
+                value={/^#[0-9a-fA-F]{6}$/.test(frame.background) ? frame.background : '#ffffff'}
+                onChange={(e) => updateFrame(frameIndex, { background: e.target.value }, false)}
+              />
+            </label>
+            <div className="animatus-layers">
+              <span className="muted small">Layers</span>
+              {([
+                ['showBackground', 'Background'],
+                ['showPaint', 'Paint'],
+                ['showShapes', 'Shapes / AI'],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="check-field animatus-check">
+                  <input
+                    type="checkbox"
+                    checked={frame[key]}
+                    onChange={(e) => updateFrame(frameIndex, { [key]: e.target.checked }, false)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <button
+              className="ghost-button danger"
+              onClick={() => updateFrame(frameIndex, { image: null, shapes: [] })}
+            >
+              Clear frame
+            </button>
+          </div>
+
+          <div className="animatus-edit">
+            <h3>Editing workstation</h3>
+            <div className="animatus-tool-grid">
+              <button className="ghost-button" onClick={() => {
+                const frames = [...project.frames];
+                frames.splice(frameIndex + 1, 0, makeFrame({ background: frame.background, durationMs: frame.durationMs }));
+                mutate({ ...project, frames });
+                setFrameIndex(frameIndex + 1);
+              }}>Add frame</button>
+              <button className="ghost-button" onClick={() => {
+                const frames = [...project.frames];
+                frames.splice(frameIndex + 1, 0, cloneFrame(frame));
+                mutate({ ...project, frames });
+                setFrameIndex(frameIndex + 1);
+              }}>Duplicate</button>
+              <button className="ghost-button danger" disabled={project.frames.length <= 1} onClick={() => {
+                mutate({ ...project, frames: deleteFrame(project.frames, frameIndex) });
+                setFrameIndex(Math.max(0, frameIndex - 1));
+              }}>Delete</button>
+              <button className="ghost-button" onClick={() => {
+                mutate({ ...project, frames: moveFrame(project.frames, frameIndex, frameIndex - 1) });
+                setFrameIndex(Math.max(0, frameIndex - 1));
+              }}>Move ←</button>
+              <button className="ghost-button" onClick={() => {
+                mutate({ ...project, frames: moveFrame(project.frames, frameIndex, frameIndex + 1) });
+                setFrameIndex(Math.min(project.frames.length - 1, frameIndex + 1));
+              }}>Move →</button>
+              <button className="ghost-button" onClick={() => setClipboard(cloneFrame(frame))}>Copy frame</button>
+              <button className="ghost-button" disabled={!clipboard} onClick={() => {
+                if (!clipboard) return;
+                const frames = [...project.frames];
+                frames.splice(frameIndex + 1, 0, cloneFrame(clipboard));
+                mutate({ ...project, frames });
+                setFrameIndex(frameIndex + 1);
+              }}>Paste frame</button>
+              <button className="ghost-button" onClick={() => void flipFrame()}>Flip horizontal</button>
+              <button className="ghost-button" onClick={() => void rotateFrame()}>Rotate 90°</button>
+            </div>
+            <label className="field">
+              <span>Frame duration (ms)</span>
+              <input
+                type="number" min={40} max={10000} step={20} value={frame.durationMs}
+                onChange={(e) => updateFrame(
+                  frameIndex,
+                  { durationMs: Math.max(40, Math.min(10000, Number(e.target.value) || 500)) },
+                  false,
+                )}
+              />
+            </label>
+            <h3>Export & save</h3>
+            <div className="animatus-tool-grid">
+              <button className="ghost-button" onClick={() => exportHtml(true)}>HTML → Files</button>
+              <button className="ghost-button" onClick={() => exportHtml(false)}>Download HTML</button>
+              <button className="ghost-button" onClick={() => void exportWebm()}>Download WebM</button>
+              <button className="ghost-button" onClick={() => void exportSprite()}>PNG sprite sheet</button>
+              <button className="primary-button" onClick={() => {
+                onSaveFile(`Animatus — ${project.title}`, 'animation', JSON.stringify(project));
+                onNotice('Animatus project saved to Files (owner-scoped; syncs with Supabase when signed in).');
+              }}>Save project</button>
+              <button className="ghost-button" onClick={() => {
+                mutate(makeProject({ ownerId }));
+                setFrameIndex(0);
+              }}>New blank</button>
+            </div>
+            <p className="muted small">
+              Working project autosaves on this device for your owner profile.
+              Saved projects and HTML exports land in Files. WebM needs
+              MediaRecorder support; HTML plays anywhere.
+            </p>
+          </div>
+        </div>
+
+        <div className="animatus-strip" aria-label="Timeline frames">
+          {project.frames.map((f, i) => (
+            <FrameThumb
+              key={f.id}
+              project={project}
+              frame={f}
+              index={i}
+              active={i === frameIndex}
+              onSelect={() => { setPlaying(false); setFrameIndex(i); }}
+            />
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function FrameThumb({
+  project, frame, index, active, onSelect,
+}: {
+  project: AnimProject;
+  frame: AnimFrame;
+  index: number;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const canvas = ref.current;
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx) return;
+      const img = await decodeImage(frame.image);
+      if (cancelled) return;
+      ctx.save();
+      ctx.scale(canvas.width / project.width, canvas.height / project.height);
+      drawFrame(ctx, project, frame, img);
+      ctx.restore();
+    })();
+    return () => { cancelled = true; };
+  }, [project, frame]);
+  return (
+    <button
+      className={`animatus-thumb ${active ? 'animatus-active' : ''}`}
+      onClick={onSelect}
+      aria-label={`Frame ${index + 1}, ${frame.durationMs} milliseconds`}
+    >
+      <canvas ref={ref} width={160} height={90} />
+      <span>{index + 1} · {frame.durationMs}ms</span>
+    </button>
+  );
+}
