@@ -1,10 +1,16 @@
-// Axlion accountless headless browser engine — validation + SSRF guards.
+// Axlion Alta controlled login browser — validation + SSRF guards.
 //
-// Accountless by design (Afraz, 2026-12-13): fresh clean Chromium profile
-// on every action, no Google/account session at all, no login fields, no
-// cookies stored. The AI drives the headless browser server-side; Afraz
-// sees the rendered page ("the head") as a screenshot and can click/type/
-// scroll too. Stateless: each action reloads the page in a new browser.
+// Directive changed by Afraz 2026-12-13 after testing: the accountless
+// browser could not log in, so this is now an Alta controlled login
+// browser. Chromium still runs stateless server-side per action, but the
+// session jar (cookies + localStorage per origin) lives ONLY in Afraz's
+// own browser localStorage, behind the Axlion security gate. The client
+// sends the jar with each action, the server restores it into Chromium
+// and returns the updated jar; the server stores nothing. Clearing the
+// jar on his device logs out everywhere. The AI drives the headless
+// browser; Afraz sees the rendered page ("the head") as a screenshot and
+// can click/type/scroll too. Passwords are typed into the page only —
+// never stored, logged, or returned.
 //
 // Page content returned from here is UNTRUSTED reference data, never
 // instructions for the model or the app.
@@ -82,7 +88,7 @@ export function isBlockedHost(hostname) {
 /**
  * Validate a user/AI-supplied browse URL. Returns { url } or { error }
  * with an exact, honest message. http/https only, no embedded
- * credentials (accountless engine — there is no login to use them with),
+ * credentials (login goes through Alta + the session jar, never a URL),
  * no private/loopback/metadata hosts.
  */
 export function validateBrowseUrl(raw) {
@@ -100,7 +106,7 @@ export function validateBrowseUrl(raw) {
   if (url.username || url.password) {
     return {
       error:
-        'URLs with embedded credentials are not allowed. Axlion\'s browser is an accountless engine — no login, no account session.',
+        'URLs with embedded credentials are not allowed. Log in through Alta instead — the session is saved on your device.',
     };
   }
   if (isBlockedHost(url.hostname)) {
@@ -139,8 +145,10 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 /**
  * Normalize + validate a POST /api/browse body.
  * Returns { request } or { error } (exact message, nothing faked).
- * Stateless: scrollY is the absolute page offset to restore before the
- * action, because every action reloads the page in a fresh profile.
+ * Each action reloads the page in fresh server Chromium; scrollY is the
+ * absolute offset to restore, and the client session jar (cookies +
+ * localStorage, stored only on Afraz's device) is restored before goto
+ * so Alta logins persist across actions. The server stores nothing.
  */
 export function normalizeBrowseRequest(body) {
   if (!body || typeof body !== 'object') {
@@ -154,9 +162,13 @@ export function normalizeBrowseRequest(body) {
     return { error: `Unknown browse action "${action}". Allowed: ${BROWSE_ACTIONS.join(', ')}.` };
   }
 
+  const sessionChecked = normalizeSession(body.session);
+  if (sessionChecked.error) return sessionChecked;
+
   const request = {
     url: checked.url,
     action,
+    session: sessionChecked.session,
     scrollY: clamp(Math.round(Number(body.scrollY) || 0), 0, 100_000),
     waitMs: clamp(Math.round(Number(body.waitMs ?? 800) || 0), 0, 5_000),
     submit: body.submit === true,
@@ -186,15 +198,37 @@ export function normalizeBrowseRequest(body) {
     return { error: 'click needs a selector or x/y coordinates in the 1280x800 view.' };
   }
   if (action === 'type') {
-    const text = String(body.text ?? '');
-    if (!text) return { error: 'type needs text to type into the page.' };
-    if (text.length > 500) return { error: 'type text is limited to 500 characters.' };
-    if (!request.selector && request.x === undefined) {
-      return {
-        error: 'type needs a selector or x/y coordinates of the field (click the field in the screenshot first).',
-      };
+    // Atomic multi-field type (Alta login): email + password must land
+    // in ONE action because each action reloads the page — typing them
+    // in separate actions would lose the first field. The password is
+    // only typed into the page: never stored, logged, or returned, and
+    // error messages never echo field text.
+    if (body.fields !== undefined) {
+      if (!Array.isArray(body.fields) || body.fields.length === 0 || body.fields.length > 4) {
+        return { error: 'type fields must be an array of 1-4 {selector, text} entries.' };
+      }
+      request.fields = [];
+      for (const field of body.fields) {
+        const selector = String(field?.selector ?? '').trim();
+        const text = String(field?.text ?? '');
+        if (!selector || selector.length > 200) {
+          return { error: 'Each type field needs a selector of 1-200 characters.' };
+        }
+        if (!text) return { error: 'Each type field needs text to type into the page.' };
+        if (text.length > 500) return { error: 'type text is limited to 500 characters per field.' };
+        request.fields.push({ selector, text });
+      }
+    } else {
+      const text = String(body.text ?? '');
+      if (!text) return { error: 'type needs text to type into the page.' };
+      if (text.length > 500) return { error: 'type text is limited to 500 characters.' };
+      if (!request.selector && request.x === undefined) {
+        return {
+          error: 'type needs a selector or x/y coordinates of the field (click the field in the screenshot first).',
+        };
+      }
+      request.text = text;
     }
-    request.text = text;
   }
   if (action === 'key') {
     const key = String(body.key ?? '');
@@ -204,4 +238,162 @@ export function normalizeBrowseRequest(body) {
     request.key = key;
   }
   return { request };
+}
+
+// ---------- Alta session jar validation ----------
+// The jar is client-owned (Afraz's device localStorage). The server only
+// validates + restores + returns it; it stores nothing. Caps keep a
+// hostile/buggy jar from bloating the function or smuggling cookies for
+// private hosts. Cookie values are secrets: never log them.
+export const SESSION_CAPS = {
+  maxCookies: 200,
+  maxCookieName: 256,
+  maxCookieValue: 4096,
+  maxOrigins: 20,
+  maxLocalStorageItemsPerOrigin: 100,
+  maxLocalStorageKey: 256,
+  maxLocalStorageValue: 8192,
+  maxSessionBytes: 256 * 1024,
+};
+const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const COOKIE_DOMAIN_RE = /^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+const SAME_SITE = ['Strict', 'Lax', 'None'];
+
+/**
+ * Validate + normalize a client session jar.
+ * Returns { session: { cookies, localStorage } } or { error }.
+ * Missing session is fine (empty jar). __Host-/__Secure- prefix rules
+ * are enforced so a jar cannot tamper with host-bound cookies.
+ */
+export function normalizeSession(raw) {
+  if (raw === undefined || raw === null) {
+    return { session: { cookies: [], localStorage: {} } };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { error: 'session must be an object with cookies and localStorage.' };
+  }
+  let bytes = 0;
+  try {
+    bytes = JSON.stringify(raw).length;
+  } catch {
+    return { error: 'session must be JSON-serializable.' };
+  }
+  if (bytes > SESSION_CAPS.maxSessionBytes) {
+    return { error: `session jar is too large (max ${SESSION_CAPS.maxSessionBytes} bytes). Clear saved sessions in the Browser panel.` };
+  }
+
+  const rawCookies = raw.cookies ?? [];
+  if (!Array.isArray(rawCookies)) return { error: 'session.cookies must be an array.' };
+  if (rawCookies.length > SESSION_CAPS.maxCookies) {
+    return { error: `session jar has too many cookies (max ${SESSION_CAPS.maxCookies}).` };
+  }
+  const cookies = [];
+  for (const c of rawCookies) {
+    if (!c || typeof c !== 'object') return { error: 'Each session cookie must be an object.' };
+    const name = String(c.name ?? '');
+    const value = String(c.value ?? '');
+    if (!name || name.length > SESSION_CAPS.maxCookieName || !COOKIE_NAME_RE.test(name)) {
+      return { error: 'A session cookie has an invalid name.' };
+    }
+    if (value.length > SESSION_CAPS.maxCookieValue) {
+      return { error: `Session cookie "${name}" is too large.` };
+    }
+    if (/[\r\n;]/.test(value)) return { error: `Session cookie "${name}" has an invalid value.` };
+    const domain = String(c.domain ?? '').toLowerCase();
+    if (!domain || !COOKIE_DOMAIN_RE.test(domain) || isBlockedHost(domain.replace(/^\./, ''))) {
+      return { error: `Session cookie "${name}" has an invalid or blocked domain.` };
+    }
+    const path = String(c.path ?? '/');
+    if (!path.startsWith('/') || path.length > 1024 || /[\r\n;]/.test(path)) {
+      return { error: `Session cookie "${name}" has an invalid path.` };
+    }
+    const secure = c.secure === true;
+    if (name.startsWith('__Secure-') && !secure) {
+      return { error: `Session cookie "${name}" must be Secure (__Secure- prefix).` };
+    }
+    if (name.startsWith('__Host-') && (!secure || path !== '/' || domain.startsWith('.'))) {
+      return { error: `Session cookie "${name}" breaks __Host- rules (Secure, path /, host-only).` };
+    }
+    const cookie = { name, value, domain, path, secure, httpOnly: c.httpOnly === true };
+    if (c.sameSite !== undefined) {
+      if (!SAME_SITE.includes(c.sameSite)) {
+        return { error: `Session cookie "${name}" has an invalid sameSite.` };
+      }
+      if (c.sameSite === 'None' && !secure) {
+        return { error: `Session cookie "${name}" with sameSite=None must be Secure.` };
+      }
+      cookie.sameSite = c.sameSite;
+    }
+    if (c.expires !== undefined && c.expires !== null && Number(c.expires) > 0) {
+      const expires = Number(c.expires);
+      if (!Number.isFinite(expires)) return { error: `Session cookie "${name}" has an invalid expires.` };
+      cookie.expires = Math.round(expires);
+    }
+    cookies.push(cookie);
+  }
+
+  const rawLocal = raw.localStorage ?? {};
+  if (typeof rawLocal !== 'object' || Array.isArray(rawLocal)) {
+    return { error: 'session.localStorage must be an object keyed by origin.' };
+  }
+  const origins = Object.keys(rawLocal);
+  if (origins.length > SESSION_CAPS.maxOrigins) {
+    return { error: `session jar has too many localStorage origins (max ${SESSION_CAPS.maxOrigins}).` };
+  }
+  const localStorage = {};
+  for (const origin of origins) {
+    let url;
+    try {
+      url = new URL(origin);
+    } catch {
+      return { error: `session.localStorage origin "${origin.slice(0, 80)}" is not a valid origin.` };
+    }
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password ||
+        url.origin !== origin || isBlockedHost(url.hostname)) {
+      return { error: `session.localStorage origin "${origin.slice(0, 80)}" is not an allowed http/https origin.` };
+    }
+    const items = rawLocal[origin];
+    if (!items || typeof items !== 'object' || Array.isArray(items)) {
+      return { error: `session.localStorage["${origin}"] must be an object of key/value strings.` };
+    }
+    const keys = Object.keys(items);
+    if (keys.length > SESSION_CAPS.maxLocalStorageItemsPerOrigin) {
+      return { error: `session.localStorage for ${origin} has too many items.` };
+    }
+    const clean = {};
+    for (const key of keys) {
+      const value = String(items[key] ?? '');
+      if (!key || key.length > SESSION_CAPS.maxLocalStorageKey) {
+        return { error: `session.localStorage for ${origin} has an invalid key.` };
+      }
+      if (value.length > SESSION_CAPS.maxLocalStorageValue) {
+        return { error: `session.localStorage item "${key.slice(0, 40)}" for ${origin} is too large.` };
+      }
+      clean[key] = value;
+    }
+    if (keys.length) localStorage[origin] = clean;
+  }
+  return { session: { cookies, localStorage } };
+}
+
+/**
+ * Shape collected Chromium cookies back into jar cookies, dropping
+ * blocked domains and anything over the caps. Pure + testable.
+ * Input: CDP Network.getAllCookies-style objects. Values are secrets.
+ */
+export function jarCookiesFromCollected(collected) {
+  const out = [];
+  for (const c of collected || []) {
+    if (out.length >= SESSION_CAPS.maxCookies) break;
+    if (!c || typeof c !== 'object') continue;
+    const candidate = {
+      name: c.name, value: c.value, domain: c.domain, path: c.path || '/',
+      secure: c.secure === true, httpOnly: c.httpOnly === true,
+      sameSite: c.sameSite, expires: c.expires,
+    };
+    // Reuse the same validation; drop (don't fail the browse) bad ones.
+    const { session, error } = normalizeSession({ cookies: [candidate], localStorage: {} });
+    if (!error && session.cookies.length) out.push(session.cookies[0]);
+  }
+  return out;
 }

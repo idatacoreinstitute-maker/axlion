@@ -1,13 +1,15 @@
-// Accountless headless browser tests: URL/SSRF validation, action
-// parsing, DNS-rebinding guard, and the security gate. Mocked — no real
-// Chromium launch, no network, no spend.
+// Alta controlled login browser tests: URL/SSRF validation, action
+// parsing, session jar validation, DNS-rebinding guard, and the
+// security gate. Mocked — no real Chromium launch, no network, no spend.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
   checkResolvedHost,
   isBlockedHost,
+  jarCookiesFromCollected,
   normalizeBrowseRequest,
+  normalizeSession,
   validateBrowseUrl,
 } from '../netlify/lib/browse.mjs';
 import { handler as browse } from '../netlify/functions/browse.mjs';
@@ -41,7 +43,7 @@ test('validateBrowseUrl: blocks non-http schemes and embedded credentials', () =
   assert.match(validateBrowseUrl('javascript:alert(1)').error, /Only http\/https/);
   assert.match(
     validateBrowseUrl('https://user:pass@example.com/').error,
-    /accountless engine/,
+    /Log in through Alta/,
   );
   assert.match(validateBrowseUrl('not a url').error, /Not a valid URL/);
   assert.match(validateBrowseUrl('').error, /Enter a URL/);
@@ -181,4 +183,127 @@ test('browse handler: wrong code blocked, right code reaches validation', async 
 test('browse handler: GET rejected', async () => {
   const res = await browse({ httpMethod: 'GET', headers: {}, body: null });
   assert.equal(res.statusCode, 405);
+});
+
+
+test('normalizeSession: empty/missing jar is fine', () => {
+  assert.deepEqual(normalizeSession(undefined).session, { cookies: [], localStorage: {} });
+  assert.deepEqual(normalizeSession(null).session, { cookies: [], localStorage: {} });
+});
+
+test('normalizeSession: valid cookies + localStorage round-trip', () => {
+  const { session, error } = normalizeSession({
+    cookies: [{
+      name: 'sid', value: 'abc', domain: '.example.com', path: '/',
+      secure: true, httpOnly: true, sameSite: 'Lax', expires: 1893456000,
+    }],
+    localStorage: { 'https://example.com': { theme: 'dark' } },
+  });
+  assert.equal(error, undefined);
+  assert.equal(session.cookies[0].name, 'sid');
+  assert.equal(session.localStorage['https://example.com'].theme, 'dark');
+});
+
+test('normalizeSession: caps and tamper guards', () => {
+  const cookie = (over) => ({
+    name: 'sid', value: 'v', domain: 'example.com', path: '/', secure: true, ...over,
+  });
+  // Too many cookies / oversized value / bad name / blocked domain
+  assert.match(normalizeSession({ cookies: Array(201).fill(cookie()) }).error, /too many cookies/);
+  assert.match(normalizeSession({ cookies: [cookie({ value: 'x'.repeat(4097) })] }).error, /too large/);
+  assert.match(normalizeSession({ cookies: [cookie({ name: 'bad;name' })] }).error, /invalid name/);
+  assert.match(normalizeSession({ cookies: [cookie({ domain: '127.0.0.1' })] }).error, /blocked domain/);
+  assert.match(normalizeSession({ cookies: [cookie({ domain: 'db.internal' })] }).error, /blocked domain/);
+  // __Host- / __Secure- prefix tampering
+  assert.match(
+    normalizeSession({ cookies: [cookie({ name: '__Host-sid', domain: '.example.com' })] }).error,
+    /__Host-/,
+  );
+  assert.match(
+    normalizeSession({ cookies: [cookie({ name: '__Host-sid', path: '/app' })] }).error,
+    /__Host-/,
+  );
+  assert.match(
+    normalizeSession({ cookies: [cookie({ name: '__Secure-sid', secure: false })] }).error,
+    /__Secure-/,
+  );
+  assert.equal(
+    normalizeSession({ cookies: [cookie({ name: '__Host-sid' })] }).error,
+    undefined,
+  );
+  // sameSite=None without Secure
+  assert.match(
+    normalizeSession({ cookies: [cookie({ sameSite: 'None', secure: false })] }).error,
+    /sameSite=None must be Secure/,
+  );
+  // localStorage origin guards
+  assert.match(
+    normalizeSession({ localStorage: { 'http://127.0.0.1': { a: 'b' } } }).error,
+    /not an allowed/,
+  );
+  assert.match(
+    normalizeSession({ localStorage: { 'https://example.com/path': { a: 'b' } } }).error,
+    /not an allowed/,
+  );
+  assert.match(
+    normalizeSession({ localStorage: { 'https://example.com': { k: 'x'.repeat(8193) } } }).error,
+    /too large/,
+  );
+});
+
+test('normalizeBrowseRequest: session jar rides along, bad jar rejected', () => {
+  const { request } = normalizeBrowseRequest({
+    url: 'https://example.com',
+    session: { cookies: [{ name: 'sid', value: 'v', domain: 'example.com', path: '/', secure: true }] },
+  });
+  assert.equal(request.session.cookies.length, 1);
+  assert.match(
+    normalizeBrowseRequest({
+      url: 'https://example.com',
+      session: { cookies: [{ name: 'sid', value: 'v', domain: 'localhost', path: '/' }] },
+    }).error,
+    /blocked domain/,
+  );
+});
+
+test('normalizeBrowseRequest: atomic multi-field type for Alta login', () => {
+  const { request } = normalizeBrowseRequest({
+    url: 'https://example.com/login',
+    action: 'type',
+    submit: true,
+    fields: [
+      { selector: 'input[type="email"]', text: 'a@axlionbot.anonaddy.me' },
+      { selector: 'input[type="password"]', text: 'hunter2-example' },
+    ],
+  });
+  assert.equal(request.fields.length, 2);
+  assert.equal(request.submit, true);
+  assert.match(
+    normalizeBrowseRequest({ url: 'https://example.com', action: 'type', fields: [] }).error,
+    /1-4/,
+  );
+  assert.match(
+    normalizeBrowseRequest({
+      url: 'https://example.com', action: 'type',
+      fields: [{ selector: '#pw', text: '' }],
+    }).error,
+    /needs text/,
+  );
+  // Errors never echo field text (password safety).
+  const err = normalizeBrowseRequest({
+    url: 'https://example.com', action: 'type',
+    fields: [{ selector: '', text: 'hunter2-example' }],
+  }).error;
+  assert.equal(err.includes('hunter2'), false);
+});
+
+test('jarCookiesFromCollected: keeps valid, drops blocked/oversized', () => {
+  const jar = jarCookiesFromCollected([
+    { name: 'sid', value: 'v', domain: 'example.com', path: '/', secure: true, httpOnly: true, expires: -1 },
+    { name: 'evil', value: 'v', domain: '127.0.0.1', path: '/', secure: false },
+    { name: 'big', value: 'x'.repeat(5000), domain: 'example.com', path: '/', secure: true },
+  ]);
+  assert.equal(jar.length, 1);
+  assert.equal(jar[0].name, 'sid');
+  assert.equal(jar[0].expires, undefined); // session cookie, no expiry
 });

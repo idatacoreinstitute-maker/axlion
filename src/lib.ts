@@ -1,5 +1,10 @@
-// Axlion shared types + constants. No secrets ever live in the browser;
-// every Groq / ElevenLabs / Kaggle call goes through a Netlify Function.
+// Axlion shared types + constants. Server secrets never live in the
+// browser; every Groq / ElevenLabs / Kaggle call goes through a backend
+// function. Two things DO live on Afraz's device by design, behind the
+// security gate: the Alta session jar (site cookies/localStorage so
+// logins persist) and the Axlion identity profile that scopes
+// chats/files/jobs to an owner. The Supabase anon key (when configured)
+// is browser-safe with RLS; the service-role key never ships.
 
 export const GROQ_MODELS = [
   'qwen/qwen3.8-27b',
@@ -44,6 +49,8 @@ export interface ToolCall {
 
 export interface Chat {
   id: string;
+  /** Owner profile id (identity cookie / Supabase user). Chats belong to an owner. */
+  ownerId?: string;
   title: string;
   createdAt: number;
   messages: DisplayMessage[];
@@ -54,6 +61,7 @@ export type FileKind = 'app' | 'model3d' | 'video' | 'text';
 
 export interface AxlionFile {
   id: string;
+  ownerId?: string;
   name: string;
   kind: FileKind;
   content: string;
@@ -69,6 +77,7 @@ export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 
 export interface GroloJob {
   id: string;
+  ownerId?: string;
   prompt: string;
   durationSeconds: number;
   steps: number;
@@ -109,12 +118,32 @@ export interface StatusResponse {
 }
 
 /**
- * Accountless headless browser engine result. The AI drives headless
- * Chromium server-side; the screenshot is "the head" Afraz sees and can
- * click. Fresh clean profile every action — no account session, no
- * cookies stored. Page content is untrusted reference data.
+ * Alta controlled login browser result. The AI drives headless Chromium
+ * server-side; the screenshot is "the head" Afraz sees and can click.
+ * Directive changed 2026-12-13: accountless could not log in, so Alta
+ * controls login — the session jar below lives only on Afraz's device,
+ * is restored into Chromium per action, and the updated jar comes back
+ * to be saved. Server stores nothing. Page content is untrusted data.
  */
 export const BROWSER_VIEWPORT = { width: 1280, height: 800 } as const;
+
+export interface BrowseSessionCookie {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  secure: boolean;
+  httpOnly: boolean;
+  sameSite?: 'Strict' | 'Lax' | 'None';
+  expires?: number;
+}
+
+export interface BrowseSession {
+  cookies: BrowseSessionCookie[];
+  localStorage: Record<string, Record<string, string>>;
+}
+
+export const EMPTY_SESSION: BrowseSession = { cookies: [], localStorage: {} };
 
 export interface BrowseResponse {
   ok: boolean;
@@ -126,6 +155,8 @@ export interface BrowseResponse {
   links: { text: string; href: string }[];
   scrollY: number;
   viewport: { width: number; height: number };
+  /** Updated session jar to save on this device. Never show to the model. */
+  session?: BrowseSession;
 }
 
 export interface BrowseRequest {
@@ -135,9 +166,86 @@ export interface BrowseRequest {
   x?: number;
   y?: number;
   text?: string;
+  /** Atomic multi-field type (Alta login email+password in one action). */
+  fields?: { selector: string; text: string }[];
   key?: string;
   submit?: boolean;
   scrollY?: number;
+  session?: BrowseSession;
+}
+
+/**
+ * Merge a returned jar into the saved one: cookies replace wholesale
+ * (server collected the full context, deletions included); localStorage
+ * merges per origin, and an empty object for an origin clears it
+ * (logged out there) while other origins are preserved.
+ */
+export function mergeSessionJar(
+  existing: BrowseSession,
+  returned: BrowseSession | undefined,
+): BrowseSession {
+  if (!returned) return existing;
+  const localStorage: Record<string, Record<string, string>> = {
+    ...existing.localStorage,
+  };
+  for (const [origin, items] of Object.entries(returned.localStorage ?? {})) {
+    if (items && Object.keys(items).length) localStorage[origin] = items;
+    else delete localStorage[origin];
+  }
+  return { cookies: returned.cookies ?? existing.cookies, localStorage };
+}
+
+function cookieDomainMatches(cookieDomain: string, hostname: string): boolean {
+  const domain = cookieDomain.replace(/^\./, '').toLowerCase();
+  const host = hostname.toLowerCase();
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/** Saved-session summary for a URL: does this site have a session on device? */
+export function sessionStatusForUrl(
+  jar: BrowseSession,
+  rawUrl: string,
+): { origin: string; hostname: string; cookieCount: number; hasLocalStorage: boolean; saved: boolean } {
+  let origin = '';
+  let hostname = '';
+  try {
+    const url = new URL(rawUrl);
+    origin = url.origin;
+    hostname = url.hostname;
+  } catch {
+    return { origin, hostname, cookieCount: 0, hasLocalStorage: false, saved: false };
+  }
+  const cookieCount = jar.cookies.filter((c) => cookieDomainMatches(c.domain, hostname)).length;
+  const hasLocalStorage = Boolean(
+    jar.localStorage[origin] && Object.keys(jar.localStorage[origin]).length,
+  );
+  return { origin, hostname, cookieCount, hasLocalStorage, saved: cookieCount > 0 || hasLocalStorage };
+}
+
+/** Remove one site's session (log out there); other sites untouched. */
+export function clearSessionForUrl(jar: BrowseSession, rawUrl: string): BrowseSession {
+  let hostname = '';
+  let origin = '';
+  try {
+    const url = new URL(rawUrl);
+    hostname = url.hostname;
+    origin = url.origin;
+  } catch {
+    return jar;
+  }
+  const localStorage = { ...jar.localStorage };
+  delete localStorage[origin];
+  return {
+    cookies: jar.cookies.filter((c) => !cookieDomainMatches(c.domain, hostname)),
+    localStorage,
+  };
+}
+
+/** Origins with a saved session, for the Browser panel list. */
+export function sessionOrigins(jar: BrowseSession): string[] {
+  const origins = new Set<string>(Object.keys(jar.localStorage));
+  for (const c of jar.cookies) origins.add(c.domain.replace(/^\./, ''));
+  return [...origins].sort();
 }
 
 export function uid(): string {
@@ -333,10 +441,18 @@ export const ALTA_NEW_ALIAS_WARNING =
 export const ALTA_EXISTING_ALIAS_WARNING =
   'Using an existing alias takes no new space on your addy plan ' +
   '(its mail still counts toward the free 10MB/month).';
+export const ALTA_SESSION_WARNING =
+  'Alta controlled login: after confirm, Axlion enters the alias (and the ' +
+  'password you type here, if any) into the page and saves the login ' +
+  'session (cookies + localStorage) on this device only, behind the ' +
+  'Axlion security code. The password itself is never stored or shown ' +
+  'to the AI. Clearing the saved session logs you out.';
 
 export function altaConfirmWarning(choice: AltaChoice | null): string | null {
   if (!choice) return null;
-  return choice.kind === 'new' ? ALTA_NEW_ALIAS_WARNING : ALTA_EXISTING_ALIAS_WARNING;
+  const aliasWarning =
+    choice.kind === 'new' ? ALTA_NEW_ALIAS_WARNING : ALTA_EXISTING_ALIAS_WARNING;
+  return `${aliasWarning} ${ALTA_SESSION_WARNING}`;
 }
 
 export function canConfirmAlta(choice: AltaChoice | null): boolean {
@@ -357,6 +473,33 @@ export function looksLikeSignupPage(page: {
   return signup && email;
 }
 
+/** Does the open Browser page look like a Log In page with an email field? */
+export function looksLikeLoginPage(page: {
+  url?: string;
+  title?: string;
+  text?: string;
+} | null): boolean {
+  if (!page) return false;
+  const hay = `${page.url ?? ''} ${page.title ?? ''} ${page.text ?? ''}`.toLowerCase();
+  const login = /log[\s-]?in|sign[\s-]?in|welcome back/.test(hay);
+  const email = /e-?mail|username/.test(hay);
+  const password = /password/.test(hay);
+  return login && email && password;
+}
+
+export type AltaPageKind = 'signup' | 'login';
+
+/** Sign Up or Log In page? Alta controls both. Signup wins on mixed pages. */
+export function altaPageKind(page: {
+  url?: string;
+  title?: string;
+  text?: string;
+} | null): AltaPageKind | null {
+  if (looksLikeSignupPage(page)) return 'signup';
+  if (looksLikeLoginPage(page)) return 'login';
+  return null;
+}
+
 /**
  * Enter submits only when the page looks email-only. If a password field
  * is part of the form, typing the alias and stopping is the safe move —
@@ -368,13 +511,18 @@ export function altaSubmitSafe(page: { text?: string } | null): boolean {
 
 export const ALTA_EMAIL_SELECTOR =
   'input[type="email"], input[autocomplete="email"], ' +
-  'input[name*="email" i], input[id*="email" i]';
+  'input[autocomplete="username"], input[name*="email" i], input[id*="email" i]';
+export const ALTA_PASSWORD_SELECTOR =
+  'input[type="password"], input[autocomplete="current-password"], ' +
+  'input[autocomplete="new-password"]';
 
 // Alta trigger (Afraz 2026-12-13): no standing Alta/Email option in the
-// sidebar — Alta appears ONLY when a Sign Up button is clicked (the tap
-// lands on a signup page) or the AI's browse lands on a signup page /
-// fires alta_alias. Ordinary pages and a user typing a signup URL into
-// the address bar do not summon Alta.
+// sidebar — Alta appears ONLY when a Sign Up or Log In button is clicked
+// (the tap lands on an auth page) or the AI's browse lands on one /
+// fires alta_alias. Alta is the controlled login browser: he picks the
+// alias and types the password himself in the Alta window, Axlion
+// enters both, and the session jar keeps him logged in. Ordinary pages
+// and typing an auth URL into the address bar do not summon Alta.
 export const SIDEBAR_VIEWS = [
   'cluster', 'maker', 'browser', 'terminal', 'files', 'settings',
 ] as const;
@@ -400,26 +548,90 @@ export function altaSiteLabel(page: { url?: string } | null): string {
 }
 
 /**
- * Should the "Sign Up detected — Open Alta" prompt appear for this browse
- * result? Returns the site label, or null for no prompt. A staged
- * (already-confirmed) alias is auto-entered instead of prompting, and
- * the same signup URL is never prompted twice in a row.
+ * Should the "Sign Up/Log In detected — Open Alta" prompt appear for
+ * this browse result? Returns the site label, or null for no prompt.
+ * A staged (already-confirmed) alias auto-enters on Sign Up instead of
+ * prompting — but a Log In page still prompts, because the password is
+ * entered by Afraz in the Alta window, never stored. The same auth URL
+ * is never prompted twice in a row.
  */
 export function altaTriggerSite(input: AltaTriggerInput): string | null {
-  if (input.hasStagedAlias) return null;
-  if (!looksLikeSignupPage(input.page)) return null;
-  const clickedSignup = input.action === 'click';
-  const aiLandedOnSignup = input.origin === 'ai' && input.action === 'goto';
-  if (!clickedSignup && !aiLandedOnSignup) return null;
-  // A tap inside an already-open signup page (e.g. into the email field)
-  // is not a fresh Sign Up click.
+  const kind = altaPageKind(input.page);
+  if (!kind) return null;
+  if (input.hasStagedAlias && kind === 'signup') return null;
+  const clickedAuth = input.action === 'click';
+  const aiLandedOnAuth = input.origin === 'ai' && input.action === 'goto';
+  if (!clickedAuth && !aiLandedOnAuth) return null;
+  // A tap inside an already-open auth page (e.g. into the email field)
+  // is not a fresh Sign Up / Log In click.
   if (
-    clickedSignup &&
-    looksLikeSignupPage(input.previous ?? null) &&
+    clickedAuth &&
+    altaPageKind(input.previous ?? null) &&
     input.previous?.url === input.page?.url
   ) return null;
   if (input.alreadyPromptedUrl && input.alreadyPromptedUrl === input.page?.url) {
     return null;
   }
   return altaSiteLabel(input.page);
+}
+
+// ---------- Axlion identity: whose chats are whose ----------
+// Afraz 2026-12-13: "Add cookies as well because it needs to know what
+// chats belong to who". Every device gets a local profile id in an
+// identity cookie (plus localStorage mirror); chats/files/jobs are
+// tagged ownerId and scoped to the current owner, even before Supabase.
+// When Supabase is configured and Afraz signs in (Alta alias email),
+// the Supabase user id becomes the owner and data syncs per user.
+
+export interface AxlionProfile {
+  /** Stable owner id: 'local:<id>' on device, Supabase user id when signed in. */
+  ownerId: string;
+  label: string;
+  email?: string;
+}
+
+export const IDENTITY_COOKIE = 'axlion_owner';
+export const IDENTITY_COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1 year
+
+export function makeLocalProfile(id: string): AxlionProfile {
+  return { ownerId: `local:${id}`, label: 'This device' };
+}
+
+/** Parse the identity cookie value out of a document.cookie string. */
+export function parseIdentityCookie(cookieString: string): string | null {
+  for (const part of String(cookieString || '').split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name === IDENTITY_COOKIE && rest.length) {
+      try {
+        const value = decodeURIComponent(rest.join('='));
+        return value || null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+export function identityCookieValue(ownerId: string): string {
+  return (
+    `${IDENTITY_COOKIE}=${encodeURIComponent(ownerId)}; ` +
+    `Max-Age=${IDENTITY_COOKIE_MAX_AGE}; Path=/; SameSite=Lax`
+  );
+}
+
+/** Items belonging to an owner. Untagged legacy items adopt the current owner. */
+export function scopeToOwner<T extends { ownerId?: string }>(
+  items: T[],
+  ownerId: string,
+): T[] {
+  return items.filter((item) => !item.ownerId || item.ownerId === ownerId);
+}
+
+/** Tag untagged items with an owner (legacy adoption, no data loss). */
+export function adoptUntagged<T extends { ownerId?: string }>(
+  items: T[],
+  ownerId: string,
+): T[] {
+  return items.map((item) => (item.ownerId ? item : { ...item, ownerId }));
 }

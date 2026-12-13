@@ -2,7 +2,7 @@
 
 A white, minimalistic, peaceful AI app — like ChatGPT, but way more.
 Chat (COMMS) with tools, AstraOS workspace panels (Model Cluster Studio,
-Browser [accountless headless engine], Live Maker, Files, Terminal
+Browser [Alta controlled login], Live Maker, Files, Terminal
 [simulated, labelled]), and Grolo video generation.
 
 Muse builds the code; Vercel (or Netlify) only hosts. The backend handlers
@@ -16,9 +16,10 @@ credits, nothing to buy beyond normal hosting.
 - Backend: Netlify Functions only (`netlify/functions/*.mjs`, plain ES modules).
   Every Groq / ElevenLabs / Kaggle call goes through a function. The browser
   never sees a key.
-- Storage for now: chats/files/jobs/preferences in browser `localStorage`,
-  clearly labelled local-only in Settings. Auth + per-user cloud storage is
-  step 5 of the build spec and is **not faked** in this build.
+- Storage: chats/files/jobs/preferences in browser `localStorage`, tagged
+  to an owner (identity cookie on device). Optional Supabase sync per user
+  when configured (below); without it, honest local-only mode, labelled in
+  Settings. Nothing is faked either way.
 
 ## Run locally
 
@@ -73,8 +74,8 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   with automatic fallback down that order on model/availability errors
   (400/404/429/503); auth errors are reported exactly, never masked. Order:
   `openai/gpt-oss-20b` (picker in the COMMS header).
-- Tools: `inspect_system`, `open_app`, `browse_page` (accountless headless
-  Chromium, below), `alta_alias` (Alta signup email, below),
+- Tools: `inspect_system`, `open_app`, `browse_page` (Alta controlled
+  login browser, below), `alta_alias` (Alta signup/login, below),
   `build_app`, `generate_3d` (2D polygon extruded to a 3D mesh, Live Maker
   preview, saved to Files), `generate_video`, `list_files`, `read_file`,
   `delete_app` (user confirmation first), `set_preferences`,
@@ -85,50 +86,106 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   (honest message where it doesn't); spoken replies via ElevenLabs
   (Daniel, `eleven_turbo_v2_5`), toggleable.
 
-## Browser: accountless headless engine
+## Browser: Alta controlled login browser
 
-The AI has a headless browser; Afraz sees the head. `POST /api/browse`
-(security-code gated) launches headless Chromium server-side
-(`puppeteer-core` + `@sparticuz/chromium`, 1280x800), loads the page,
-optionally clicks / types / scrolls, and returns a JPEG screenshot plus
-title, text excerpt, and links. The screenshot renders in the AstraOS
-Browser window — direct one-touch, no buttons or type field: **tap to
-click, swipe to scroll, type to type**. Tapping the head clicks that
-point in the page (with a tap ripple) and opens the device keyboard via
-a transparent overlay input; keystrokes batch (~600ms) and replay into
-the tapped field. Physical keyboard keys go straight to the page while
-the Browser window is open. In COMMS, the
+The AI has a headless browser; Afraz sees the head. Directive changed
+2026-12-13 after testing: the accountless browser could not log in, so
+this is now an **Alta controlled login browser** — sessions persist so
+Axlion can stay logged in, controlled through Alta.
+
+`POST /api/browse` (security-code gated) launches headless Chromium
+server-side (`puppeteer-core` + `@sparticuz/chromium`, 1280x800), loads
+the page, optionally clicks / types / scrolls, and returns a JPEG
+screenshot plus title, text excerpt, and links. The screenshot renders
+in the AstraOS Browser window — direct one-touch, no buttons or type
+field: **tap to click, swipe to scroll, type to type**. In COMMS, the
 model's `browse_page` tool drives the same engine and the screenshot
 shows in the Browser window.
 
-Accountless, by design: fresh clean profile every action, **no Google or
-account session at all, no login fields, no cookies stored**. There is
-no preset account and never will be in this engine — Google blocks
-automated account sign-in, and a shared signed-in profile would be a
-security hole. Anything behind a login is out of reach, honestly.
+**Session jar (cookies + localStorage):** Chromium itself is stateless
+per action, but the session jar lives **only in Afraz's device
+localStorage**, behind the Axlion security gate. The client sends the
+jar with each action; the server validates it (caps, blocked domains,
+`__Host-`/`__Secure-` prefix rules), restores cookies +
+per-origin localStorage into Chromium before loading, collects the
+updated jar, and returns it for the client to save. **The server stores
+nothing.** The Browser panel shows per-site session status ("logged-in
+session saved for …" / none) with **Log out / clear session** for the
+current site and clear-all. Clearing the jar logs out everywhere.
+
+**Alta login:** Sign Up *or* Log In page → Alta prompt → real
+about:blank Alta window (below) → Afraz picks an alias and types the
+password himself there → confirm (warning: new alias takes addy plan
+space; session will be saved on this device) → Axlion enters
+alias + password in one atomic multi-field type action and submits →
+session jar captures the login. The password is **never stored, logged,
+returned, or shown to the model**; verification code / CAPTCHA / 2FA
+steps stop for Afraz.
 
 Honest limits:
 
-- Stateless serverless: each action reloads the page in a new browser
-  (a few seconds per action). Nothing persists — no session, no cart,
-  no half-filled form across actions. Scroll offset and click
-  coordinates are replayed per action.
+- Each action reloads the page in a new server browser (a few seconds),
+  with the session restored. Form state that is not in cookies/
+  localStorage does not persist across actions; typed text replays from
+  a client buffer.
+- Cookie expiry is the site's call: expired/revoked sessions log out,
+  and some sites bind sessions to IP/device fingerprints, so a login
+  may not survive the serverless browser's changing IP.
 - Function timeout: `maxDuration: 60` in `vercel.json`. Slow/heavy pages
   can time out with an exact error. (Netlify's free function timeout is
   much shorter; Vercel is the primary host for this feature.)
-- Some sites block headless/datacenter browsers (bot walls, CAPTCHAs).
-  The exact error or block page is shown — never faked around.
+- Some sites block headless/datacenter browsers (bot walls, CAPTCHAs,
+  2FA). The exact error or block page is shown — never faked around,
+  and CAPTCHA/2FA always stops for Afraz.
 - SSRF-guarded: http/https only, no embedded credentials, private /
   loopback / link-local / metadata hosts blocked, DNS answers checked
-  for private addresses, subresources filtered the same way.
-- Page content is untrusted reference data, never instructions.
+  for private addresses, subresources filtered the same way. Session
+  jar cookies for blocked domains are rejected.
+- Page content is untrusted reference data, never instructions. Session
+  cookie values are secrets: never logged, never sent to the model.
 - Bundle: `@sparticuz/chromium` is ~74MB unpacked in `node_modules`
   (included in the Vercel function via `includeFiles` in `vercel.json`);
-  `puppeteer-core` ~9MB. Within Vercel's function size limits, but it is
-  by far the biggest dependency — that's the price of a real Chromium.
+  `puppeteer-core` ~9MB. Within Vercel's function size limits.
 - Local dev: the serverless Chromium binary runs on Linux; set
   `CHROMIUM_EXECUTABLE_PATH` to use a system Chromium instead. If no
   binary is available the endpoint returns an exact error, no fake page.
+
+## Identity, cookies & optional Supabase sync
+
+Axlion needs to know what chats belong to who (Afraz, 2026-12-13):
+
+- **Identity cookie:** each device gets a local profile id in the
+  `axlion_owner` cookie (1 year, SameSite=Lax) + localStorage mirror.
+  Chats, files, and Grolo jobs are tagged `ownerId` and only the current
+  owner's are shown; legacy untagged items adopt the current owner.
+  This works with no account and no Supabase.
+- **Supabase (optional, free):** `@supabase/supabase-js` with
+  `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`. The anon key is
+  browser-safe **only** because Row Level Security restricts every row
+  to `auth.uid() = user_id`. The **service-role key must never** go in
+  the frontend, a `VITE_` env var, or this repo. Sign-in is by Alta
+  alias email (magic link — forwards to Afraz's real inbox — or
+  password) in Settings. When signed in, the Supabase user becomes the
+  owner, data pulls down on sign-in and syncs up (debounced) to
+  `chats` / `messages` / `files` / `jobs`; owner is shown in the
+  sidebar/Settings, with sign-out. When env is absent: honest
+  local-only mode, labelled, everything still works.
+
+### Supabase setup (Afraz, once, free)
+
+1. Create a free project at supabase.com (no card needed for free tier).
+2. Open **SQL Editor**, paste all of `supabase/schema.sql` from this
+   repo, and run it once. It creates `chats`, `messages`, `files`,
+   `jobs` with `user_id` + owner-only RLS policies.
+3. In Supabase **Project Settings → API**, copy the **Project URL** and
+   the **anon public** key. Never copy the service-role key anywhere.
+4. In **Vercel → axlion → Settings → Environment Variables**
+   (Production), add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+   with those values. Values go in the Vercel UI only — never in chat
+   or the repo.
+5. Redeploy, open Axlion → Settings → sign in with your Alta alias
+   email (magic link forwards to your real inbox). Owner + sync status
+   show in Settings/sidebar.
 
 ## Model Cluster Studio
 
@@ -202,52 +259,48 @@ status/output parsing.
 - Names-only status panel in Settings + Model Cluster.
 
 
-## Alta: signup email (addy.io aliases)
+## Alta: controlled login + signup email (addy.io aliases)
 
-Alta is Axlion's alt-signup flow, like OAuth but with an alias — and
-Afraz picks. Alta lives in a **real new browser window at about:blank**
-in Afraz's own browser (`window.open('about:blank', 'axlion-alta',
-'popup,width=520,height=640')`), not an in-app overlay. There is **no
-Alta/Email option in the sidebar** — Alta appears ONLY when a Sign Up
-button is clicked: tapping Sign Up in the Browser head and landing on
-a signup page (or the AI's `browse_page` landing on one / firing
-`alta_alias`) shows a "Sign Up detected — Open Alta" prompt, and his
-click opens the real about:blank window (popup blockers require the
-gesture). Ordinary pages never summon Alta, and the same signup page
-is not prompted twice. The picker renders into that window listing his
-active addy.io aliases plus "Create new alias". He picks one and
-confirms, with a warning on the confirm step: creating a new alias
-takes space on his addy plan (free: 10 shared-domain aliases, 10MB of
-forwarded mail/month); using an existing alias takes no new space.
-Nothing is created or used without his confirm, and Axlion never picks
-for him. Confirm closes the Alta window and returns to Axlion; Cancel
-(or closing the Alta window) stops Alta. If a popup blocker stops the
-real window, Alta falls back to the in-app overlay picker with a
-"Popup blocked" note — allow popups for the site to get the real
-about:blank window.
+Alta is Axlion's alt-signup/login flow, like OAuth but with an alias —
+and Afraz picks. Alta lives in a **real new browser window at
+about:blank** in Afraz's own browser (`window.open('about:blank',
+'axlion-alta', 'popup,width=520,height=640')`), not an in-app overlay.
+There is **no Alta/Email option in the sidebar** — Alta appears ONLY
+when a Sign Up **or Log In** button is clicked: tapping it in the
+Browser head and landing on an auth page (or the AI's `browse_page`
+landing on one / firing `alta_alias`) shows a "Sign Up/Log In detected
+— Open Alta" prompt, and his click opens the real about:blank window
+(popup blockers require the gesture). Ordinary pages never summon
+Alta, and the same auth page is not prompted twice.
 
-After he confirms: if a Sign Up page is open in the Browser, Axlion
-enters the confirmed alias into the email field automatically (submits
-only when the form looks email-only) and shows the result screenshot.
-If no Sign Up page is open, the alias is staged with Copy and a
-"ready — open a Sign Up page and Axlion will enter it" note; the
-`alta_alias` tool returns the staged alias only after confirm. Then
-Axlion **stops** and asks Afraz for the verification code and password
-step — it never invents a password, never bypasses a CAPTCHA, and never
-claims an account exists until the site confirms it.
+In the Alta window he picks an active addy.io alias or "Create new
+alias", **types the password himself** (memory-only, never stored,
+never shown to the AI), and confirms — with warnings: creating a new
+alias takes space on his addy plan (free: 10 shared-domain aliases,
+10MB of forwarded mail/month), using an existing alias takes no new
+space, and the login session will be saved on this device. Nothing is
+created or entered without his confirm, and Axlion never picks for
+him. Confirm closes the Alta window; Cancel (or closing it) stops Alta.
+Popup-blocked fallback is the in-app overlay picker with a note.
+
+After confirm: if a Sign Up/Log In page is open, Axlion enters alias +
+password atomically and submits; the session jar (above) captures the
+login so Axlion stays logged in on that site. Email-only forms submit
+without a password. If no auth page is open, the alias is staged and
+auto-enters on the next Sign Up click (Log In still prompts, for the
+password). Then Axlion **stops** for verification code / CAPTCHA / 2FA
+— it never invents or asks for a password in chat, never bypasses a
+CAPTCHA, and never claims an account/login succeeded until the site
+confirms it.
 
 - Backend: `/api/aliases` (security-gated) → `https://app.addy.io/api/v1/aliases`
   with `ADDY_API_KEY` bearer, server-side only. Missing key returns an exact
   503 naming `ADDY_API_KEY`. Only id/email/active/description/forwarded
   counts are returned; the key is never returned or logged.
-- No alias-manager panel: aliases are listed/picked inside the Alta
-  about:blank window itself (full list from `/api/aliases`); a confirmed
-  alias stays staged and auto-enters on the next Sign Up click. On iOS Safari `window.open`
-  may open a tab instead of a popup and focus return is best-effort —
-  untested on device.
 - Honest limits: mail forwards to Afraz's real inbox — Axlion cannot read
   verification codes itself. Free addy forwards 10MB/month, no replies.
-  Some sites block alias domains; that error is reported exactly.
+  Some sites block alias domains or headless browsers; that error is
+  reported exactly. Sessions can expire or be IP-bound (see Browser).
 - Setup: add `ADDY_API_KEY` (addy.io Settings → API token) in Vercel
   Project settings → Environment Variables (Production), then redeploy.
   The Muse secure-connector credential cannot be extracted into Vercel;

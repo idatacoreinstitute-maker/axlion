@@ -279,7 +279,7 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .gate-unlock { margin-top: 0.5rem; padding: 0.8rem 1.2rem; }
 .gate-unlock:disabled { opacity: 0.35; cursor: default; }
 
-/* Accountless headless browser: the screenshot is "the head".
+/* Alta controlled login browser: the screenshot is "the head".
    Direct one-touch: tap = click, swipe = scroll, type = type.
    No scroll/type buttons or visible type field. */
 .browser-panel { max-width: 1080px; }
