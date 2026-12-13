@@ -2,7 +2,7 @@
 
 A white, minimalistic, peaceful AI app — like ChatGPT, but way more.
 Chat (COMMS) with tools, AstraOS workspace panels (Model Cluster Studio,
-Browser [Alta controlled login], Self-Heal Break Lab, Live Maker, Files, Terminal
+Browser [Alta controlled login], Self-Heal Break Lab, Neois, Live Maker, Files, Terminal
 [simulated, labelled]), and Grolo video generation.
 
 Muse builds the code; Vercel (or Netlify) only hosts. The backend handlers
@@ -250,6 +250,94 @@ browser-dependent, animated WebP of photographic content is much
 larger than MP4 (hence the Grolo fps/width/size caps), AI scene
 quality depends on the Groq model following the spec — invalid specs
 error exactly and change nothing.
+
+
+## Neois (Phase 1)
+
+The **Neois** are an orchestra of models that work together — a Neoi,
+the Neois. Sidebar entry **Neois** (after Self-Heal), behind the same
+security gate, owner-scoped on this device. Starter team: **Lead**
+(Qwen3.8-27B), **Coder** (GPT-OSS-120B), **Scout** (GPT-OSS-20B),
+**Animator** (Animatus specialist), **Video** (Grolo specialist).
+Create/edit/delete Neois with name, role, model, personality/
+instructions, capability toggles, and an optional body.
+
+**Team run (real):** give the team one task. The Lead Neoi plans and
+splits it into subtasks, worker Neois run in parallel through the real
+`/api/chat` Groq route, results show per Neoi
+(queued/running/done/error, exact errors), and the Lead synthesizes
+one final answer. Max 6 Neois per run; each Neoi call uses Groq quota
+(one plan call + one per worker + one synthesis). One plan, workers,
+synthesis — hard stop, no infinite loops. COMMS can start a run with
+the `neois_run` tool. Specialist Neois plan in text via Qwen: Animator
+plans an Animatus animation, Video plans a Grolo clip (20s max,
+character dialogue, no narrator) — neither auto-creates nor submits;
+that stays Afraz's call.
+
+**Capabilities, honestly:**
+
+- **Code — real.** Save a Neoi's code to Files, or open HTML in Live
+  Maker. It does not run code on a real machine yet.
+- **Email — draft + Alta only.** Neois draft email text (saved to
+  Files, labelled NOT sent) and can request an alias through the
+  existing Alta flow. Phase 1 does not send email itself and never
+  auto-creates aliases; Afraz picks and confirms in Alta. Alta still
+  has no sidebar entry.
+- **Checkouts — needs your approval + payment setup.** A Neoi prepares
+  a checkout summary for approval. Nothing is charged, nothing is
+  bought, no purchase is faked.
+- **USB device — real pairing, info only.** Connect USB/serial with
+  WebUSB/WebSerial (`requestDevice`/`requestPort`, browser permission
+  prompt, your tap) and see real device info; disconnect/forget
+  included. Phase 1 sends no commands to the device. **Browser
+  limits:** Chrome/Edge on desktop work; iOS Safari has no WebUSB or
+  WebSerial at all, and the panel says so plainly.
+- **Body — pairing only.** Give a Neoi a body: a paired USB/serial
+  device or a body endpoint URL (validated; no secrets may ride in a
+  stored URL). Movement needs compatible hardware/firmware — Phase 1
+  only pairs and shows status, it does not drive motors.
+- **The Computer (VM) — not connected yet.** No fake desktop. The
+  real routes are a genuine browser VM, Afraz's own PC, or a free
+  cloud VM; the panel labels it not connected until one lands.
+
+**Make your own Neoi (custom-coded):** name it, describe the
+specialty, press **Code my Neoi** — the code model (Coder,
+GPT-OSS-120B, one Groq call) codes that Neoi's specialty and returns a
+blueprint (role, instructions, capability toggles, specialty code).
+Preview it, test-run the specialty with a sample input, then **Save
+Neoi** (or Re-code / Discard). The specialty code is one small pure
+JavaScript function, `function specialty(input) { ... }`, taking
+`{ task, context }` text and returning text or a JSON-able object. In
+team runs a custom Neoi executes its specialty code instead of a model
+call, and the output feeds Lead synthesis like any worker; a code
+error or timeout shows the exact error for that Neoi and the run
+continues. The editor shows specialty + code (editable, re-validated
+on save), **Re-code with model**, and test-run. Manual create/edit
+still works.
+
+Specialty code safety, by construction: size cap 8000 characters;
+banned patterns (`fetch`, `XMLHttpRequest`, `WebSocket`, `document`,
+`window`, `localStorage`, `sessionStorage`, `indexedDB`, `eval`,
+`Function`, `import`, `require`, `process`, `navigator`, `location`,
+`cookie`, `postMessage`, `Worker`, `globalThis`, `parent`, `opener`,
+`constructor`, `__proto__`, `setInterval`, `</script`) are rejected
+with the exact banned thing named — never silently fixed, nothing
+saved on failure. Code runs **only** in a sandboxed iframe
+(`sandbox="allow-scripts"`, no `allow-same-origin`, opaque origin)
+with a 3s hard timeout, 4000-char input cap and 12000-char output
+cap; it is never `eval`ed in the Axlion page. Honest limit: specialty
+code is sandboxed pure computation on text — no network, no DOM, no
+storage, no USB/body control, no email or checkout from code; those
+stay approval-gated capabilities. Code quality depends on the model.
+
+Team-run state lives in a module-level store, so switching views
+mid-run no longer loses the in-flight run display, a remount never
+re-runs the same staged `neois_run`, and the chat-tool promise always
+resolves with the real result.
+
+Roadmap: `axlion-neois-spec.md` in the Grolo/Axlion goal files
+(Phase 2+: real VM computer, email sending route, checkout with
+approval + payment provider, USB command protocol, body/robot API).
 
 
 ## Self-Heal / Break Lab (Phase 1)

@@ -465,3 +465,15 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   width: 100%; height: 180px; border: 1px solid var(--border);
   border-radius: 12px; background: #fff;
 }
+
+/* Neois: orchestra of models, white minimal like the rest of Axlion */
+.neois-plan { margin: 1rem 0; }
+.neois-plan summary { cursor: pointer; color: var(--muted); font-weight: 550; }
+.neois-final { margin-top: 1.5rem; }
+.neois-editor {
+  margin-top: 1.5rem; padding: 1.25rem;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface);
+}
+.neois-caps { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0.5rem 0; }
+.neois-caps .check-field { margin: 0.35rem 0; }

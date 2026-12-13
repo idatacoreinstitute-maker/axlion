@@ -68,6 +68,7 @@ import {
 } from './supabase';
 import Animatus from './Animatus';
 import SelfHeal from './SelfHeal';
+import Neois from './Neois';
 import {
   parseLedger,
   pendingInboxCount,
@@ -97,6 +98,7 @@ const VIEW_LABELS: Record<View, string> = {
   browser: 'Browser',
   animatus: 'Animatus',
   selfheal: 'Self-Heal',
+  neois: 'Neois',
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
@@ -129,6 +131,12 @@ export default function App() {
   const [selfHealExternalRun, setSelfHealExternalRun] = useState<
     { id: string; run: SelfHealRun } | null
   >(null);
+  // Neois team run staged from COMMS via the neois_run tool. The Neois
+  // window runs it and resolves this promise with the real result.
+  const [neoisExternalRun, setNeoisExternalRun] = useState<
+    { id: string; task: string; names?: string[] } | null
+  >(null);
+  const neoisResolverRef = useRef<((result: string) => void) | null>(null);
 
   // Security-code gate: lock screen before the first message, authorized
   // people only. 'checking' while a stored code is verified silently.
@@ -1580,6 +1588,27 @@ export default function App() {
             'Report exact counts and bug cards; never claim a fix was applied.',
         });
       }
+      case 'neois_run': {
+        // Neois: orchestra of models. Opens the Neois window and runs
+        // the team there (Lead plans, workers parallel, Lead
+        // synthesizes, hard stop). Waits for the real result.
+        const task = String(args.task || '').trim();
+        if (!task) return JSON.stringify({ error: 'neois_run needs a task.' });
+        if (neoisResolverRef.current) {
+          return JSON.stringify({
+            ok: false,
+            error: 'A Neois team run is already in progress. Wait for it to finish.',
+          });
+        }
+        const names = Array.isArray(args.neois)
+          ? args.neois.filter((n): n is string => typeof n === 'string').slice(0, 6)
+          : undefined;
+        go('neois');
+        return await new Promise<string>((resolve) => {
+          neoisResolverRef.current = resolve;
+          setNeoisExternalRun({ id: uid(), task, names });
+        });
+      }
       case 'build_app': {
         const file: AxlionFile = {
           id: uid(),
@@ -2133,7 +2162,7 @@ export default function App() {
                 </button>
               </div>
               <p className="composer-foot">
-                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, AstraOS panels, and the
+                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Neois team, AstraOS panels, and the
                 Alta controlled login browser. Terminal is simulated and labelled.
               </p>
             </div>
@@ -2298,6 +2327,39 @@ export default function App() {
               setInput(prompt);
               go('comms');
               setNotice('Fixer prompt staged in COMMS — press send when ready. Proposal only; nothing auto-applies.');
+            }}
+          />
+        )}
+
+        {view === 'neois' && (
+          <Neois
+            ownerId={profile.ownerId}
+            onNotice={setNotice}
+            onSaveFile={(name, kind, content) => {
+              const file: AxlionFile = {
+                id: uid(), ownerId: profile.ownerId, name, kind, content,
+                createdAt: Date.now(),
+              };
+              setFiles((prev) => [file, ...prev]);
+              setSelectedFileId(file.id);
+            }}
+            onOpenInMaker={(name, content) => {
+              const file: AxlionFile = {
+                id: uid(), ownerId: profile.ownerId, name, kind: 'app', content,
+                createdAt: Date.now(),
+              };
+              setFiles((prev) => [file, ...prev]);
+              setSelectedFileId(file.id);
+              go('maker');
+              setNotice(`${name} saved to Files and open in Live Maker.`);
+            }}
+            onOpenView={go}
+            externalRun={neoisExternalRun}
+            onExternalResult={(_id, result) => {
+              const resolve = neoisResolverRef.current;
+              neoisResolverRef.current = null;
+              setNeoisExternalRun(null);
+              resolve?.(result);
             }}
           />
         )}

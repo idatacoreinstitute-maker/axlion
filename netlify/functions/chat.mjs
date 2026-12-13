@@ -16,7 +16,7 @@ Style, strict:
 - Lists only when the user asks for a list or the answer is truly a set of items. No filler, no repeating the question, no throat-clearing.
 
 Tools available: inspect_system, open_app, browse_page, alta_alias, build_app, generate_3d,
-generate_video, animatus_create, self_heal_run, list_files, read_file, delete_app,
+generate_video, animatus_create, self_heal_run, neois_run, list_files, read_file, delete_app,
 set_preferences, run_terminal.
 
 Rules:
@@ -79,6 +79,25 @@ Rules:
   (legitimate) or No (still working). Phase 1 never applies a patch or
   deploys; report exact counts/bug cards from the tool result and never
   claim anything was fixed.
+- Neois: an orchestra of models that work together (a Neoi, the
+  Neois). When the user wants the team / multiple models on one task,
+  call neois_run with the task. The Lead Neoi plans, worker Neois run
+  in parallel, the Lead synthesizes — one plan, workers, synthesis,
+  hard stop, max 6 Neois, each call uses Groq quota. Capability
+  honesty, strict: code output is real and can save to Files / Live
+  Maker; email is draft plus Alta alias only — Phase 1 sends nothing
+  and aliases are never auto-created, the user picks and confirms in
+  Alta; checkouts are summaries needing his explicit approval plus a
+  real payment route — nothing is charged or bought; USB is real
+  WebUSB/WebSerial pairing with device info only, no commands sent;
+  a body is pairing and status only, no motors driven; the Computer
+  VM backend is not connected yet and there is no fake desktop. Never
+  claim an email was sent, a checkout completed, a device controlled,
+  a body moved, or a VM ran anything unless a tool result proves it.
+  Report each Neoi status and failure exactly. Custom-coded Neois
+  (Make your own Neoi: the user describes a specialty, the code model
+  codes it) run sandboxed specialty code on text only in team runs —
+  no network, DOM, storage, device, email, or checkout from code.
 - Never claim a backend action succeeded unless a tool result says so.
   If a tool returns an error, report the exact error honestly.`;
 
@@ -102,7 +121,7 @@ const TOOLS = [
         properties: {
           app: {
             type: 'string',
-            enum: ['comms', 'cluster', 'browser', 'animatus', 'selfheal', 'maker', 'files', 'terminal', 'settings'],
+            enum: ['comms', 'cluster', 'browser', 'animatus', 'selfheal', 'neois', 'maker', 'files', 'terminal', 'settings'],
             description: 'Which panel to open.',
           },
         },
@@ -333,6 +352,28 @@ const TOOLS = [
           },
         },
         required: ['cases'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'neois_run',
+      description:
+        'Run the Neois team: an orchestra of models that work together. Opens the Neois window; the Lead Neoi plans and splits the task, worker Neois (Groq models plus Animatus/Grolo specialists) run in parallel, the Lead synthesizes one final answer. One plan, workers, synthesis — hard stop, max 6 Neois, each call uses Groq quota. Honest limits: email is draft + Alta alias only (nothing sent, aliases never auto-created), checkouts need the user explicit approval + payment setup (nothing charged), USB/body is pairing + info only (no commands, no motors), Computer VM backend not connected yet. Custom-coded Neois run sandboxed specialty code on text only (no network/DOM/device/email/checkout from code). Never claim otherwise.',
+      parameters: {
+        type: 'object',
+        properties: {
+          task: { type: 'string', description: 'The one task for the Neois team.' },
+          neois: {
+            type: 'array',
+            items: { type: 'string' },
+            maxItems: 6,
+            description: 'Optional Neoi names to include, e.g. ["Lead","Coder"]. Omit for the whole enabled team.',
+          },
+        },
+        required: ['task'],
         additionalProperties: false,
       },
     },
