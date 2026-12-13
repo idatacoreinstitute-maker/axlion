@@ -13,8 +13,11 @@ export async function handler(event) {
     grolo: {
       notebook: 'idatacore/grolov2-ipynb',
       maxDurationSeconds: GROLO_MAX_DURATION_SECONDS,
-      // Honest: param injection into the Kaggle notebook is not wired yet.
-      kaggleSubmissionWired: false,
+      // Wired: pull notebook, anchor-transform with GROLO_* params,
+      // ElevenLabs character dialogue embedded as base64 MP3 (no key in
+      // Kaggle), push private GPU version, poll session output.
+      kaggleSubmissionWired: true,
+      dialogueDelivery: 'elevenlabs-server-side-embedded-in-notebook',
     },
   });
 }

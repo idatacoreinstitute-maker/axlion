@@ -5,8 +5,10 @@ Chat (COMMS) with tools, AstraOS workspace panels (Model Cluster Studio,
 Browser [simulated, labelled], Live Maker, Files, Terminal [simulated,
 labelled]), and Grolo video generation.
 
-Muse builds the code; Netlify only hosts. No builder credits, nothing to buy
-beyond normal Netlify hosting.
+Muse builds the code; Vercel (or Netlify) only hosts. The backend handlers
+are host-agnostic: Netlify Functions in `netlify/functions/*.mjs`, with a
+Vercel adapter at `api/[name].mjs` running the same handlers. No builder
+credits, nothing to buy beyond normal hosting.
 
 ## Stack
 
@@ -39,14 +41,19 @@ For local function testing, copy `.env.example` to `.env` (gitignored) and
 fill in values locally. Never commit a real value; any key that has ever been
 in a file/prompt/chat is compromised and must be rotated before use.
 
-## Deploy (when Afraz decides — not done yet)
+## Deploy
 
-1. Push this repo to GitHub.
-2. In Netlify: **Add new site → Import an existing project** → pick the repo.
-   Build command `npm run build`, publish directory `dist`, functions
-   directory `netlify/functions` (all already in `netlify.toml`).
-3. In Netlify: **Site settings → Environment variables**, add these exact
-   secret **names** (values only ever go in the Netlify UI):
+Repo: `idatacoreinstitute-maker/axlion` (public). GitHub Pages serves the
+static frontend only — backend functions do not run there.
+
+**Vercel (primary):** Import the repo (framework Vite, build
+`npm run build`, output `dist` — already in `vercel.json`), then
+**Project settings → Environment Variables**, add these exact secret
+**names** (values only ever go in the Vercel UI), then redeploy.
+
+**Netlify (alternative):** Import the repo (build/publish/functions already
+in `netlify.toml`), add the same names in **Site settings → Environment
+variables**, then redeploy.
 
    | Name | Use |
    |---|---|
@@ -55,8 +62,9 @@ in a file/prompt/chat is compromised and must be rotated before use.
    | `KAGGLE_API_TOKEN` | Grolo notebook runs (or `KAGGLE_USERNAME` + `KAGGLE_KEY` instead) |
    | `AXLION_ACCESS_CODE` | Optional, recommended: a code only you know. When set, chat/voice/Grolo require it (app asks once per browser), so strangers who find the public site cannot spend your Groq/ElevenLabs credits |
 
-4. Redeploy, then open **Settings** or **Model Cluster** in Axlion — the
-   names-only status panel shows present/missing for each secret.
+Then open **Settings** or **Model Cluster** in Axlion — the names-only
+status panel shows present/missing for each secret. Live-test order:
+status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 
 ## Chat and tools
 
@@ -96,24 +104,40 @@ in a file/prompt/chat is compromised and must be rotated before use.
   "Grolo clips are limited to 20 seconds for now."
 - Queue: queued/running/done/failed, one at a time, identical prompts deduped,
   exact errors on the job, finished clips saved to Files as playable pages.
-- Backend flow: validate → character dialogue via ElevenLabs → submit Kaggle
-  notebook `idatacore/grolov2-ipynb` (private, GPU T4, internet) with
-  `GROLO_PROMPT` / `GROLO_DURATION_SECONDS` / `GROLO_MAX_DURATION_SECONDS=20` /
-  `GROLO_STEPS` / `GROLO_DIALOGUE` → job ID immediately → client polls
-  `grolo-status`. A function is never held open waiting for Kaggle.
+- Backend flow: validate → pull notebook + dry-transform → character
+  dialogue via ElevenLabs (server-side) → push private Kaggle GPU version
+  with `GROLO_*` parameters + embedded dialogue MP3 → job ID immediately →
+  client polls `grolo-status` every 60s. A function is never held open
+  waiting for Kaggle.
 
-### Honest status: Kaggle submission is not wired yet
+### Wired: Kaggle submission + ElevenLabs dialogue (2026-12-13)
 
-Kaggle's `kernels/push` API runs a notebook version; it does not inject
-environment variables/parameters (`GROLO_*`) into an existing private
-notebook run. Injecting parameters means pulling the notebook source,
-rewriting it with the job parameters, and pushing a new version. That flow
-has not been built or tested, and doing it blind could overwrite the working
-v26 notebook. So `grolo-submit` validates everything, checks the exact secret
-names, and returns an exact honest error naming what's missing — it never
-fakes a job ID or a success, and it does not spend ElevenLabs credits on
-dialogue audio it cannot yet deliver to the notebook. Wiring + testing that
-param-injection flow against `idatacore/grolov2-ipynb` is the next backend step.
+`grolo-submit` pulls `idatacore/grolov2-ipynb` via the Kaggle API,
+anchor-transforms the generation cell with the job parameters
+(`GROLO_PROMPT` / `GROLO_DURATION_SECONDS` / `GROLO_MAX_DURATION_SECONDS=20`
+/ `GROLO_STEPS` / `GROLO_DIALOGUE`, base64-JSON encoded so prompt text can
+never break out into Python; segment count = 1/2/3/4 for 5/10/15/20s),
+and pushes a new **private** GPU version (`NvidiaTeslaT4`, internet on).
+Transforms fail closed: if the notebook drifted from the v26 anchors,
+submission aborts naming the missing anchors and nothing is pushed.
+
+Character dialogue is generated **server-side by ElevenLabs** (Daniel,
+`eleven_turbo_v2_5`) before the push and embedded as base64 MP3 in the
+parameters cell (dialogue capped at 500 chars, audio capped at 2 MB).
+No ElevenLabs/Kaggle/Groq key ever enters Kaggle, the notebook, or this
+repo, and **no Kaggle Secret needs to be attached**. The notebook decodes
+the MP3, converts to mono 24 kHz, and mixes it over its real open-license
+animal/ambience recordings. `grolo-status` polls the Kaggle session
+(RPC `GetKernelSessionStatus` / `ListKernelSessionOutput`, REST status
+fallback) and returns queued/running/done (finished mp4 URL, audio mux
+preferred) or failed with the exact error. A completed *old* notebook
+version is never reported as the current job finishing.
+
+Not yet live-tested end-to-end: that needs the secret names above set in
+Vercel/Netlify env, a redeploy, then one real 5s Grolo job. Mocked tests
+(`npm test`, no real Kaggle/ElevenLabs/Groq spend) cover the 20s cap,
+missing-secret names, param-cell escaping, notebook transform, and
+status/output parsing.
 
 ### Audio rules (hard)
 

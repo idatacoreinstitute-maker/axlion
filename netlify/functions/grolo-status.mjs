@@ -1,27 +1,44 @@
-// GET /.netlify/functions/grolo-status?jobId=...
-// Polls a Grolo job. Since grolo-submit cannot yet create a real Kaggle job
-// (parameter injection into idatacore/grolov2-ipynb is not wired — see
-// grolo-submit.mjs), there are no real job IDs to poll. This returns an exact
-// honest error rather than inventing a status. When submission is wired,
-// this is where the Kaggle kernel status/output check goes; it must return
-// queued/running/done (with the finished mp4 URL) or failed with the exact
-// notebook error. Never hold this function open waiting for Kaggle.
-import { json } from '../lib/shared.mjs';
+// GET /api/grolo-status?jobId=grolo_...
+// Polls a real Grolo Kaggle job: session status, and when complete the
+// finished mp4 URL from session output (audio mux preferred). Returns
+// queued/running/done/failed with exact errors. Never holds the function
+// open waiting for Kaggle — the client polls every 60s.
+import { json, secretStatus, accessGate } from '../lib/shared.mjs';
+import { decodeJobId, getGroloJobStatus } from '../lib/grolo.mjs';
 
 export async function handler(event) {
   if (event.httpMethod !== 'GET') {
     return json(405, { error: 'Method not allowed. Use GET.' });
   }
+  const blocked = accessGate(event);
+  if (blocked) return blocked;
   const jobId = event.queryStringParameters?.jobId || '';
   if (!jobId) {
     return json(400, { error: 'jobId query parameter is required.' });
   }
-  return json(501, {
-    error:
-      `No Grolo job "${jobId}" exists to poll: Kaggle submission from Axlion is not wired yet ` +
-      `(parameter injection into idatacore/grolov2-ipynb has not been built or tested), ` +
-      `so no real job IDs have been issued. Nothing was faked.`,
-    notWired: 'kaggle-param-injection',
-    jobId,
-  });
+  let job;
+  try {
+    job = decodeJobId(jobId);
+  } catch (err) {
+    return json(400, { error: err.message, jobId });
+  }
+  if (!secretStatus().kaggleReady) {
+    return json(503, {
+      error:
+        'Missing server secret: KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY). ' +
+        "Add it in the host's environment variables, then redeploy.",
+      missingSecret: 'KAGGLE_API_TOKEN',
+      jobId,
+    });
+  }
+  try {
+    const result = await getGroloJobStatus(job);
+    return json(200, { jobId, ...result });
+  } catch (err) {
+    return json(err.missingSecret ? 503 : 502, {
+      error: err.message,
+      jobId,
+      ...(err.missingSecret ? { missingSecret: err.missingSecret } : {}),
+    });
+  }
 }

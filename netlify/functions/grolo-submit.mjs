@@ -1,38 +1,47 @@
-// POST /.netlify/functions/grolo-submit
+// POST /api/grolo-submit  (Netlify: /.netlify/functions/grolo-submit)
 // Body: { prompt, durationSeconds, steps, dialogue }
 //
 // Grolo verified spec (v26): dense Wan2.1-T2V-14B, INT4/NF4, fp16, ~14GB,
 // Kaggle T4 x2 queued job. 4 steps, guidance 1.0, stitched 81-frame
 // segments, raw 832x480/16fps, finished 720x480/24fps. ~35 min GPU per
 // segment; a 10s clip takes ~80 min. Not in-browser, not a trained LoRA.
-// Clip limit: 20 seconds max for now.
+// Clip limit: 20 seconds max for now (enforced here server-side too).
 //
 // Audio rules (hard): NO narrator — speech is the character in the scene,
 // in character. NO Kokoro, no gTTS — ElevenLabs only (Daniel,
-// eleven_turbo_v2_5), server-side. Animal sounds + ambience must be real
+// eleven_turbo_v2_5), generated HERE server-side before submission and
+// embedded as base64 MP3 in the notebook parameters cell, so no
+// ElevenLabs key ever enters Kaggle/the notebook/the repo and no Kaggle
+// Secret is needed. Animal sounds + ambience are the notebook's real
 // open-license internet recordings with attribution recorded; never
-// synthesized. Final mix: mono AAC 24kHz, channels=1, ambience ducked
-// under speech. (The notebook owns the final mux.)
+// synthesized. Final mix in-notebook: mono AAC 24kHz, channels=1,
+// ambience ducked under speech.
 //
-// HONEST STATUS: Kaggle's kernels/push API runs a notebook version; it does
-// not inject environment variables / parameters (GROLO_PROMPT etc.) into an
-// existing private notebook run. Injecting parameters would require pulling
-// the notebook source, rewriting it with the job parameters, and pushing a
-// new version — that flow is NOT wired or tested yet, and doing it blind
-// could overwrite the working v26 notebook. So this function validates
-// everything, checks the exact secret names, and then returns an exact
-// honest error instead of faking a job ID or a success. It also does not
-// spend ElevenLabs credits generating dialogue audio it cannot yet deliver
-// to the notebook.
+// Submission: pull idatacore/grolov2-ipynb, anchor-transform it with the
+// job parameters (fails closed if the notebook drifted — nothing pushed),
+// push a new private GPU version, return a real job ID immediately.
+// A function is never held open waiting for Kaggle; client polls
+// grolo-status every 60s.
 import {
   json,
   parseBody,
   secretStatus,
+  elevenLabsSpeech,
+  ELEVENLABS_VOICE_ID,
+  ELEVENLABS_MODEL_ID,
   GROLO_MAX_DURATION_SECONDS,
   GROLO_OVER_LIMIT_MESSAGE,
   GROLO_NOTEBOOK,
   accessGate,
 } from '../lib/shared.mjs';
+import {
+  pullGroloNotebook,
+  transformNotebook,
+  pushGroloNotebook,
+  encodeJobId,
+  segmentsForDuration,
+  MAX_DIALOGUE_AUDIO_BYTES,
+} from '../lib/grolo.mjs';
 
 const ALLOWED_LENGTHS = [5, 10, 15, 20];
 
@@ -47,6 +56,9 @@ export async function handler(event) {
 
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'A Grolo prompt is required.' });
+  if (prompt.length > 2000) {
+    return json(400, { error: 'prompt is too long (max 2000 characters).' });
+  }
 
   const durationSeconds = Number(body.durationSeconds ?? 10);
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
@@ -76,8 +88,8 @@ export async function handler(event) {
     return json(503, {
       error:
         'Missing server secret: KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY). ' +
-        'Add it in Netlify (Site settings → Environment variables), then redeploy. ' +
-        'No Grolo job was submitted.',
+        "Add it in the host's environment variables (Vercel Project settings or Netlify " +
+        'Site settings), then redeploy. No Grolo job was submitted.',
       missingSecret: 'KAGGLE_API_TOKEN',
     });
   }
@@ -85,31 +97,78 @@ export async function handler(event) {
     return json(503, {
       error:
         'Missing server secret: ELEVENLABS_API_KEY. Character dialogue needs ElevenLabs ' +
-        '(Daniel, eleven_turbo_v2_5). Add ELEVENLABS_API_KEY in Netlify, then redeploy. ' +
-        'No Grolo job was submitted.',
+        "(Daniel, eleven_turbo_v2_5). Add ELEVENLABS_API_KEY in the host's environment " +
+        'variables, then redeploy. No Grolo job was submitted.',
       missingSecret: 'ELEVENLABS_API_KEY',
     });
   }
 
-  // Secrets are present, but parameter injection is not wired yet (see header).
-  // Return the exact parameters that WOULD be submitted, and say plainly that
-  // nothing was submitted. Never fake a job ID.
-  return json(501, {
-    error:
-      `Grolo submission is not wired yet: Kaggle's API cannot inject GROLO_* parameters ` +
-      `into the existing private notebook ${GROLO_NOTEBOOK} without pulling its source, ` +
-      `rewriting it with the job parameters, and pushing a new version. That flow has not ` +
-      `been built or tested, so no job was submitted and no ElevenLabs audio was generated. ` +
-      `Next step: wire + test notebook param injection against ${GROLO_NOTEBOOK} ` +
-      `(GPU T4, internet on), then this function can return a real job ID.`,
-    notWired: 'kaggle-param-injection',
-    wouldSubmit: {
+  const submittedAt = Date.now();
+  const params = {
+    GROLO_PROMPT: prompt,
+    GROLO_DURATION_SECONDS: durationSeconds,
+    GROLO_MAX_DURATION_SECONDS: GROLO_MAX_DURATION_SECONDS,
+    GROLO_STEPS: steps,
+    GROLO_DIALOGUE: dialogue,
+    GROLO_JOB_ID: encodeJobId({ submittedAt }),
+  };
+
+  try {
+    // 1) Pull + dry-transform FIRST, so a drifted notebook fails before
+    //    any ElevenLabs credits are spent.
+    const { notebook, metadata } = await pullGroloNotebook();
+    transformNotebook(notebook, params, '');
+
+    // 2) Character dialogue via ElevenLabs, server-side. The character
+    //    speaks in character — this is never narration.
+    let dialogueAudioBase64 = '';
+    let dialogueAudioBytes = 0;
+    if (dialogue) {
+      const audio = await elevenLabsSpeech(dialogue);
+      dialogueAudioBase64 = audio.base64;
+      dialogueAudioBytes = Buffer.from(audio.base64, 'base64').length;
+      if (dialogueAudioBytes > MAX_DIALOGUE_AUDIO_BYTES) {
+        return json(502, {
+          error:
+            `ElevenLabs dialogue audio is ${dialogueAudioBytes} bytes, over the ` +
+            `${MAX_DIALOGUE_AUDIO_BYTES}-byte notebook embedding limit. ` +
+            'Shorten the dialogue and retry. No Grolo job was submitted.',
+        });
+      }
+    }
+
+    // 3) Final transform (with audio) + push a new private GPU version.
+    const wired = transformNotebook(notebook, params, dialogueAudioBase64);
+    const pushed = await pushGroloNotebook(wired, metadata);
+    const version = pushed.versionNumber ?? pushed.version ?? null;
+    const jobId = encodeJobId({ version, submittedAt });
+
+    return json(202, {
+      jobId,
+      status: 'queued',
       notebook: GROLO_NOTEBOOK,
-      GROLO_PROMPT: prompt,
-      GROLO_DURATION_SECONDS: durationSeconds,
-      GROLO_MAX_DURATION_SECONDS: GROLO_MAX_DURATION_SECONDS,
-      GROLO_STEPS: steps,
-      GROLO_DIALOGUE: dialogue,
-    },
-  });
+      version,
+      url: pushed.url || `https://www.kaggle.com/code/${GROLO_NOTEBOOK}`,
+      durationSeconds,
+      segments: segmentsForDuration(durationSeconds),
+      dialogueAudio: dialogue
+        ? {
+            generated: true,
+            provider: 'ElevenLabs',
+            voiceId: ELEVENLABS_VOICE_ID,
+            model: ELEVENLABS_MODEL_ID,
+            bytes: dialogueAudioBytes,
+            delivered: 'embedded-base64-in-notebook-parameters-cell',
+          }
+        : { generated: false },
+      note:
+        'Grolo is slow: ~35 min GPU per 81-frame segment. Poll grolo-status; ' +
+        'the finished clip is mono AAC 24kHz with real animal/ambience audio.',
+    });
+  } catch (err) {
+    return json(err.missingSecret ? 503 : 502, {
+      error: err.message,
+      ...(err.missingSecret ? { missingSecret: err.missingSecret } : {}),
+    });
+  }
 }

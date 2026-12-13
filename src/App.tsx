@@ -133,6 +133,7 @@ export default function App() {
   const pollJob = useCallback(async (job: GroloJob) => {
     // Only ever called with a real backend job ID. Polls every 60s; Grolo is
     // slow (~35 min GPU per segment), so there is no point polling faster.
+    let consecutiveErrors = 0;
     for (let attempt = 0; attempt < 180; attempt++) {
       await new Promise((r) => setTimeout(r, 60_000));
       try {
@@ -160,6 +161,7 @@ export default function App() {
           ]);
           return;
         }
+        consecutiveErrors = 0;
         if (data.status === 'failed') {
           setJobs((prev) =>
             prev.map((j) =>
@@ -171,6 +173,10 @@ export default function App() {
           return;
         }
       } catch (err) {
+        // Transient poll errors must not kill a job that runs ~80 min:
+        // only fail after 5 consecutive failed polls.
+        consecutiveErrors += 1;
+        if (consecutiveErrors < 5) continue;
         setJobs((prev) =>
           prev.map((j) =>
             j.id === job.id
@@ -650,7 +656,7 @@ export default function App() {
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
       note: status?.secrets.GROQ_API_KEY
         ? 'Ready via the chat function.'
-        : 'Needs GROQ_API_KEY set in Netlify.',
+        : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
       name: 'GPT-OSS-120B',
@@ -659,7 +665,7 @@ export default function App() {
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
       note: status?.secrets.GROQ_API_KEY
         ? 'Ready via the chat function.'
-        : 'Needs GROQ_API_KEY set in Netlify.',
+        : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
       name: 'GPT-OSS-20B',
@@ -668,7 +674,7 @@ export default function App() {
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
       note: status?.secrets.GROQ_API_KEY
         ? 'Ready via the chat function.'
-        : 'Needs GROQ_API_KEY set in Netlify.',
+        : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
       name: 'SmolLM2-360M',
@@ -683,8 +689,9 @@ export default function App() {
       model: 'Wan2.1-T2V-14B',
       badge: secretBadge(status?.secrets.kaggleReady, 'KAGGLE_API_TOKEN'),
       note:
-        'Dense Wan2.1-T2V-14B, INT4/NF4, fp16. Kaggle submission from Axlion is not wired yet ' +
-        '(parameter injection into idatacore/grolov2-ipynb) — jobs fail with the exact reason instead of faking success.',
+        'Dense Wan2.1-T2V-14B, INT4/NF4, fp16. Wired: Axlion pulls idatacore/grolov2-ipynb, ' +
+        'injects your prompt/length/dialogue, generates the character voice with ElevenLabs ' +
+        'server-side, pushes a private Kaggle GPU run, and polls for the finished clip.',
     },
   ];
 
@@ -789,7 +796,7 @@ export default function App() {
                   {statusError && <p className="honest-note">{statusError}</p>}
                   {status && !status.secrets.GROQ_API_KEY && (
                     <p className="honest-note">
-                      Chat needs the GROQ_API_KEY secret set in Netlify before the model can reply.
+                      Chat needs the GROQ_API_KEY secret set in the host environment (Vercel/Netlify) before the model can reply.
                     </p>
                   )}
                 </div>
@@ -1217,7 +1224,7 @@ export default function App() {
                 {secretBadge(status?.secrets.KAGGLE_KEY, 'KAGGLE_KEY')}
               </div>
               <p className="muted small">
-                Add missing secrets in Netlify (Site settings → Environment variables), then
+                Add missing secrets in the host environment variables (Vercel Project settings or Netlify Site settings), then
                 redeploy. KAGGLE_API_TOKEN alone is enough for Kaggle, or use KAGGLE_USERNAME +
                 KAGGLE_KEY together.
               </p>

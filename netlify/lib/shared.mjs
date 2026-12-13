@@ -70,7 +70,7 @@ export function accessGate(event, env = process.env) {
 
 export function missingSecret(name) {
   return json(503, {
-    error: `Missing server secret: ${name}. Add ${name} in the host's environment variables (Netlify Site settings or Vercel Project settings), then redeploy.`,
+    error: `Missing server secret: ${name}. Add ${name} in the host environment variables (Netlify Site settings or Vercel Project settings), then redeploy.`,
     missingSecret: name,
   });
 }
@@ -86,7 +86,7 @@ export async function elevenLabsSpeech(text, env = process.env) {
   const key = env.ELEVENLABS_API_KEY;
   if (!key) {
     const err = new Error(
-      'Missing server secret: ELEVENLABS_API_KEY. Add ELEVENLABS_API_KEY in Netlify (Site settings → Environment variables), then redeploy.',
+      'Missing server secret: ELEVENLABS_API_KEY. Add ELEVENLABS_API_KEY in the host environment variables (Vercel Project settings or Netlify Site settings), then redeploy.',
     );
     err.missingSecret = 'ELEVENLABS_API_KEY';
     throw err;
