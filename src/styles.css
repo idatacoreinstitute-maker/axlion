@@ -350,7 +350,7 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .alias-email { font-weight: 600; word-break: break-all; }
 .alias-sub { flex: 2; min-width: 180px; font-size: 0.9rem; }
 
-/* Alta: real about:blank window is primary; overlay is popup-blocked
+/* Alta: about:blank tab is primary; overlay is tab-blocked
    fallback, prompt banner supplies the user gesture for AI-triggered Alta */
 .alta-prompt {
   position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);

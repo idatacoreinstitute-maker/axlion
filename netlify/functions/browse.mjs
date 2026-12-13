@@ -8,7 +8,7 @@
 // ONLY in Afraz's device localStorage behind the security gate: client
 // sends it, server restores it before goto and returns the updated jar,
 // server stores nothing. Clearing the jar logs out everywhere.
-// Passwords (Alta window, typed by Afraz himself) are only typed into
+// Passwords (Alta tab, typed by Afraz himself) are only typed into
 // the page via an atomic multi-field type action — never stored,
 // logged, returned, or shown to the model.
 //

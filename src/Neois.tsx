@@ -1,5 +1,7 @@
 // Neois window (Phase 1): an orchestra of models that work together.
-// A Neoi, the Neois. Team runs are real Groq calls through /api/chat
+// A Neoi, the Neois. Team runs are real Groq calls through the lean
+// Neois mode of /api/chat (short system prompt, no tool definitions —
+// the full chat payload blew Qwen's 7000 ITPM free-tier limit, 413).
 // (Lead plans, workers run in parallel, Lead synthesizes, hard stop).
 // Capabilities are labelled honestly: code is real, email is draft +
 // Alta only, checkouts need Afraz approval + payment setup, USB is
@@ -16,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { callFunction, load, save, uid, type FileKind, type View } from './lib';
 import {
   MAX_NEOS_PER_RUN,
+  NEOI_WORKER_STAGGER_MS,
   NEOI_CAPABILITIES,
   NEOI_CODE_MODEL,
   NEOI_MODEL_OPTIONS,
@@ -35,7 +38,7 @@ import {
   neoiModelLabel,
   neoiWorkerKind,
   neoisRunStore,
-  parseLeadPlan,
+  parseLeadPlanDetailed,
   parseNeoiBlueprint,
   parseNeois,
   planTeamRun,
@@ -82,11 +85,19 @@ interface PairedDevice {
   forget?: () => Promise<void>;
 }
 
-async function callNeoi(neoi: Neoi, prompt: string): Promise<string> {
+type NeoiCallType = 'plan' | 'worker' | 'synthesis' | 'blueprint';
+
+async function callNeoi(
+  neoi: Neoi,
+  prompt: string,
+  callType: NeoiCallType = 'worker',
+): Promise<string> {
   const data = await callFunction<ChatResponse>('chat', {
     body: {
+      mode: 'neois',
+      callType,
       model: neoiChatModel(neoi.model),
-      messages: [{ role: 'user', content: prompt }],
+      prompt,
     },
   });
   const content = (data.message.content ?? '').trim();
@@ -106,8 +117,10 @@ async function codeNeoiBlueprint(
 ): Promise<NeoiBlueprint> {
   const data = await callFunction<ChatResponse>('chat', {
     body: {
+      mode: 'neois',
+      callType: 'blueprint',
       model: NEOI_CODE_MODEL,
-      messages: [{ role: 'user', content: neoiBlueprintPrompt(name, specialty) }],
+      prompt: neoiBlueprintPrompt(name, specialty),
     },
   });
   const content = (data.message.content ?? '').trim();
@@ -230,9 +243,13 @@ async function runNeoisTeam(
     })),
   });
   try {
-    const planReply = await callNeoi(plan.lead, leadPlanPrompt(teamTask, plan.workers));
-    store.setState({ planText: planReply });
-    const subtasks = parseLeadPlan(planReply, teamTask, plan.workers);
+    const planReply = await callNeoi(plan.lead, leadPlanPrompt(teamTask, plan.workers), 'plan');
+    const { subtasks, usedFallback } = parseLeadPlanDetailed(planReply, teamTask, plan.workers);
+    store.setState({
+      planText: usedFallback
+        ? `${planReply}\n\n[Lead plan was not usable JSON, so each Neoi got a labelled fallback subtask.]`
+        : planReply,
+    });
     const subtaskFor = new Map(subtasks.map((x) => [x.neoiId, x.subtask]));
     store.updateEntries((prev) =>
       prev.map((e) => ({
@@ -242,7 +259,14 @@ async function runNeoisTeam(
       })),
     );
     const results = await Promise.all(
-      plan.workers.map(async (worker): Promise<NeoiRunEntry> => {
+      plan.workers.map(async (worker, workerIndex): Promise<NeoiRunEntry> => {
+        // Stagger starts so parallel workers do not burst the free-tier
+        // per-minute token limit all at once.
+        if (workerIndex > 0) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, workerIndex * NEOI_WORKER_STAGGER_MS),
+          );
+        }
         const subtask = subtaskFor.get(worker.id) ?? teamTask;
         const source = neoiWorkerKind(worker);
         try {
@@ -252,7 +276,7 @@ async function runNeoisTeam(
                   task: subtask,
                   context: teamTask,
                 })
-              : await callNeoi(worker, workerPrompt(worker, teamTask, subtask));
+              : await callNeoi(worker, workerPrompt(worker, teamTask, subtask), 'worker');
           const done: NeoiRunEntry = {
             neoiId: worker.id, name: worker.name, role: worker.role,
             model: worker.model, subtask, status: 'done', output, source,
@@ -270,16 +294,25 @@ async function runNeoisTeam(
         }
       }),
     );
-    const synthesis = await callNeoi(
-      plan.lead,
-      synthesisPrompt(
-        teamTask,
-        results.map((r) => ({
-          name: r.name, role: r.role, status: r.status,
-          output: r.status === 'done' ? r.output : `FAILED: ${r.error ?? 'unknown error'}`,
-        })),
-      ),
-    );
+    let synthesis: string;
+    try {
+      synthesis = await callNeoi(
+        plan.lead,
+        synthesisPrompt(
+          teamTask,
+          results.map((r) => ({
+            name: r.name, role: r.role, status: r.status,
+            output: r.status === 'done' ? r.output : `FAILED: ${r.error ?? 'unknown error'}`,
+          })),
+        ),
+        'synthesis',
+      );
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `Workers finished (${results.filter((r) => r.status === 'done').length}/${results.length} done), but Lead synthesis failed: ${detail} Worker results above are real; no final answer was invented.`,
+      );
+    }
     store.setState({ finalAnswer: synthesis, leadStatus: 'done' });
     return {
       ok: true,
@@ -301,6 +334,17 @@ async function runNeoisTeam(
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    store.updateEntries((prev) =>
+      prev.map((e) =>
+        e.status === 'queued'
+          ? {
+              ...e,
+              status: 'error' as NeoiRunStatus,
+              error: 'Not run: the Lead plan failed before workers started. Nothing was invented.',
+            }
+          : e,
+      ),
+    );
     store.setState({ leadStatus: 'error', runError: message });
     return {
       ok: false,
@@ -690,7 +734,9 @@ export default function Neois({
           </button>
           <p className="muted small">
             Max {MAX_NEOS_PER_RUN} Neois per run. Each Neoi call uses Groq
-            quota: one Lead plan call, one call per worker, one synthesis call.
+            quota: one Lead plan call, one call per worker, one synthesis
+            call. Lean prompts, staggered workers — free-tier per-minute
+            limits still apply.
           </p>
         </div>
         {runError && <p className="error-note">{runError}</p>}

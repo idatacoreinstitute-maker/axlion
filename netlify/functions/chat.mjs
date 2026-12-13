@@ -35,7 +35,7 @@ Rules:
   Alta — call alta_alias with the site name and mode signup/login. Alta
   has NO sidebar/panel entry; it appears only on a Sign Up/Log In click
   or auth page, never as a standing option. Alta lives in a REAL new
-  about:blank window in the user's own browser (Axlion shows an Open
+  about:blank tab in the user's own browser (Axlion shows an Open
   Alta prompt; his click opens it) where the USER picks an existing
   alias or creates a new one, types the password HIMSELF, and confirms
   (warning: new alias takes addy plan space; login session is saved on
@@ -168,7 +168,7 @@ const TOOLS = [
     function: {
       name: 'alta_alias',
       description:
-        'Alta controlled login: prompt the user to open the real about:blank Alta window in his own browser, where he picks an existing addy.io alias or creates a new one, types the password himself (never shown to you), and confirms (new aliases take addy plan space; login session saves on his device). Waits for his confirm; Alta enters alias+password into the open Sign Up/Log In form and submits, and the session jar keeps him logged in. Never auto-pick, auto-create, invent, or ask for a password. Mail forwards to the user real inbox; Axlion cannot read verification codes.',
+        'Alta controlled login: prompt the user to open the about:blank Alta tab in his own browser, where he picks an existing addy.io alias or creates a new one, types the password himself (never shown to you), and confirms (new aliases take addy plan space; login session saves on his device). Waits for his confirm; Alta enters alias+password into the open Sign Up/Log In form and submits, and the session jar keeps him logged in. Never auto-pick, auto-create, invent, or ask for a password. Mail forwards to the user real inbox; Axlion cannot read verification codes.',
       parameters: {
         type: 'object',
         properties: {
@@ -455,6 +455,73 @@ const TOOLS = [
   },
 ];
 
+// ---------- Lean Neois completions ----------
+// Neois calls used to ride the full chat path: the whole Axlion system
+// prompt plus every tool definition on every call (~7.8k input tokens),
+// which blew Qwen's free-tier 7000 input-tokens-per-minute limit with a
+// Groq 413. Lean mode sends only this short system prompt + the single
+// Neoi prompt, no tools, no history, capped output. Same access gate,
+// same fixed model order for fallback.
+export const NEOIS_SYSTEM_PROMPT =
+  'You are a Neoi in Axlion, one model in an orchestra that works together. ' +
+  'Reply in plain text, answer first, no markdown emphasis, no parenthetical asides. ' +
+  'Never claim an email was sent, a checkout completed, a device controlled, a body moved, or a VM ran anything. ' +
+  'Do exactly the job in the prompt and nothing else.';
+
+export const NEOIS_CALL_TYPES = {
+  plan: { maxTokens: 700, maxPromptChars: 6000, temperature: 0.4 },
+  worker: { maxTokens: 900, maxPromptChars: 8000, temperature: 0.6 },
+  synthesis: { maxTokens: 900, maxPromptChars: 10000, temperature: 0.5 },
+  blueprint: { maxTokens: 1600, maxPromptChars: 6000, temperature: 0.4 },
+};
+
+export function estimateTokens(text) {
+  return Math.ceil(String(text ?? '').length / 4);
+}
+
+export function trimNeoisPrompt(prompt, maxChars) {
+  const text = String(prompt ?? '');
+  if (text.length <= maxChars) return text;
+  const note = '\n\n[Trimmed to fit the model input limit. Work with what is shown.]';
+  return text.slice(0, Math.max(0, maxChars - note.length)) + note;
+}
+
+/** Build one lean Groq payload: short system, one user prompt, no tools. */
+export function buildNeoisRequest({ model, prompt, callType = 'worker', trimToChars } = {}) {
+  const spec = NEOIS_CALL_TYPES[callType] ?? NEOIS_CALL_TYPES.worker;
+  const cap = trimToChars ?? spec.maxPromptChars;
+  return {
+    model,
+    messages: [
+      { role: 'system', content: NEOIS_SYSTEM_PROMPT },
+      { role: 'user', content: trimNeoisPrompt(prompt, cap) },
+    ],
+    max_tokens: spec.maxTokens,
+    temperature: spec.temperature,
+  };
+}
+
+/** Plain-language Groq error: limit numbers kept, org id never headlined. */
+export function plainGroqError(status, detail, model) {
+  const raw = String(detail ?? '');
+  const limit = raw.match(/Limit\s+([\d,]+)/i)?.[1];
+  const requested = raw.match(/Requested\s+([\d,]+)/i)?.[1];
+  if (status === 413) {
+    const numbers = limit
+      ? ` Limit ${limit} input tokens per minute${requested ? `, requested ${requested}` : ''}.`
+      : '';
+    return `Groq request too large for ${model} (413).${numbers} The prompt was trimmed and other models were tried; shorten the task or wait a minute and retry.`;
+  }
+  if (status === 429) {
+    return `Groq rate limit hit for ${model} (429): too many tokens this minute on the free tier. Other models were tried; wait a minute and retry, or run fewer Neois.`;
+  }
+  const cleaned = raw
+    .replace(/organization\s+`[^`]+`/gi, 'the Groq organization')
+    .replace(/\borg_[a-z0-9]+\b/gi, 'the Groq organization')
+    .slice(0, 400);
+  return `Groq error (${status}) for ${model}: ${cleaned}`;
+}
+
 // Afraz: Groq models bloat replies with unnecessary asterisks and
 // parentheses. Prompt says plain text; this deterministic cleanup strips
 // markdown emphasis outside code so it cannot leak through anyway.
@@ -486,6 +553,79 @@ export function cleanAssistantText(text) {
     .join('');
 }
 
+async function handleNeois(event, body, model) {
+  const callType = body.callType ?? 'worker';
+  if (!NEOIS_CALL_TYPES[callType]) {
+    return json(400, {
+      error: `Unknown Neois callType "${callType}". Allowed: ${Object.keys(NEOIS_CALL_TYPES).join(', ')}.`,
+    });
+  }
+  if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
+    return json(400, { error: 'Neois prompt must be a non-empty string.' });
+  }
+  const blocked = await accessGate(event);
+  if (blocked) return blocked;
+  if (!process.env.GROQ_API_KEY) return missingSecret('GROQ_API_KEY');
+
+  // Requested model first, then the rest in Axlion's fixed order.
+  // 413: retry once on the same model with a halved prompt, then fall
+  // back. 429/400/404/503: fall back to the next model. 401 is a key
+  // problem and is reported exactly, not masked.
+  const candidates = [model, ...GROQ_MODELS.filter((m) => m !== model)];
+  const attempts = [];
+  for (const candidate of candidates) {
+    const caps = [undefined, Math.floor(NEOIS_CALL_TYPES[callType].maxPromptChars / 2)];
+    for (let attempt = 0; attempt < caps.length; attempt++) {
+      let res;
+      try {
+        res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(
+            buildNeoisRequest({
+              model: candidate,
+              prompt: body.prompt,
+              callType,
+              trimToChars: caps[attempt],
+            }),
+          ),
+        });
+      } catch (err) {
+        attempts.push(`${candidate}: could not reach Groq (${err.message})`);
+        break;
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const detail = data?.error?.message || `Groq request failed with status ${res.status}.`;
+        attempts.push(plainGroqError(res.status, detail, candidate));
+        if (res.status === 413 && attempt === 0) continue; // trimmed retry, same model
+        if ([400, 404, 413, 429, 503].includes(res.status)) break; // next model
+        return json(res.status === 401 ? 502 : res.status, {
+          error: plainGroqError(res.status, detail, candidate),
+          attempts,
+        });
+      }
+      const message = data?.choices?.[0]?.message;
+      if (!message) {
+        attempts.push(`${candidate}: Groq returned no message.`);
+        break;
+      }
+      if (typeof message.content === 'string') {
+        // Blueprint JSON must survive untouched; other Neoi text is cleaned.
+        if (callType !== 'blueprint') message.content = cleanAssistantText(message.content);
+      }
+      return json(200, { model: candidate, message, attempts, mode: 'neois', callType });
+    }
+  }
+  return json(502, {
+    error: attempts[attempts.length - 1] || 'All Groq models failed for this Neoi call.',
+    attempts,
+  });
+}
+
 export async function handler(event) {
   if (event.httpMethod !== 'POST') {
     return json(405, { error: 'Method not allowed. Use POST.' });
@@ -498,6 +638,10 @@ export async function handler(event) {
     return json(400, {
       error: `Unknown model "${model}". Allowed models: ${GROQ_MODELS.join(', ')}.`,
     });
+  }
+  if (body.mode === 'neois') return handleNeois(event, body, model);
+  if (body.mode !== undefined && body.mode !== 'chat') {
+    return json(400, { error: `Unknown mode "${body.mode}". Allowed: chat, neois.` });
   }
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
     return json(400, { error: 'messages must be a non-empty array.' });
@@ -555,10 +699,10 @@ export async function handler(event) {
     if (!res.ok) {
       const detail =
         data?.error?.message || `Groq request failed with status ${res.status}.`;
-      attempts.push(`${candidate}: Groq error (${res.status}): ${detail}`);
-      if ([400, 404, 429, 503].includes(res.status)) continue;
+      attempts.push(plainGroqError(res.status, detail, candidate));
+      if ([400, 404, 413, 429, 503].includes(res.status)) continue;
       return json(res.status === 401 ? 502 : res.status, {
-        error: `Groq error (${res.status}): ${detail}`,
+        error: plainGroqError(res.status, detail, candidate),
         attempts,
       });
     }

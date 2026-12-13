@@ -420,20 +420,25 @@ export interface AltaAlias {
   emails_forwarded: number;
 }
 
-// Alta picker (Afraz 2026-12-13): Alta lives in a REAL new browser
-// window opened at about:blank in Afraz's own browser — he picks an
-// alias himself there and confirms. Nothing is created or used without
-// his confirm. Creating a new alias takes space on the addy plan. The
-// in-app overlay picker is only a fallback for popup blockers.
-export const ALTA_WINDOW_NAME = 'axlion-alta';
-export const ALTA_WINDOW_FEATURES = 'popup,width=520,height=640';
-export const ALTA_POPUP_BLOCKED_NOTE =
-  'Popup blocked — Alta opened here in Axlion instead. Allow popups for ' +
-  'this site and Alta will open in its own real about:blank window.';
+// Alta picker (Afraz 2026-12-13): Alta lives in a plain new browser
+// TAB at about:blank in Afraz's own browser — NOT a separate OS
+// window/popup (his correction: "A ABOUT BLANK TAB NOT A FULL ANOTHER
+// WINDOW IN THE REAL OPERATING SYSTEM"). He picks an alias himself
+// there and confirms. Nothing is created or used without his confirm.
+// Creating a new alias takes space on the addy plan. The in-app
+// overlay picker is only a fallback when the browser blocks the tab.
+// No popup/size features and no noopener/noreferrer: a plain '_blank'
+// tab, and the opener keeps document access to render the picker and
+// receive confirm/cancel.
+export const ALTA_TAB_TARGET = '_blank';
+export const ALTA_TAB_BLOCKED_NOTE =
+  'New tab blocked — Alta opened here in Axlion instead. Allow ' +
+  'popups/new tabs for this site and Alta will open in its own ' +
+  'about:blank tab.';
 
-/** window.open returns null (or a closed window) when a popup blocker stops it. */
-export function altaPopupBlocked(win: { closed?: boolean } | null | undefined): boolean {
-  return !win || win.closed === true;
+/** window.open returns null (or a closed tab) when a blocker stops it. */
+export function altaTabBlocked(tab: { closed?: boolean } | null | undefined): boolean {
+  return !tab || tab.closed === true;
 }
 export type AltaChoice =
   | { kind: 'existing'; email: string }
@@ -524,7 +529,7 @@ export const ALTA_PASSWORD_SELECTOR =
 // sidebar — Alta appears ONLY when a Sign Up or Log In button is clicked
 // (the tap lands on an auth page) or the AI's browse lands on one /
 // fires alta_alias. Alta is the controlled login browser: he picks the
-// alias and types the password himself in the Alta window, Axlion
+// alias and types the password himself in the Alta tab, Axlion
 // enters both, and the session jar keeps him logged in. Ordinary pages
 // and typing an auth URL into the address bar do not summon Alta.
 // Afraz 2026-12-13: every AstraOS feature combines into ONE sidebar
@@ -559,7 +564,7 @@ export function altaSiteLabel(page: { url?: string } | null): string {
  * this browse result? Returns the site label, or null for no prompt.
  * A staged (already-confirmed) alias auto-enters on Sign Up instead of
  * prompting — but a Log In page still prompts, because the password is
- * entered by Afraz in the Alta window, never stored. The same auth URL
+ * entered by Afraz in the Alta tab, never stored. The same auth URL
  * is never prompted twice in a row.
  */
 export function altaTriggerSite(input: AltaTriggerInput): string | null {

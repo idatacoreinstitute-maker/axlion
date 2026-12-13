@@ -142,7 +142,32 @@ export interface Neoi {
 export const MAX_NEOS_PER_RUN = 6;
 export const MAX_NEOS_STORED = 24;
 export const NEOIS_QUOTA_NOTE =
-  'Each Neoi call uses Groq quota: one Lead plan call, one call per worker Neoi, and one Lead synthesis call. One plan, then workers, then synthesis — hard stop, no infinite loops.';
+  'Each Neoi call uses Groq quota: one Lead plan call, one call per worker Neoi, and one Lead synthesis call. Lean prompts only, workers staggered, free-tier per-minute limits still apply. One plan, then workers, then synthesis — hard stop, no infinite loops.';
+
+/** Lean-call input caps (chars). Qwen free tier allows 7000 input
+ *  tokens/minute; every Neoi prompt is kept far under that (~chars/4). */
+export const NEOI_PROMPT_CAPS = {
+  task: 1600,
+  subtask: 800,
+  instructions: 600,
+  synthesisTask: 1000,
+  synthesisTotalOutputs: 6000,
+  specialty: 1200,
+} as const;
+
+/** Worker starts are staggered this far apart to respect ITPM limits. */
+export const NEOI_WORKER_STAGGER_MS = 600;
+
+export function estimateNeoiTokens(text: string): number {
+  return Math.ceil(String(text ?? '').length / 4);
+}
+
+export function trimNeoiText(text: string, maxChars: number): string {
+  const value = String(text ?? '');
+  if (value.length <= maxChars) return value;
+  const note = ' [trimmed to fit the model input limit]';
+  return value.slice(0, Math.max(0, maxChars - note.length)) + note;
+}
 
 const allCaps = (on: NeoiCapability[]): Record<NeoiCapability, boolean> => ({
   code: on.includes('code'),
@@ -355,18 +380,26 @@ export function parseLeadPlan(
   task: string,
   workers: Neoi[],
 ): NeoiSubtask[] {
+  return parseLeadPlanDetailed(text, task, workers).subtasks;
+}
+
+export function parseLeadPlanDetailed(
+  text: string,
+  task: string,
+  workers: Neoi[],
+): { subtasks: NeoiSubtask[]; usedFallback: boolean } {
   const fallback = (): NeoiSubtask[] =>
     workers.map((w) => ({
       neoiId: w.id,
-      subtask: `As the ${w.role} Neoi, work on your part of this task: ${task}`,
+      subtask: `As the ${w.role} Neoi, work on your part of this task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
     }));
   const match = String(text ?? '').match(/\{[\s\S]*\}/);
-  if (!match) return fallback();
+  if (!match) return { subtasks: fallback(), usedFallback: true };
   try {
     const parsed = JSON.parse(match[0]) as {
       subtasks?: { neoi?: string; neoiId?: string; subtask?: string }[];
     };
-    if (!Array.isArray(parsed.subtasks)) return fallback();
+    if (!Array.isArray(parsed.subtasks)) return { subtasks: fallback(), usedFallback: true };
     const byKey = new Map<string, Neoi>();
     for (const w of workers) {
       byKey.set(w.id.toLowerCase(), w);
@@ -389,13 +422,13 @@ export function parseLeadPlan(
       if (!seen.has(w.id)) {
         out.push({
           neoiId: w.id,
-          subtask: `As the ${w.role} Neoi, work on your part of this task: ${task}`,
+          subtask: `As the ${w.role} Neoi, work on your part of this task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
         });
       }
     }
-    return out.length ? out : fallback();
+    return out.length ? { subtasks: out, usedFallback: false } : { subtasks: fallback(), usedFallback: true };
   } catch {
-    return fallback();
+    return { subtasks: fallback(), usedFallback: true };
   }
 }
 
@@ -404,11 +437,11 @@ const HONESTY_RULES =
 
 export function leadPlanPrompt(task: string, workers: Neoi[]): string {
   const roster = workers
-    .map((w) => `- ${w.name} (${w.role}, ${neoiModelLabel(w.model)})`)
+    .map((w) => `- ${trimNeoiText(w.name, 40)} (${trimNeoiText(w.role, 60)}, ${neoiModelLabel(w.model)})`)
     .join('\n');
   return [
     'You are the Lead Neoi in Axlion. The Neois are an orchestra of models that work together.',
-    `Task from Afraz: ${task}`,
+    `Task from Afraz: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
     workers.length
       ? `Your team:\n${roster}\nReply with JSON only, exactly this shape: {"subtasks":[{"neoi":"<name>","subtask":"<one clear subtask>"}]}. One subtask per team member. No other text. Do not call tools.`
       : 'You are working solo. Reply with a short plan in plain text. Do not call tools.',
@@ -419,9 +452,9 @@ export function leadPlanPrompt(task: string, workers: Neoi[]): string {
 export function workerPrompt(neoi: Neoi, task: string, subtask: string): string {
   return [
     `You are ${neoi.name}, a Neoi in Axlion. Your role: ${neoi.role}. Model: ${neoiModelLabel(neoi.model)}.`,
-    neoi.instructions ? `Your instructions: ${neoi.instructions}` : '',
-    `Team task from Afraz: ${task}`,
-    `Your subtask from the Lead Neoi: ${subtask}`,
+    neoi.instructions ? `Your instructions: ${trimNeoiText(neoi.instructions, NEOI_PROMPT_CAPS.instructions)}` : '',
+    `Team task from Afraz: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
+    `Your subtask from the Lead Neoi: ${trimNeoiText(subtask, NEOI_PROMPT_CAPS.subtask)}`,
     'Do your subtask now and reply with the actual result in plain text. Do not call tools. If you write code, put the complete code in one fenced block.',
     HONESTY_RULES,
   ]
@@ -433,12 +466,19 @@ export function synthesisPrompt(
   task: string,
   results: { name: string; role: string; status: string; output: string }[],
 ): string {
+  const perOutput = Math.max(
+    400,
+    Math.floor(NEOI_PROMPT_CAPS.synthesisTotalOutputs / Math.max(1, results.length)),
+  );
   const parts = results
-    .map((r) => `--- ${r.name} (${r.role}) [${r.status}] ---\n${r.output.slice(0, 4000)}`)
+    .map(
+      (r) =>
+        `--- ${trimNeoiText(r.name, 40)} (${trimNeoiText(r.role, 60)}) [${r.status}] ---\n${trimNeoiText(r.output, perOutput)}`,
+    )
     .join('\n\n');
   return [
     'You are the Lead Neoi in Axlion. Combine your team results into one final answer for Afraz.',
-    `Task: ${task}`,
+    `Task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.synthesisTask)}`,
     `Team results:\n${parts || '(no worker results — answer the task yourself)'}`,
     'Reply in plain text, answer first. Name which Neoi did what. Report failures exactly; never hide a failed Neoi. Do not call tools.',
     HONESTY_RULES,
@@ -465,7 +505,7 @@ export function checkoutSummaryText(task: string, neoiName: string, output: stri
     'Neois checkout summary — NOT a purchase.',
     'Status: needs your approval + payment setup. Nothing was charged, nothing was bought.',
     `Prepared by: ${neoiName} (a Neoi)`,
-    `Task: ${task}`,
+    `Task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.synthesisTask)}`,
     '',
     output.trim(),
     '',
@@ -478,7 +518,7 @@ export function emailDraftText(task: string, neoiName: string, output: string): 
     'Neois email draft — NOT sent.',
     'Phase 1 does not send email itself. Sending needs a real mail route; aliases come only through Alta with Afraz picking and confirming.',
     `Drafted by: ${neoiName} (a Neoi)`,
-    `Task: ${task}`,
+    `Task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.synthesisTask)}`,
     '',
     output.trim(),
   ].join('\n');
@@ -648,8 +688,8 @@ export function neoiBlueprintPrompt(name: string, specialty: string): string {
   const capKeys = NEOI_CAPABILITIES.map((c) => c.key).join(', ');
   return [
     'You are the Coder Neoi in Axlion. Afraz is making his own Neoi and you code its specialty for him.',
-    `Neoi name: ${name}`,
-    `Specialty Afraz wants: ${specialty}`,
+    `Neoi name: ${trimNeoiText(name, 60)}`,
+    `Specialty Afraz wants: ${trimNeoiText(specialty, NEOI_PROMPT_CAPS.specialty)}`,
     'Reply with JSON only, exactly this shape:',
     '{"role":"<short role>","instructions":"<personality and how this Neoi works>","capabilities":["<capability keys>"],"specialtyCode":"function specialty(input) { ... }"}',
     `capabilities may only contain these keys: ${capKeys}. Only switch on what the specialty truly needs.`,

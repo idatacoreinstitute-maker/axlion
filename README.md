@@ -181,8 +181,8 @@ nothing.** The Browser panel shows per-site session status ("logged-in
 session saved for …" / none) with **Log out / clear session** for the
 current site and clear-all. Clearing the jar logs out everywhere.
 
-**Alta login:** Sign Up *or* Log In page → Alta prompt → real
-about:blank Alta window (below) → Afraz picks an alias and types the
+**Alta login:** Sign Up *or* Log In page → Alta prompt → new
+about:blank Alta tab (below) → Afraz picks an alias and types the
 password himself there → confirm (warning: new alias takes addy plan
 space; session will be saved on this device) → Axlion enters
 alias + password in one atomic multi-field type action and submits →
@@ -330,11 +330,23 @@ Create/edit/delete Neois with name, role, model, personality/
 instructions, capability toggles, and an optional body.
 
 **Team run (real):** give the team one task. The Lead Neoi plans and
-splits it into subtasks, worker Neois run in parallel through the real
-`/api/chat` Groq route, results show per Neoi
+splits it into subtasks, worker Neois run in parallel through the lean
+Neois mode of `/api/chat` (short system prompt + the one Neoi prompt, no
+Axlion tool definitions, capped output — the full chat payload was
+~7.8k input tokens and blew Qwen's free-tier 7000 input-tokens-per-minute
+limit with a Groq 413), results show per Neoi
 (queued/running/done/error, exact errors), and the Lead synthesizes
 one final answer. Max 6 Neois per run; each Neoi call uses Groq quota
-(one plan call + one per worker + one synthesis). One plan, workers,
+(one plan call + one per worker + one synthesis). Prompts are capped
+(task/subtask/instructions trimmed with a note, synthesis shares a
+6000-char output budget), worker starts are staggered 600ms apart, a
+413 retries once trimmed then falls back through the fixed model order
+(Qwen3.8-27B, GPT-OSS-120B, GPT-OSS-20B), and a 429 falls back the same
+way. Free-tier per-minute/daily caps are still real: a big team or a
+long task can still hit 429, in which case the exact plain-language
+error shows per Neoi and nothing is invented. A failed Lead plan stops
+the run with workers marked not-run; an unusable plan uses labelled
+fallback subtasks; a failed synthesis keeps the real worker results. One plan, workers,
 synthesis — hard stop, no infinite loops. COMMS can start a run with
 the `neois_run` tool. Specialist Neois plan in text via Qwen: Animator
 plans an Animatus animation, Video plans a Grolo clip (20s max,
@@ -527,26 +539,29 @@ status/output parsing.
 ## Alta: controlled login + signup email (addy.io aliases)
 
 Alta is Axlion's alt-signup/login flow, like OAuth but with an alias —
-and Afraz picks. Alta lives in a **real new browser window at
+and Afraz picks. Alta lives in a **plain new browser tab at
 about:blank** in Afraz's own browser (`window.open('about:blank',
-'axlion-alta', 'popup,width=520,height=640')`), not an in-app overlay.
+'_blank')` — a tab, not a separate OS window/popup; no popup/size
+features and no `noopener`, so Axlion can render the picker into the
+tab and receive confirm/cancel), not an in-app overlay.
 There is **no Alta/Email option in the sidebar** — Alta appears ONLY
 when a Sign Up **or Log In** button is clicked: tapping it in the
 Browser head and landing on an auth page (or the AI's `browse_page`
 landing on one / firing `alta_alias`) shows a "Sign Up/Log In detected
-— Open Alta" prompt, and his click opens the real about:blank window
-(popup blockers require the gesture). Ordinary pages never summon
+— Open Alta" prompt, and his click opens the about:blank tab
+(tab/popup blockers require the gesture). Ordinary pages never summon
 Alta, and the same auth page is not prompted twice.
 
-In the Alta window he picks an active addy.io alias or "Create new
+In the Alta tab he picks an active addy.io alias or "Create new
 alias", **types the password himself** (memory-only, never stored,
 never shown to the AI), and confirms — with warnings: creating a new
 alias takes space on his addy plan (free: 10 shared-domain aliases,
 10MB of forwarded mail/month), using an existing alias takes no new
 space, and the login session will be saved on this device. Nothing is
 created or entered without his confirm, and Axlion never picks for
-him. Confirm closes the Alta window; Cancel (or closing it) stops Alta.
-Popup-blocked fallback is the in-app overlay picker with a note.
+him. Confirm closes the Alta tab; Cancel (or closing it) stops Alta.
+If the browser blocks the new tab, the fallback is the in-app overlay
+picker with a note to allow popups/new tabs for the site.
 
 After confirm: if a Sign Up/Log In page is open, Axlion enters alias +
 password atomically and submits; the session jar (above) captures the

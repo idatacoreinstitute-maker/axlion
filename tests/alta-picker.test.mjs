@@ -1,11 +1,12 @@
 // Alta picker logic tests. Pure functions from src/lib.ts (type-stripped).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   adoptUntagged,
   altaConfirmWarning,
   altaPageKind,
-  altaPopupBlocked,
+  altaTabBlocked,
   altaSubmitSafe,
   canConfirmAlta,
   clearSessionForUrl,
@@ -20,9 +21,8 @@ import {
   ALTA_SESSION_WARNING,
   ALTA_NEW_ALIAS_WARNING,
   ALTA_EXISTING_ALIAS_WARNING,
-  ALTA_POPUP_BLOCKED_NOTE,
-  ALTA_WINDOW_FEATURES,
-  ALTA_WINDOW_NAME,
+  ALTA_TAB_BLOCKED_NOTE,
+  ALTA_TAB_TARGET,
 } from '../src/lib.ts';
 
 test('no choice cannot confirm, no warning', () => {
@@ -70,18 +70,43 @@ test('submit only when form looks email-only', () => {
   assert.equal(altaSubmitSafe(null), true);
 });
 
-test('Alta opens a real about:blank window; blocked popup falls back', () => {
-  assert.equal(ALTA_WINDOW_NAME, 'axlion-alta');
-  assert.match(ALTA_WINDOW_FEATURES, /popup/);
-  assert.match(ALTA_WINDOW_FEATURES, /width=520/);
-  assert.match(ALTA_WINDOW_FEATURES, /height=640/);
-  // window.open returns null / closed window when a blocker stops it.
-  assert.equal(altaPopupBlocked(null), true);
-  assert.equal(altaPopupBlocked(undefined), true);
-  assert.equal(altaPopupBlocked({ closed: true }), true);
-  assert.equal(altaPopupBlocked({ closed: false }), false);
-  assert.match(ALTA_POPUP_BLOCKED_NOTE, /Popup blocked/);
-  assert.match(ALTA_POPUP_BLOCKED_NOTE, /about:blank/);
+test('Alta opens a plain about:blank TAB, not an OS window/popup', () => {
+  // Afraz correction: "A ABOUT BLANK TAB NOT A FULL ANOTHER WINDOW IN
+  // THE REAL OPERATING SYSTEM" — plain '_blank', no popup/size features.
+  assert.equal(ALTA_TAB_TARGET, '_blank');
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const chat = readFileSync(
+    new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
+  // Opener is exactly a plain new tab: no third features argument, so
+  // no 'popup', no width/height, no noopener/noreferrer severing the
+  // opener's document access to the picker tab.
+  assert.match(app, /window\.open\('about:blank', ALTA_TAB_TARGET\)/);
+  assert.doesNotMatch(app, /window\.open\([^)]*popup/);
+  assert.doesNotMatch(app + lib, /axlion-alta|popup,width|width=520|height=640/);
+  assert.doesNotMatch(app, /window\.open\([^)]*(noopener|noreferrer)/);
+  // One Alta tab per request: an already-open tab is focused, not
+  // duplicated; closing the tab manually still resolves cancelled
+  // via the closed-poll, and confirm/cancel close the tab.
+  assert.match(app, /existingTab\.focus\(\)/);
+  assert.match(app, /win\.closed && !altaSettledRef\.current/);
+  assert.match(app, /settleAlta\(null\)/);
+  assert.match(app, /closeAltaTab\(\)/);
+  // User-facing copy says tab, never Alta window.
+  assert.match(app, /about:blank · Alta tab/);
+  assert.match(app, /new about:blank tab/);
+  assert.doesNotMatch(app + readme + chat, /Alta window|about:blank window/);
+  assert.match(readme, /plain new browser tab at\s+about:blank/);
+  // window.open returns null / closed tab when a blocker stops it;
+  // fallback note tells him to allow popups/new tabs.
+  assert.equal(altaTabBlocked(null), true);
+  assert.equal(altaTabBlocked(undefined), true);
+  assert.equal(altaTabBlocked({ closed: true }), true);
+  assert.equal(altaTabBlocked({ closed: false }), false);
+  assert.match(ALTA_TAB_BLOCKED_NOTE, /New tab blocked/);
+  assert.match(ALTA_TAB_BLOCKED_NOTE, /popups\/new tabs/);
+  assert.match(ALTA_TAB_BLOCKED_NOTE, /about:blank tab/);
 });
 
 import { altaTriggerSite, SIDEBAR_VIEWS } from '../src/lib.ts';

@@ -13,10 +13,9 @@ import {
   scopeToOwner,
   sessionOrigins,
   sessionStatusForUrl,
-  ALTA_POPUP_BLOCKED_NOTE,
-  ALTA_WINDOW_FEATURES,
-  ALTA_WINDOW_NAME,
-  altaPopupBlocked,
+  ALTA_TAB_BLOCKED_NOTE,
+  ALTA_TAB_TARGET,
+  altaTabBlocked,
   altaTriggerSite,
   BROWSER_VIEWPORT,
   GROQ_MODELS,
@@ -208,19 +207,20 @@ export default function App() {
   const [aliasesError, setAliasesError] = useState<string | null>(null);
   const [aliasDescription, setAliasDescription] = useState('');
   const [copiedAlias, setCopiedAlias] = useState<string | null>(null);
-  // Alta picker: lives in a REAL new browser window at about:blank in
-  // Afraz's own browser (Afraz 2026-12-13 correction). He picks an alias
+  // Alta picker: lives in a plain new browser TAB at about:blank in
+  // Afraz's own browser (Afraz 2026-12-13 correction: a tab, NOT a
+  // separate OS window/popup). He picks an alias
   // there and confirms (with the addy-space warning) — nothing is
   // created or used without his confirm. A confirmed alias is staged,
   // then entered into an open Sign Up page's email field automatically.
-  // altaOpen = in-app overlay, ONLY the popup-blocked fallback.
+  // altaOpen = in-app overlay, ONLY the tab-blocked fallback.
   // altaPrompt = AI asked for Alta without a user gesture, so Axlion
-  // shows an "Open Alta" button; his click is the gesture popup
+  // shows an "Open Alta" button; his click is the gesture tab/popup
   // blockers require.
   const [altaOpen, setAltaOpen] = useState(false);
   const [altaPrompt, setAltaPrompt] = useState<string | null>(null);
   const [altaPromptKind, setAltaPromptKind] = useState<AltaPageKind>('signup');
-  // Password Afraz types himself in the Alta window/overlay. Held only
+  // Password Afraz types himself in the Alta tab/overlay. Held only
   // in memory long enough to type into the page — never stored, never
   // sent to the model, cleared right after entry.
   const [altaPassword, setAltaPassword] = useState('');
@@ -237,8 +237,8 @@ export default function App() {
   const altaResolverRef = useRef<
     ((result: { email: string; entered: boolean } | null) => void) | null
   >(null);
-  const altaWindowRef = useRef<Window | null>(null);
-  const altaWindowPollRef = useRef<number | null>(null);
+  const altaTabRef = useRef<Window | null>(null);
+  const altaTabPollRef = useRef<number | null>(null);
   const altaSettledRef = useRef(true);
   const aliasesRef = useRef<AltaAlias[]>([]);
   // Direct one-touch interaction (Afraz 2026-12-13: "let me go IN let me
@@ -988,24 +988,26 @@ export default function App() {
   function settleAlta(result: { email: string; entered: boolean } | null) {
     if (altaSettledRef.current && !altaResolverRef.current) return;
     altaSettledRef.current = true;
-    if (altaWindowPollRef.current !== null) {
-      window.clearInterval(altaWindowPollRef.current);
-      altaWindowPollRef.current = null;
+    if (altaTabPollRef.current !== null) {
+      window.clearInterval(altaTabPollRef.current);
+      altaTabPollRef.current = null;
     }
     altaResolverRef.current?.(result);
     altaResolverRef.current = null;
   }
 
-  function closeAltaWindow() {
-    const win = altaWindowRef.current;
-    altaWindowRef.current = null;
+  function closeAltaTab() {
+    const win = altaTabRef.current;
+    altaTabRef.current = null;
     if (win && !win.closed) win.close();
   }
 
-  // Alta lives in a REAL new window at about:blank in Afraz's browser.
+  // Alta lives in a plain new TAB at about:blank in Afraz's browser
+  // (not a popup/OS window: no popup/size features, no noopener, so
+  // this opener keeps document access to the picker tab).
   // Must be called from a user gesture (Alta button / Open Alta prompt)
-  // or popup blockers kill it; AI-triggered Alta shows the prompt first.
-  // Blocked popup -> honest in-app overlay fallback with a note.
+  // or tab blockers kill it; AI-triggered Alta shows the prompt first.
+  // Blocked tab -> honest in-app overlay fallback with a note.
   function openAlta(site: string, fromGesture: boolean, kind: AltaPageKind = 'signup') {
     setAltaSite(site);
     setAltaPromptKind(kind);
@@ -1021,30 +1023,37 @@ export default function App() {
       return;
     }
     setAltaPrompt(null);
-    const win = window.open('about:blank', ALTA_WINDOW_NAME, ALTA_WINDOW_FEATURES);
-    if (altaPopupBlocked(win) || !win) {
-      setAltaFallbackNote(ALTA_POPUP_BLOCKED_NOTE);
+    // One Alta tab per request: if it is already open, focus it
+    // instead of spawning another tab.
+    const existingTab = altaTabRef.current;
+    if (existingTab && !existingTab.closed) {
+      existingTab.focus();
+      return;
+    }
+    const win = window.open('about:blank', ALTA_TAB_TARGET);
+    if (altaTabBlocked(win) || !win) {
+      setAltaFallbackNote(ALTA_TAB_BLOCKED_NOTE);
       setAltaOpen(true);
       void loadAliases().catch(() => null);
       return;
     }
     setAltaOpen(false);
-    altaWindowRef.current = win;
-    renderAltaWindow(win, site, null, null, kind);
+    altaTabRef.current = win;
+    renderAltaTab(win, site, null, null, kind);
     win.focus();
-    // Afraz closing the Alta window himself = cancel.
-    if (altaWindowPollRef.current !== null) window.clearInterval(altaWindowPollRef.current);
-    altaWindowPollRef.current = window.setInterval(() => {
+    // Afraz closing the Alta tab himself = cancel.
+    if (altaTabPollRef.current !== null) window.clearInterval(altaTabPollRef.current);
+    altaTabPollRef.current = window.setInterval(() => {
       if (win.closed && !altaSettledRef.current) {
-        altaWindowRef.current = null;
+        altaTabRef.current = null;
         settleAlta(null);
       }
     }, 500);
     void loadAliases()
-      .then((list) => { if (!win.closed) renderAltaWindow(win, site, list, null, kind); })
+      .then((list) => { if (!win.closed) renderAltaTab(win, site, list, null, kind); })
       .catch((err: unknown) => {
         if (!win.closed) {
-          renderAltaWindow(win, site, [], err instanceof Error ? err.message : String(err), kind);
+          renderAltaTab(win, site, [], err instanceof Error ? err.message : String(err), kind);
         }
       });
   }
@@ -1055,7 +1064,7 @@ export default function App() {
     setAltaPrompt(null);
     setAltaStage('pick');
     setAltaChoice(null);
-    closeAltaWindow();
+    closeAltaTab();
     settleAlta(null);
   }
 
@@ -1125,7 +1134,7 @@ export default function App() {
     return false;
   }
 
-  // In-app overlay confirm (popup-blocked fallback path).
+  // In-app overlay confirm (tab-blocked fallback path).
   async function confirmAlta() {
     if (!altaChoice || !canConfirmAlta(altaChoice) || altaBusy) return;
     setAltaBusy(true);
@@ -1144,12 +1153,12 @@ export default function App() {
     }
   }
 
-  // Render the picker INTO the real about:blank window. DOM is built
+  // Render the picker INTO the about:blank tab. DOM is built
   // from the opener (about:blank inherits this origin), text via
   // textContent only, inline styles, no external assets. Confirm
-  // resolves back here, closes the Alta window, then Axlion enters
-  // the alias in the main window. Cancel / closing the window cancels.
-  function renderAltaWindow(
+  // resolves back here, closes the Alta tab, then Axlion enters
+  // the alias in the Axlion tab. Cancel / closing the tab cancels.
+  function renderAltaTab(
     win: Window, site: string, list: AltaAlias[] | null, loadError: string | null,
     kind: AltaPageKind = 'signup',
   ) {
@@ -1183,7 +1192,7 @@ export default function App() {
     if (!root) return;
     let choice: AltaChoice | null = null;
     let description = site;
-    // Password typed by Afraz in this Alta window only. Memory-only,
+    // Password typed by Afraz in this Alta tab only. Memory-only,
     // cleared on confirm/cancel, never stored or shown to the model.
     let password = '';
     let stage: 'pick' | 'confirm' = 'pick';
@@ -1199,7 +1208,7 @@ export default function App() {
 
     const render = () => {
       root.replaceChildren();
-      root.append(el('p', 'about:blank · Alta', 'url'));
+      root.append(el('p', 'about:blank · Alta tab', 'url'));
       root.append(el('h1', 'Alta — pick an alias'));
       root.append(el('p',
         (site
@@ -1237,7 +1246,7 @@ export default function App() {
         cancel.onclick = () => cancelAlta();
         const confirm = el('button', busy ? 'Working…' : 'Confirm', 'primary') as HTMLButtonElement;
         confirm.disabled = busy || !canConfirmAlta(choice);
-        confirm.onclick = () => { void confirmFromWindow(); };
+        confirm.onclick = () => { void confirmFromTab(); };
         actions.append(back, cancel, confirm);
         root.append(actions);
         return;
@@ -1289,7 +1298,7 @@ export default function App() {
       root.append(actions);
     };
 
-    const confirmFromWindow = async () => {
+    const confirmFromTab = async () => {
       if (!choice || busy) return;
       busy = true; error = null; render();
       let staged: AltaAlias | null = null;
@@ -1298,7 +1307,7 @@ export default function App() {
         staged = alias;
         // Confirm done: close Alta, back to Axlion, enter alias +
         // password atomically, then forget the password.
-        closeAltaWindow();
+        closeAltaTab();
         const entered = await enterStagedAlias(alias, password);
         password = '';
         setAltaStage('done');
@@ -1330,7 +1339,7 @@ export default function App() {
     const active = aliases.filter((a) => a.active);
     return (
       <div className="alta-blank">
-        <p className="alta-blank-url">about:blank · Alta</p>
+        <p className="alta-blank-url">about:blank · Alta tab</p>
         <h2>Alta — pick an alias</h2>
         {altaFallbackNote && <p className="alta-warning" role="alert">{altaFallbackNote}</p>}
         <p className="muted">
@@ -1521,10 +1530,10 @@ export default function App() {
       }
 
       case 'alta_alias': {
-        // Alta: WAIT for Afraz to pick + confirm in the real about:blank
-        // Alta window (with the addy-space warning). This tool call is
+        // Alta: WAIT for Afraz to pick + confirm in the about:blank
+        // Alta tab (with the addy-space warning). This tool call is
         // not a user gesture, so openAlta shows an "Open Alta" prompt;
-        // his click opens the real window. Never auto-create, never
+        // his click opens the tab. Never auto-create, never
         // pick for him. A previously confirmed staged alias returns as-is.
         const site = String(args.site || 'Axlion signup').slice(0, 100);
         const mode: AltaPageKind = args.mode === 'login' ? 'login' : 'signup';
@@ -1545,7 +1554,7 @@ export default function App() {
         }
         return JSON.stringify({ ok: true, email: confirmed.email, entered: confirmed.entered,
           note: confirmed.entered
-            ? 'Alta entered the alias and the password Afraz typed in the Alta window (never shown to you) and submitted; the login session is saved on his device. Check the page result, then STOP for any verification code/CAPTCHA/2FA step. Never invent or ask for a password.'
+            ? 'Alta entered the alias and the password Afraz typed in the Alta tab (never shown to you) and submitted; the login session is saved on his device. Check the page result, then STOP for any verification code/CAPTCHA/2FA step. Never invent or ask for a password.'
             : 'Afraz confirmed this alias in Alta. It is staged for the next Sign Up/Log In page. Never invent or ask for a password.' });
       }
       case 'animatus_create': {
@@ -2266,7 +2275,7 @@ export default function App() {
                 Alta controlled login browser: the AI drives a headless Chromium on the
                 server, and you see the head — go IN and control the page directly below.
                 Alta handles Sign Up / Log In (you pick the alias and type the password
-                yourself in the Alta window); the login session — cookies + localStorage —
+                yourself in the Alta tab); the login session — cookies + localStorage —
                 is saved on this device only, behind your Axlion security code, so Axlion
                 stays logged in. The server stores nothing. Each action reloads the page
                 on the server with your session restored, so it takes a few seconds.
@@ -2805,7 +2814,7 @@ export default function App() {
             <strong>{altaPromptKind === 'login' ? 'Log In' : 'Sign Up'} detected</strong> —
             Open Alta to pick an alias and enter your password
             {altaPrompt !== 'Axlion signup' ? ` for ${altaPrompt}` : ''}. Alta opens in a
-            real new about:blank window and keeps you logged in on this device.
+            new about:blank tab and keeps you logged in on this device.
           </p>
           <div className="alta-actions">
             <button className="ghost-button" type="button" onClick={cancelAlta}>
