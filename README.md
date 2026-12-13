@@ -585,3 +585,7 @@ confirms it.
   Project settings → Environment Variables (Production), then redeploy.
   The Muse secure-connector credential cannot be extracted into Vercel;
   Afraz pastes the same key there himself.
+
+## Challenge
+
+If you can guess the access code, congrats your a dev. Here's a hint: "The hash of this ACESS code: 730aafb52bf65d995c4c21676027d52a84ac16c4c8ce3fa79823be98e6cc4fe315042341cf8db36cd159b739459fc7b8051d19401aafe4a90a79608482884cc6 guess it and you win its SHA512"
