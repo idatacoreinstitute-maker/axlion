@@ -9,11 +9,15 @@
 //     that opens the app's homepage/web version in the AstraOS
 //     Browser. It is a launcher, NOT the Linux binary.
 //  2. "Install in Linux" is the real Flatpak command
-//     (flatpak install flathub <id>) for a real Linux machine. The
-//     current Buildroot guest in AstraOS has no network and no
-//     flatpak yet, so the command cannot succeed inside the guest
-//     until the network-relay + modern-image phase. Never claim an
-//     app installed in Linux from this UI.
+//     (flatpak install flathub <id>) for a real Linux machine
+//     (Fedora included) — flatpak stays real-Linux/Fedora only.
+//     Inside AstraOS Linux (32-bit Alpine) there is now a real
+//     graphical App Store (apk) and a Browser (Epiphany,
+//     multi-tab); Flathub has no 32-bit builds, so the flatpak
+//     command still cannot succeed inside the guest, and guest
+//     apk installs need an internet mode on (public relay or
+//     fetch proxy). Never claim an app installed in Linux from
+//     this UI.
 
 export const FLATHUB_API_BASE = 'https://flathub.org/api/v2';
 export const APPSTORE_CREDIT =
@@ -27,11 +31,15 @@ export const APPSTORE_LAUNCHER_LABEL =
   'a browser tab.';
 export const APPSTORE_LINUX_LABEL =
   'Install in Linux is the real Flatpak command for a real Linux ' +
-  'machine (Fedora included). AstraOS Linux is 32-bit Alpine, and ' +
-  'Flathub has no 32-bit builds — inside Alpine the store is apk ' +
-  '(apk add <package>) once the network relay lands. The guest has ' +
-  'no network yet, so this command will fail inside it today. ' +
-  'Nothing is installed in Linux by tapping here.';
+  'machine (Fedora included) — flatpak stays Fedora/real-Linux ' +
+  'only. Inside AstraOS Linux (32-bit Alpine) there is now a ' +
+  'real graphical App Store and a Browser (Epiphany, multi-tab); ' +
+  'Flathub has no 32-bit builds, so inside Alpine the store is ' +
+  'apk (apk add <package>) and this flatpak command will fail ' +
+  'inside the guest. Guest installs need an internet mode on in ' +
+  'the Linux window (Public relay or Fetch proxy); with Off ' +
+  'they cannot download. Nothing is installed in Linux by ' +
+  'tapping here.';
 export const APPSTORE_NO_HOMEPAGE_LABEL =
   'No homepage/web version in the catalog, so the AstraOS launcher ' +
   'has nowhere to open yet. The Flatpak command below is still real ' +

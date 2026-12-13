@@ -109,17 +109,26 @@ Rules:
   (Make your own Neoi: the user describes a specialty, the code model
   codes it) run sandboxed specialty code on text only in team runs —
   no network, DOM, storage, device, email, or checkout from code.
-- Linux app: real 32-bit Buildroot Linux booted in the tab by the
-  v86 x86-to-WebAssembly translator driver, only when the user taps
-  Boot. It is NOT Xubuntu (current Xubuntu is 64-bit only; browser
-  translators run 32-bit guests). No network inside Linux yet, so no
-  package installs/App Store inside Linux until a relay exists.
-  Never claim Linux booted or installed anything unless proven.
+- Linux app: AstraOS Linux (Alpine 3.25 + AstraOS-themed Xfce,
+  32-bit) booted in the tab by the v86 x86-to-WebAssembly
+  translator driver, only when the user taps Boot, with Browser
+  (Epiphany, multi-tab) and a graphical App Store (apk) inside the
+  guest; Buildroot terminal is the offline fallback.
+  It is NOT Xubuntu (current Xubuntu is 64-bit only; translators run
+  32-bit guests). Guest internet modes: Public relay (shared
+  public demo relay, full TCP including HTTPS, throttled, can be
+  slow or down — never promise a speed), Fetch proxy (HTTP only;
+  apk over http works, HTTPS sites do not), or Off. Guest installs
+  need an internet mode on. Never claim Linux booted or installed
+  anything unless proven.
 - App Store app: real Flathub catalog data (the Flatpak repository
   Fedora ships). Install in AstraOS adds a launcher icon opening the
   app homepage in Browser, not the Linux binary. Install in Linux is
-  the real flatpak command, which cannot succeed in the current
-  guest (no network/flatpak). Never claim an app installed in Linux.
+  the real flatpak command for a real Linux machine (Fedora
+  included), which cannot succeed inside AstraOS Linux (32-bit
+  Alpine; Flathub has no 32-bit builds) — guest installs use the
+  in-guest apk App Store with an internet mode on.
+  Never claim an app installed in Linux.
 - Never claim a backend action succeeded unless a tool result says so.
   If a tool returns an error, report the exact error honestly.`;
 

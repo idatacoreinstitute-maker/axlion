@@ -617,13 +617,30 @@ it is labelled that way in the app and never called Xubuntu.
 - Serial console is the terminal (type `root`, then `uname -a`);
   the VGA screen shows the guest display. Stop/close ends it;
   nothing persists between boots yet.
-- **No network inside Linux yet**: browser guests need a
-  WebSocket/Wisp relay for internet, so package installs inside
-  the guest wait for that relay phase. Nothing is faked. The App
-  Store window (below) now ties into this: its "Install in Linux"
-  path is the real Flatpak command, labelled as failing inside
-  the current guest until the relay + modern image phase.
-- **Alpine Linux 3.25 (32-bit) + Xfce desktop image built**
+- **Guest internet (AstraOS Linux/Alpine only; Buildroot stays
+  offline)**, picked in the Linux window before boot, default
+  Public relay: **Public relay** is v86 `net_device`
+  `{type:'virtio', relay_url:'wss://relay.widgetry.org/'}` — a
+  shared public wsproxy demo relay, full TCP including HTTPS,
+  but throttled and can be slow or down; no speed is promised.
+  **Fetch proxy** is v86's fetch backend
+  (`relay_url:'fetch'`, `cors_proxy:'/api/netproxy?url='`)
+  through Axlion's own `/api/netproxy` endpoint
+  (`netlify/functions/netproxy.mjs`, registered in
+  `api/[name].mjs`): HTTP only — apk over http works, HTTPS
+  sites do not via fetch. Netproxy is allowlist-only (Alpine
+  CDNs + example/neverssl test hosts; credentials, non-standard
+  ports, and private/loopback/metadata hosts blocked; every
+  redirect hop re-validated; 64 MB streaming cap; 30 s timeout;
+  CORS `*`), never an open proxy. It does not require the access
+  code — v86's fetch backend cannot send the
+  `x-axlion-access-code` header, and the code is never accepted
+  in a URL (log/history leak); a code header sent anyway is
+  checked and a wrong one rejected. **Off** passes no
+  `net_device` at all. Guest installs need an internet mode on.
+  Nothing is faked.
+- **AstraOS Linux (Alpine 3.25 + Xfce) desktop image built**
+  (Alpine Linux 3.25, 32-bit)
   2026-12-13 (Afraz: "32 BIT BUT NEW AND WITH HEAD") in
   `~/workspace/axlion-linux-image`, outside this repo, no image
   binaries committed: Alpine 3.25.0 x86, kernel 7.3.8-virt,
@@ -640,13 +657,15 @@ it is labelled that way in the app and never called Xubuntu.
   (204,162,260 bytes uploaded, 0 failures), CORS open,
   `ALPINE_ASSET_BASE_URL` in `src/linux.ts` points at
   `https://rkltuinjsjfhrkdcxtrh.supabase.co/storage/v1/object/public/axlion-linux`.
-  The Linux app's image selector boots Alpine + Xfce from that
+  The Linux app's image selector boots AstraOS Linux from that
   base; Buildroot remains the small terminal fallback. Cold
   boot lazily downloads touched files, so first boot takes
-  minutes; no guest network yet.
-  Inside Alpine the package store is `apk` — Flathub dropped
-  32-bit builds, so Flatpak commands are for real Fedora only,
-  and guest installs still wait for the network relay.
+  minutes. The guest image carries an AstraOS-themed Xfce
+  desktop with Browser (Epiphany, multi-tab) and a graphical
+  App Store (apk) inside; guest networking is the internet-mode
+  selector above. Inside Alpine the package store is `apk` —
+  Flathub dropped 32-bit builds, so Flatpak commands are for
+  real Fedora only, and guest installs need an internet mode on.
 
 ## App Store (real Flathub catalog)
 
@@ -678,12 +697,14 @@ Install is two real paths, labelled exactly in the UI:
 - **Install in Linux** shows the real command
   `flatpak install flathub <app-id>` with copy, and can send it to
   the Linux terminal when the guest is booted (command bus in
-  `src/linux.ts`). Honest limit: the current Buildroot guest has
-  **no network and no flatpak**, so the command fails inside the
-  guest until the network-relay (WebSocket/Wisp) + modern-image
-  phase. The UI says this before sending and never claims an app
-  installed in Linux. On a real Fedora/Linux machine the same
-  command installs for real.
+  `src/linux.ts`). Honest limit: flatpak stays Fedora/real-Linux
+  only — AstraOS Linux is 32-bit Alpine and Flathub has no
+  32-bit builds, so the command fails inside the guest. Inside
+  the guest there is now a real graphical App Store (apk) and a
+  Browser (Epiphany, multi-tab); guest installs need an internet
+  mode on (Public relay or Fetch proxy). The UI says this before
+  sending and never claims an app installed in Linux. On a real
+  Fedora/Linux machine the same command installs for real.
 
 ## MiniCAD 3D + Biology presets
 

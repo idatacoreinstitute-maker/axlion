@@ -252,6 +252,11 @@ test('honesty labels and UI wiring: launcher vs Linux, credit, no fake install',
   assert.match(APPSTORE_LINUX_LABEL, /Flathub has no 32-bit builds/);
   assert.match(APPSTORE_LINUX_LABEL, /store is apk/);
   assert.match(APPSTORE_LINUX_LABEL, /Nothing is installed in Linux/);
+  assert.match(APPSTORE_LINUX_LABEL, /flatpak stays Fedora\/real-Linux only/);
+  assert.match(APPSTORE_LINUX_LABEL, /real graphical App Store/);
+  assert.match(APPSTORE_LINUX_LABEL, /Browser \(Epiphany, multi-tab\)/);
+  assert.match(APPSTORE_LINUX_LABEL, /Guest installs need an internet mode on/);
+  assert.doesNotMatch(APPSTORE_LINUX_LABEL, /no network yet/);
   assert.match(store, /Install in AstraOS/);
   assert.match(store, /Install in Linux/);
   assert.match(store, /APPSTORE_LAUNCHER_LABEL/);

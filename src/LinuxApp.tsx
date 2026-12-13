@@ -5,24 +5,32 @@ import {
   LINUX_IMAGE,
   LINUX_LOGIN_HINT,
   LINUX_NETWORK_NOTE,
+  LINUX_NET_MODE_LABELS,
+  LINUX_NET_MODE_NOTES,
   LINUX_TRANSLATOR_LABEL,
   LINUX_XUBUNTU_NOTE,
   alpineHostingReady,
   appendSerialLog,
   formatMb,
   linuxDownloadBytes,
+  linuxNetDevice,
   linuxStatusLine,
   registerLinuxCommandSender,
   validateLinuxConfig,
   type LinuxBootState,
   type LinuxImageId,
+  type LinuxNetMode,
 } from './linux';
 
 // Real Linux window in AstraOS. The v86 x86-to-WebAssembly
-// translator driver + Buildroot image load from jsDelivr only when
-// Afraz taps Boot (battery/data). Serial console is the terminal;
-// the VGA screen shows the guest display. Native cursor is used
-// inside the guest screen area (the OS cursor still renders above).
+// translator driver + guest image load only when Afraz taps Boot
+// (battery/data). AstraOS Linux (Alpine 3.25 + themed Xfce, with
+// Epiphany Browser + graphical apk App Store inside) gets guest
+// internet via the selected net mode (public relay / fetch proxy /
+// off); Buildroot is the small offline terminal fallback and never
+// gets a net_device. Serial console is the terminal; the VGA
+// screen shows the guest display. Native cursor is used inside
+// the guest screen area (the OS cursor still renders above).
 
 interface V86Emulator {
   add_listener: (event: string, fn: (...args: never[]) => void) => void;
@@ -58,6 +66,7 @@ function loadDriver(): Promise<void> {
 
 export default function LinuxApp() {
   const [imageId, setImageId] = useState<LinuxImageId>('buildroot');
+  const [netMode, setNetMode] = useState<LinuxNetMode>('relay');
   const [state, setState] = useState<LinuxBootState>('off');
   const [error, setError] = useState('');
   const [log, setLog] = useState('');
@@ -103,6 +112,9 @@ export default function LinuxApp() {
       await loadDriver();
       setState('booting');
       const alpine = imageId === 'alpine-xfce';
+      // Guest internet is Alpine-only; Buildroot never gets a
+      // net_device, and 'off' means no network hardware at all.
+      const netDevice = alpine ? linuxNetDevice(netMode) : undefined;
       const emu = new window.V86!({
         wasm_path: LINUX_IMAGE.wasmUrl,
         memory_size: (alpine ? ALPINE_IMAGE.memoryMb : LINUX_IMAGE.memoryMb) * 1024 * 1024,
@@ -119,10 +131,11 @@ export default function LinuxApp() {
                 'console=tty0 console=ttyS0,115200 modules=virtio_pci tsc=reliable',
               filesystem: {
                 baseurl: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/rootfs-flat`,
-                basefs: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs.json`,
+                basefs: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs-astraos.json`,
               },
             }
           : { cdrom: { url: LINUX_IMAGE.cdromUrl } }),
+        ...(netDevice ? { net_device: netDevice } : {}),
         autostart: true,
       });
       emuRef.current = emu;
@@ -151,13 +164,15 @@ export default function LinuxApp() {
   }
 
   const running = state === 'running' || state === 'booting' || state === 'loading-driver';
+  const alpine = imageId === 'alpine-xfce';
 
   return (
     <div className="panel-scroll">
       <section className="panel linux-panel">
-        <h2>Linux <span className="sim-tag">real</span></h2>
+        <h2>AstraOS Linux <span className="sim-tag">real</span></h2>
         <p className="muted">
-          {LINUX_IMAGE.label} · {LINUX_TRANSLATOR_LABEL} · guest RAM {LINUX_IMAGE.memoryMb} MB
+          {alpine ? ALPINE_IMAGE.label : LINUX_IMAGE.label} · {LINUX_TRANSLATOR_LABEL} ·
+          guest RAM {alpine ? ALPINE_IMAGE.memoryMb : LINUX_IMAGE.memoryMb} MB
         </p>
         <p className="honest-note">{LINUX_XUBUNTU_NOTE}</p>
         <div className="field-row" role="radiogroup" aria-label="Linux image">
@@ -175,19 +190,41 @@ export default function LinuxApp() {
             disabled={running}
             onClick={() => setImageId('alpine-xfce')}
           >
-            {ALPINE_IMAGE.label} desktop
+            {ALPINE_IMAGE.label}
           </button>
         </div>
-        {imageId === 'alpine-xfce' && (
-          <p className="honest-note">
-            {alpineHostingReady()
-              ? `Desktop image hosted. First boot lazily downloads the kernel, ` +
-                `initramfs and touched files from a ${formatMb(ALPINE_IMAGE.rootfsBytes)} ` +
-                `rootfs; guest RAM ${ALPINE_IMAGE.memoryMb} MB. Mouse: click the guest ` +
-                `screen for pointer lock on desktop; touch drag on a phone is clumsy. ` +
-                ALPINE_IMAGE.loginHint
-              : ALPINE_HOSTING_NOTE}
-          </p>
+        {alpine && (
+          <>
+            <p className="honest-note">
+              {alpineHostingReady()
+                ? `AstraOS-themed Xfce desktop with Browser (Epiphany, multi-tab) ` +
+                  `and a graphical App Store (apk) inside the guest. First boot ` +
+                  `lazily downloads the kernel, initramfs and touched files from ` +
+                  `a ${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs; guest RAM ` +
+                  `${ALPINE_IMAGE.memoryMb} MB. Mouse: click the guest screen ` +
+                  `for pointer lock on desktop; touch drag on a phone is ` +
+                  `clumsy. ` +
+                  ALPINE_IMAGE.loginHint
+                : ALPINE_HOSTING_NOTE}
+            </p>
+            <div className="field-row" role="radiogroup" aria-label="AstraOS Linux internet mode">
+              <span className="muted">Internet:</span>
+              {(Object.keys(LINUX_NET_MODE_LABELS) as LinuxNetMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  className={netMode === mode ? 'primary-button' : 'ghost-button'}
+                  type="button"
+                  disabled={running}
+                  aria-checked={netMode === mode}
+                  role="radio"
+                  onClick={() => setNetMode(mode)}
+                >
+                  {LINUX_NET_MODE_LABELS[mode]}
+                </button>
+              ))}
+            </div>
+            <p className="honest-note">{LINUX_NET_MODE_NOTES[netMode]}</p>
+          </>
         )}
         <p className="muted" role="status">{linuxStatusLine(state)}</p>
         {error && <p className="error-note">{error}</p>}
@@ -196,13 +233,13 @@ export default function LinuxApp() {
             <button
               className="primary-button"
               type="button"
-              disabled={imageId === 'alpine-xfce' && !alpineHostingReady()}
+              disabled={alpine && !alpineHostingReady()}
               onClick={() => void boot()}
             >
-              {imageId === 'alpine-xfce'
+              {alpine
                 ? alpineHostingReady()
-                  ? 'Boot Alpine + Xfce desktop'
-                  : 'Alpine desktop — hosting pending'
+                  ? 'Boot AstraOS Linux desktop'
+                  : 'AstraOS Linux — hosting pending'
                 : `Boot Linux (downloads ${formatMb(linuxDownloadBytes())})`}
             </button>
           ) : (
@@ -210,7 +247,7 @@ export default function LinuxApp() {
               Stop Linux
             </button>
           )}
-          <span className="muted">{LINUX_LOGIN_HINT}</span>
+          <span className="muted">{alpine ? ALPINE_IMAGE.loginHint : LINUX_LOGIN_HINT}</span>
         </div>
         <div ref={screenRef} className="linux-screen" aria-label="Linux guest screen">
           <div />
@@ -252,9 +289,16 @@ export default function LinuxApp() {
         </form>
         <p className="honest-note">{LINUX_NETWORK_NOTE}</p>
         <p className="muted">
-          On a phone: boot downloads {formatMb(linuxDownloadBytes())} and uses about{' '}
-          {LINUX_IMAGE.memoryMb} MB guest RAM plus the translator. It runs until you stop it
-          or close this window, and nothing is saved between boots yet.
+          {alpine
+            ? `On a phone: AstraOS Linux lazily downloads touched files from a ` +
+              `${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs and uses about ` +
+              `${ALPINE_IMAGE.memoryMb} MB guest RAM plus the translator, so ` +
+              `first boot is slow. `
+            : `On a phone: boot downloads ${formatMb(linuxDownloadBytes())} and ` +
+              `uses about ${LINUX_IMAGE.memoryMb} MB guest RAM plus the ` +
+              `translator. `}
+          It runs until you stop it or close this window, and nothing is saved
+          between boots yet.
         </p>
       </section>
     </div>

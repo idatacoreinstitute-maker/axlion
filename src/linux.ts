@@ -16,11 +16,13 @@
 // headless in Node 2026-12-13: boots to "Welcome to Buildroot",
 // root login (no password), kernel 2.6.34.14 i686, Buildroot
 // 2013.08.1, BusyBox userland. Real Linux, honestly ancient and
-// terminal-only. Phase 2 is building/hosting a modern 32-bit
-// Alpine/Debian + Xfce image (v86 ships Docker recipes for both);
-// no public CORS-hosted ready image was verified, and i.copy.sh
-// images send no CORS header, so they cannot load cross-origin.
-// Everything loads from jsDelivr (CORS *) only when Afraz taps Boot.
+// terminal-only. Phase 2 shipped: AstraOS Linux — a modern 32-bit
+// Alpine 3.25 + AstraOS-themed Xfce image (built locally, hosted on
+// Supabase Storage; see ALPINE_IMAGE below) with Epiphany browser
+// and a graphical apk App Store inside the guest, plus guest
+// internet via v86 net_device (public relay / fetch proxy / off).
+// Buildroot stays the small offline terminal fallback. Everything
+// loads only when Afraz taps Boot.
 
 export const LINUX_TRANSLATOR_LABEL =
   'x86 → WebAssembly translator driver (v86)';
@@ -29,12 +31,69 @@ export const LINUX_XUBUNTU_NOTE =
   'Not Xubuntu: current Xubuntu is 64-bit only, and browser x86 ' +
   'translators (v86, CheerpX) run 32-bit guests only, so Xubuntu ' +
   'cannot boot in a tab yet. This is real 32-bit Linux instead.';
+// Guest internet (internet phase): v86 net_device, Alpine only —
+// Buildroot stays offline. Two honest routes, neither is a speed
+// promise:
+//  - 'relay': public wsproxy relay over WebSocket. Full TCP inside
+//    the guest, including HTTPS (Epiphany browsing, apk), but it is
+//    a shared public demo relay: throttled, can be slow or down.
+//  - 'fetch': v86's fetch backend through Axlion's own same-origin
+//    /api/netproxy endpoint. HTTP only — apk over http works,
+//    HTTPS sites do not via fetch. The endpoint is allowlist-only
+//    (Alpine CDNs + example/neverssl test hosts), never an open
+//    proxy; see netlify/functions/netproxy.mjs.
+//  - 'off': no net_device at all; the guest has no network.
+export type LinuxNetMode = 'relay' | 'fetch' | 'off';
+export const LINUX_NET_RELAY_URL = 'wss://relay.widgetry.org/';
+export const LINUX_NET_FETCH_RELAY_URL = 'fetch';
+export const LINUX_NET_FETCH_CORS_PROXY = '/api/netproxy?url=';
+export const LINUX_NET_MODE_LABELS: Record<LinuxNetMode, string> = {
+  relay: 'Public relay',
+  fetch: 'Fetch proxy',
+  off: 'Off',
+};
+export const LINUX_NET_MODE_NOTES: Record<LinuxNetMode, string> = {
+  relay:
+    'Public relay: full guest internet including HTTPS through a ' +
+    'shared public demo relay (relay.widgetry.org), throttled — ' +
+    'expect slow, and it can be down. No speed is promised.',
+  fetch:
+    'Fetch proxy: HTTP only, through Axlion’s /api/netproxy ' +
+    'allowlist. apk over http works; HTTPS sites do not via fetch.',
+  off: 'Off: no guest network. Browser and guest App Store installs cannot download.',
+};
+
+export interface LinuxNetDevice {
+  type: 'virtio';
+  relay_url: string;
+  cors_proxy?: string;
+}
+
+/** v86 net_device for a mode, or undefined when internet is off. */
+export function linuxNetDevice(mode: LinuxNetMode): LinuxNetDevice | undefined {
+  switch (mode) {
+    case 'relay':
+      return { type: 'virtio', relay_url: LINUX_NET_RELAY_URL };
+    case 'fetch':
+      return {
+        type: 'virtio',
+        relay_url: LINUX_NET_FETCH_RELAY_URL,
+        cors_proxy: LINUX_NET_FETCH_CORS_PROXY,
+      };
+    case 'off':
+      return undefined;
+  }
+}
+
 export const LINUX_NETWORK_NOTE =
-  'No network inside Linux yet: browser guests need a WebSocket/' +
-  'Wisp relay for internet, so package installs wait for that ' +
-  'relay phase. Inside Alpine the store is apk (Flathub has no ' +
-  '32-bit builds); flatpak commands are for real Fedora. ' +
-  'Nothing is faked.';
+  'Internet in AstraOS Linux (Alpine only; Buildroot stays ' +
+  'offline): Public relay is a shared public demo relay — full ' +
+  'TCP including HTTPS, but throttled and can be slow or down; ' +
+  'no speed is promised. Fetch proxy is HTTP only — apk over ' +
+  'http works, HTTPS sites do not via fetch. Off means no guest ' +
+  'network. Inside Alpine the store is apk (Flathub has no ' +
+  '32-bit builds); flatpak commands are for real Fedora. Guest ' +
+  'installs need an internet mode on. Nothing is faked.';
 export const LINUX_LOGIN_HINT = 'Login: root (no password)';
 
 // Alpine 3.25 + Xfce image (Afraz: "32 BIT BUT NEW AND WITH HEAD").
@@ -46,21 +105,24 @@ export const LINUX_LOGIN_HINT = 'Login: root (no password)';
 // blocked) and GitHub Pages skipped (connector cannot create
 // repos or push binary blobs). Uploaded + live-verified
 // 2026-12-13: fs.json + 4,881 rootfs-flat blobs, CORS open.
-export const ALPINE_DISTRO_LABEL = 'Alpine Linux 3.25 (32-bit) + Xfce';
+export const ALPINE_DISTRO_LABEL = 'AstraOS Linux (Alpine 3.25 + Xfce)';
 export const ALPINE_PLANNED_ASSET_BASE_URL =
   'https://rkltuinjsjfhrkdcxtrh.supabase.co/storage/v1/object/public/axlion-linux';
 export const ALPINE_ASSET_BASE_URL = ALPINE_PLANNED_ASSET_BASE_URL;
 export const ALPINE_HOSTING_NOTE =
-  'Alpine + Xfce image is hosted on Supabase Storage and boots ' +
-  'from this page. Buildroot below is the small terminal fallback.';
+  'AstraOS Linux (Alpine 3.25, 32-bit) is hosted on Supabase ' +
+  'Storage and boots from this page: AstraOS-themed Xfce desktop ' +
+  'with Browser (Epiphany, multi-tab) and a graphical App Store ' +
+  '(apk) inside the guest. Buildroot below is the small ' +
+  'terminal fallback.';
 export const ALPINE_IMAGE = {
   label: ALPINE_DISTRO_LABEL,
   assetBaseUrl: ALPINE_ASSET_BASE_URL,
   memoryMb: 1024,
   vgaMemoryMb: 8,
   // Real measured sizes from the local build (2026-12-13).
-  rootfsBytes: 204286454,
-  fsJsonBytes: 440635,
+  rootfsBytes: 530707785,
+  fsJsonBytes: 689047,
   kernelBytes: 8700416,
   initramfsBytes: 1103612,
   loginHint: 'Desktop auto-logs in as axlion; serial terminal is root (no password)',
@@ -170,10 +232,12 @@ export function cleanSerialChunk(chunk: string): string {
 // Linux is actually booted. LinuxApp registers its sender while
 // running and unregisters on stop/unmount. Sending returns false
 // when Linux is not running — callers must label that exactly and
-// never claim the command ran. Note the current Buildroot guest has
-// no network/flatpak, so a flatpak command sent today fails inside
-// the guest with "not found" until the relay phase; the App Store
-// UI says so before sending.
+// never claim the command ran. Note flatpak still cannot succeed
+// inside the guest: AstraOS Linux is 32-bit Alpine and Flathub has
+// no 32-bit builds, so a flatpak command fails there even with an
+// internet mode on — guest installs go through the in-guest
+// graphical App Store (apk). The App Store UI says so before
+// sending.
 type LinuxCommandSender = (command: string) => void;
 let linuxCommandSender: LinuxCommandSender | null = null;
 

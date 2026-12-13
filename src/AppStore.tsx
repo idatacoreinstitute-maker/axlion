@@ -27,10 +27,13 @@ import { isLinuxTerminalRunning, sendLinuxCommand } from './linux';
 //  1. Install in AstraOS: a launcher icon on desktop/Start opening
 //     the app's homepage/web version in the Browser. Not the binary.
 //  2. Install in Linux: the real `flatpak install flathub <id>`
-//     command, copyable, and sendable to the Linux terminal when
-//     the guest is booted — with the exact warning that the current
-//     Buildroot guest has no network/flatpak yet, so it will fail
-//     inside the guest until the relay phase. Never claims installed.
+//     command for a real Linux machine (Fedora included),
+//     copyable, and sendable to the Linux terminal when the guest
+//     is booted — with the exact warning that it will fail inside
+//     AstraOS Linux (32-bit Alpine; Flathub has no 32-bit builds).
+//     The guest has its own graphical App Store (apk) + Browser
+//     (Epiphany); guest installs need an internet mode on. Never
+//     claims installed.
 
 interface StoreListResponse { ok: boolean; apps: StoreAppSummary[] }
 interface StoreDetailResponse { ok: boolean; app: StoreAppDetail }
@@ -254,7 +257,9 @@ export default function AppStore({
                 if (sendLinuxCommand(command)) {
                   setNotice(
                     'Command sent to the Linux terminal. Expect it to fail there ' +
-                    '(no network/flatpak in the guest yet) — that error is the honest state.',
+                    '(flatpak/Flathub has no 32-bit build for AstraOS Linux; ' +
+                    'use the guest App Store (apk) with an internet mode on) — ' +
+                    'that error is the honest state.',
                   );
                   onOpenLinux();
                 } else {

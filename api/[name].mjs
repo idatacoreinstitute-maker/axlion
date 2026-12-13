@@ -11,6 +11,7 @@ import { handler as groloStatus } from '../netlify/functions/grolo-status.mjs';
 import { handler as browse } from '../netlify/functions/browse.mjs';
 import { handler as aliases } from '../netlify/functions/aliases.mjs';
 import { handler as appstore } from '../netlify/functions/appstore.mjs';
+import { handler as netproxy } from '../netlify/functions/netproxy.mjs';
 
 const HANDLERS = {
   status,
@@ -20,6 +21,7 @@ const HANDLERS = {
   browse,
   aliases,
   appstore,
+  netproxy,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
 };
@@ -55,5 +57,12 @@ export default async function vercelHandler(req, res) {
   for (const [key, value] of Object.entries(result.headers ?? {})) {
     res.setHeader(key, value);
   }
-  res.end(result.body ?? '');
+  // Binary handlers (netproxy) return base64 + isBase64Encoded,
+  // which Netlify decodes itself; decode here so Vercel sends the
+  // exact bytes too.
+  res.end(
+    result.isBase64Encoded
+      ? Buffer.from(result.body ?? '', 'base64')
+      : (result.body ?? ''),
+  );
 }
