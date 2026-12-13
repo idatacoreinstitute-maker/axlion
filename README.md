@@ -53,6 +53,7 @@ in a file/prompt/chat is compromised and must be rotated before use.
    | `GROQ_API_KEY` | Chat/tool models |
    | `ELEVENLABS_API_KEY` | Character voice, spoken replies |
    | `KAGGLE_API_TOKEN` | Grolo notebook runs (or `KAGGLE_USERNAME` + `KAGGLE_KEY` instead) |
+   | `AXLION_ACCESS_CODE` | Optional, recommended: a code only you know. When set, chat/voice/Grolo require it (app asks once per browser), so strangers who find the public site cannot spend your Groq/ElevenLabs credits |
 
 4. Redeploy, then open **Settings** or **Model Cluster** in Axlion — the
    names-only status panel shows present/missing for each secret.
@@ -60,6 +61,8 @@ in a file/prompt/chat is compromised and must be rotated before use.
 ## Chat and tools
 
 - Groq models, exact order: `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`,
+  with automatic fallback down that order on model/availability errors
+  (400/404/429/503); auth errors are reported exactly, never masked. Order:
   `openai/gpt-oss-20b` (picker in the COMMS header).
 - Tools: `inspect_system`, `open_app`, `browse_page` (simulated, labelled),
   `build_app`, `generate_3d` (2D polygon extruded to a 3D mesh, Live Maker

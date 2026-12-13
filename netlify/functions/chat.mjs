@@ -4,7 +4,7 @@
 // assistant message (which may contain tool_calls). The client executes
 // local tools and sends results back for the next round (max ~5 rounds,
 // enforced client-side). The browser never sees GROQ_API_KEY.
-import { json, parseBody, missingSecret, GROQ_MODELS } from '../lib/shared.mjs';
+import { json, parseBody, missingSecret, accessGate, GROQ_MODELS } from '../lib/shared.mjs';
 
 const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant inside AstraOS.
 Be clear, warm, and concise. Use tools when they genuinely help.
@@ -258,39 +258,56 @@ export async function handler(event) {
       return out;
     });
 
+  const blocked = accessGate(event);
+  if (blocked) return blocked;
   if (!process.env.GROQ_API_KEY) return missingSecret('GROQ_API_KEY');
 
-  let res;
-  try {
-    res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
-        tools: TOOLS,
-        tool_choice: 'auto',
-        temperature: 0.6,
-      }),
-    });
-  } catch (err) {
-    return json(502, { error: `Could not reach Groq: ${err.message}` });
+  // Try the requested model first, then the rest in Axlion's fixed order.
+  // Fall back only on model/availability errors (400/404/429/503) — an auth
+  // failure (401) is a key problem and is reported exactly, not masked.
+  const candidates = [model, ...GROQ_MODELS.filter((m) => m !== model)];
+  const attempts = [];
+  for (const candidate of candidates) {
+    let res;
+    try {
+      res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: candidate,
+          messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
+          tools: TOOLS,
+          tool_choice: 'auto',
+          temperature: 0.6,
+        }),
+      });
+    } catch (err) {
+      attempts.push(`${candidate}: could not reach Groq (${err.message})`);
+      continue;
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const detail =
+        data?.error?.message || `Groq request failed with status ${res.status}.`;
+      attempts.push(`${candidate}: Groq error (${res.status}): ${detail}`);
+      if ([400, 404, 429, 503].includes(res.status)) continue;
+      return json(res.status === 401 ? 502 : res.status, {
+        error: `Groq error (${res.status}): ${detail}`,
+        attempts,
+      });
+    }
+    const message = data?.choices?.[0]?.message;
+    if (!message) {
+      attempts.push(`${candidate}: Groq returned no message.`);
+      continue;
+    }
+    return json(200, { model: candidate, message, attempts });
   }
-
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    const detail =
-      data?.error?.message || `Groq request failed with status ${res.status}.`;
-    return json(res.status === 401 ? 502 : res.status, {
-      error: `Groq error (${res.status}): ${detail}`,
-    });
-  }
-  const message = data?.choices?.[0]?.message;
-  if (!message) {
-    return json(502, { error: 'Groq returned no message.' });
-  }
-  return json(200, { model, message });
+  return json(502, {
+    error: `All Groq models failed. ${attempts.join(' | ')}`,
+    attempts,
+  });
 }

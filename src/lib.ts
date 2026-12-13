@@ -131,35 +131,48 @@ export function save(key: string, value: unknown): void {
 }
 
 export const BACKEND_UNREACHABLE_MESSAGE =
-  'Could not reach the Axlion backend functions (/.netlify/functions/*). ' +
+  'Could not reach the Axlion backend functions (/api/*). ' +
   'If you are running plain `npm run dev`, the functions are not served — ' +
-  'run `netlify dev` instead, or use the deployed Netlify site. ' +
-  'The server needs these secret names set in Netlify: GROQ_API_KEY, ' +
+  'run `netlify dev` / `vercel dev` instead, or use the deployed site. ' +
+  'The server needs these secret names set in the host environment: GROQ_API_KEY, ' +
   'ELEVENLABS_API_KEY, KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY). ' +
   'No reply was faked.';
 
-/** POST/GET a Netlify Function and return parsed JSON, or throw an exact error. */
+/** POST/GET a backend function (/api/* on Vercel or Netlify) and return parsed JSON, or throw an exact error. */
 export async function callFunction<T>(
   name: string,
   options: { method?: string; body?: unknown; query?: string } = {},
 ): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`/.netlify/functions/${name}${options.query ?? ''}`, {
-      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
-      headers: options.body !== undefined ? { 'content-type': 'application/json' } : undefined,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
-  } catch {
-    throw new Error(BACKEND_UNREACHABLE_MESSAGE);
-  }
-  const text = await res.text();
-  let data: unknown = null;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    // e.g. Vite dev server returning index.html for the function path.
-    throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+  const attempt = async (): Promise<{ res: Response; data: unknown }> => {
+    let res: Response;
+    try {
+      const code = load<string>('accessCode', '');
+      res = await fetch(`/api/${name}${options.query ?? ''}`, {
+        method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
+        headers: {
+          ...(options.body !== undefined ? { 'content-type': 'application/json' } : {}),
+          ...(code ? { 'x-axlion-access-code': code } : {}),
+        },
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      });
+    } catch {
+      throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+    }
+    const text = await res.text();
+    try {
+      return { res, data: JSON.parse(text) };
+    } catch {
+      // e.g. Vite dev server returning index.html for the function path.
+      throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+    }
+  };
+  let { res, data } = await attempt();
+  if (res.status === 401 && (data as { codeRequired?: boolean })?.codeRequired) {
+    const entered = window.prompt('Enter your Axlion access code:');
+    if (entered) {
+      save('accessCode', entered.trim());
+      ({ res, data } = await attempt());
+    }
   }
   if (!res.ok) {
     const message =

@@ -2,6 +2,8 @@
 # Add secret VALUES in the Netlify UI (Site settings -> Environment variables):
 #   GROQ_API_KEY, ELEVENLABS_API_KEY, KAGGLE_API_TOKEN
 #   (or KAGGLE_USERNAME + KAGGLE_KEY instead of KAGGLE_API_TOKEN)
+#   Optional: AXLION_ACCESS_CODE — gates chat/voice/Grolo so the public
+#   site cannot be used by strangers to spend Groq/ElevenLabs credits.
 
 [build]
   command = "npm run build"
@@ -10,6 +12,11 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/:splat"
+  status = 200
 
 [[redirects]]
   from = "/*"

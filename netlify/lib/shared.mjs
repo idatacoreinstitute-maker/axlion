@@ -47,9 +47,30 @@ export function secretStatus(env = process.env) {
   };
 }
 
+/**
+ * Optional access gate for credit-spending endpoints. The Netlify site URL
+ * is public, so without this anyone who finds it could burn Groq /
+ * ElevenLabs credits through chat + voice. If AXLION_ACCESS_CODE is set in
+ * Netlify, requests must send it as the x-axlion-access-code header (the
+ * app asks once and stores it in this browser only). If it is not set, the
+ * endpoints stay open exactly as before.
+ * Returns a 401 json response when blocked, or null when allowed.
+ */
+export function accessGate(event, env = process.env) {
+  const code = env.AXLION_ACCESS_CODE;
+  if (!code) return null;
+  const headers = event.headers || {};
+  const sent = headers['x-axlion-access-code'] || headers['X-Axlion-Access-Code'];
+  if (sent === code) return null;
+  return json(401, {
+    error: 'Axlion access code required.',
+    codeRequired: true,
+  });
+}
+
 export function missingSecret(name) {
   return json(503, {
-    error: `Missing server secret: ${name}. Add ${name} in Netlify (Site settings → Environment variables), then redeploy.`,
+    error: `Missing server secret: ${name}. Add ${name} in the host's environment variables (Netlify Site settings or Vercel Project settings), then redeploy.`,
     missingSecret: name,
   });
 }
