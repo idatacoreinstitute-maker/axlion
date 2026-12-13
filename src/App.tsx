@@ -5,6 +5,8 @@ import {
   ALTA_WINDOW_FEATURES,
   ALTA_WINDOW_NAME,
   altaPopupBlocked,
+  altaTriggerSite,
+  SIDEBAR_VIEWS,
   BROWSER_VIEWPORT,
   GROQ_MODELS,
   GROLO_LENGTHS,
@@ -28,6 +30,7 @@ import {
   type ApiMessage,
   type AxlionFile,
   type BrowseRequest,
+  type BrowseOrigin,
   type BrowseResponse,
   type Chat,
   type GroloJob,
@@ -50,7 +53,6 @@ const VIEW_LABELS: Record<View, string> = {
   comms: 'COMMS',
   cluster: 'Model Cluster',
   browser: 'Browser',
-  email: 'Email · Alta',
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
@@ -133,6 +135,7 @@ export default function App() {
   const [altaNotice, setAltaNotice] = useState<string | null>(null);
   const stagedAliasRef = useRef<AltaAlias | null>(null);
   const altaEnteredKeyRef = useRef<string | null>(null);
+  const altaPromptedUrlRef = useRef<string | null>(null);
   const altaResolverRef = useRef<
     ((result: { email: string; entered: boolean } | null) => void) | null
   >(null);
@@ -488,7 +491,10 @@ export default function App() {
 
   // ---------- Accountless headless browser ----------
 
-  async function runBrowse(request: BrowseRequest): Promise<BrowseResponse> {
+  async function runBrowse(
+    request: BrowseRequest,
+    origin: BrowseOrigin = 'user',
+  ): Promise<BrowseResponse> {
     const url = /^[a-z][a-z0-9+.-]*:/i.test(request.url.trim())
       ? request.url.trim()
       : `https://${request.url.trim()}`;
@@ -498,16 +504,36 @@ export default function App() {
       const data = await callFunction<BrowseResponse>('browse', {
         body: { ...request, url },
       });
+      const previousPage = browserResultRef.current;
       browserResultRef.current = data;
       setBrowserResult(data);
       setBrowserUrl(data.url);
+      // Alta appears ONLY when a Sign Up button is clicked (tap lands on
+      // a signup page) or the AI's browse lands on one. No standing
+      // Alta/Email option anywhere. A staged alias auto-enters instead.
+      const triggerSite = altaTriggerSite({
+        action: request.action,
+        origin,
+        previous: previousPage,
+        page: data,
+        hasStagedAlias: Boolean(stagedAliasRef.current),
+        alreadyPromptedUrl: altaPromptedUrlRef.current,
+      });
+      if (triggerSite && !altaResolverRef.current) {
+        altaPromptedUrlRef.current = data.url;
+        openAlta(triggerSite, false);
+      } else if (!looksLikeSignupPage(data)) {
+        altaPromptedUrlRef.current = null;
+        if (!altaResolverRef.current) setAltaPrompt(null);
+      }
       // Staged Alta alias + a Sign Up page just opened = Axlion enters it,
       // once per page+alias (the type result is itself a signup page).
       const staged = stagedAliasRef.current;
       const enteredKey = staged ? `${data.url}|${staged.email}` : null;
       if (
         staged && enteredKey && altaEnteredKeyRef.current !== enteredKey &&
-        request.action === 'goto' && looksLikeSignupPage(data)
+        (request.action === 'goto' || request.action === 'click') &&
+        looksLikeSignupPage(data)
       ) {
         altaEnteredKeyRef.current = enteredKey;
         return runBrowse({
@@ -517,7 +543,7 @@ export default function App() {
           text: staged.email,
           submit: altaSubmitSafe(data),
           scrollY: data.scrollY,
-        });
+        }, 'internal');
       }
       return data;
     } catch (err) {
@@ -679,7 +705,6 @@ export default function App() {
   // onBeforeInput (that is also the iOS software-keyboard path), so this
   // listener skips it to avoid double-typing.
   useEffect(() => {
-    if (view === 'email') { void loadAliases().catch(() => null); }
     if (view !== 'browser') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -827,7 +852,7 @@ export default function App() {
         text: alias.email,
         submit: altaSubmitSafe(page),
         scrollY: page.scrollY,
-      });
+      }, 'internal');
       setAltaNotice(
         `Entered ${alias.email} into the Sign Up email field. ` +
           'Now the verification code / password step is yours.',
@@ -1161,7 +1186,7 @@ export default function App() {
             key: typeof args.key === 'string' ? args.key : undefined,
             submit: args.submit === true,
             scrollY: typeof args.scrollY === 'number' ? args.scrollY : 0,
-          });
+          }, 'ai');
           return JSON.stringify({
             ok: true,
             url: data.url,
@@ -1567,7 +1592,7 @@ export default function App() {
         ☰
       </button>
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
-      {altaOpen && view !== 'email' && (
+      {altaOpen && (
         <div className="alta-overlay" role="dialog" aria-modal="true" aria-label="Alta — pick an alias">
           <section className="panel alta-panel">{renderAltaPicker()}</section>
         </div>
@@ -1575,8 +1600,8 @@ export default function App() {
       {altaPrompt && !altaOpen && (
         <div className="alta-prompt" role="dialog" aria-label="Open Alta">
           <p>
-            <strong>Alta</strong> — pick an alias for signing up
-            {altaPrompt !== 'Axlion signup' ? ` on ${altaPrompt}` : ''}. Alta opens in a
+            <strong>Sign Up detected</strong> — Open Alta to pick an alias
+            {altaPrompt !== 'Axlion signup' ? ` for ${altaPrompt}` : ''}. Alta opens in a
             real new about:blank window.
           </p>
           <div className="alta-actions">
@@ -1619,7 +1644,7 @@ export default function App() {
 
         <div className="side-label">AstraOS</div>
         <nav className="side-nav">
-          {(['cluster', 'maker', 'browser', 'email', 'terminal', 'files', 'settings'] as View[]).map((v) => (
+          {SIDEBAR_VIEWS.map((v) => (
             <button
               key={v}
               className={`side-item ${view === v ? 'active' : ''}`}
@@ -1963,6 +1988,7 @@ export default function App() {
                 no cookies stored. Each action reloads the page on the server, so it takes a
                 few seconds and nothing persists between actions.
               </p>
+              {altaNotice && <p className="muted" role="status">{altaNotice}</p>}
               <form
                 className="field-row"
                 onSubmit={(e) => {
@@ -2113,70 +2139,6 @@ export default function App() {
           </div>
         )}
 
-
-        {view === 'email' && (
-          <div className="panel-scroll">
-            <section className="panel alta-panel">
-              <h2>Email · Alta</h2>
-              <p className="muted">
-                Alta lives in a real new about:blank window in your browser:
-                you pick an alias there, confirm (new aliases take space on
-                your addy plan), and Axlion enters it into the Sign Up email
-                field. This window manages your aliases.
-              </p>
-              {aliasesError && <p className="error-note" role="alert">{aliasesError}</p>}
-              {altaOpen ? renderAltaPicker() : (
-                <div className="alta-actions">
-                  <button
-                    className="primary-button"
-                    type="button"
-                    onClick={() => openAlta('', true)}
-                  >
-                    Open Alta window
-                  </button>
-                </div>
-              )}
-              {stagedAlias && (
-                <>
-                  <p className="alta-staged">{stagedAlias.email}</p>
-                  {altaNotice && <p className="muted">{altaNotice}</p>}
-                </>
-              )}
-              <p className="muted small">
-                Mail forwards to your real inbox — Axlion cannot read verification
-                codes itself, so after entering the alias it stops and asks you for
-                the code and the password step. Some sites block alias domains.
-              </p>
-              {aliases.length > 0 && (
-                <details className="browser-links-details">
-                  <summary>All aliases ({aliases.length})</summary>
-                  <div className="alias-list">
-                    {aliases.map((a) => (
-                      <div key={a.id ?? a.email} className="alias-row">
-                        <div className="alias-main">
-                          <span className="alias-email">{a.email}</span>
-                          <span className={a.active ? 'badge badge-ok' : 'badge badge-unknown'}>
-                            {a.active ? 'active' : 'inactive'}
-                          </span>
-                        </div>
-                        <div className="alias-sub muted">
-                          {a.description || 'No description'} · {a.emails_forwarded} forwarded
-                        </div>
-                        <button className="ghost-button" type="button"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(a.email);
-                            setCopiedAlias(a.email);
-                          }}>
-                          {copiedAlias === a.email ? 'Copied' : 'Copy'}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
-            </section>
-          </div>
-        )}
 
         {view === 'terminal' && (
           <div className="panel-scroll">

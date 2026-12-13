@@ -71,3 +71,75 @@ test('Alta opens a real about:blank window; blocked popup falls back', () => {
   assert.match(ALTA_POPUP_BLOCKED_NOTE, /Popup blocked/);
   assert.match(ALTA_POPUP_BLOCKED_NOTE, /about:blank/);
 });
+
+import { altaTriggerSite, SIDEBAR_VIEWS } from '../src/lib.ts';
+
+const signupPage = {
+  url: 'https://app.example.com/register',
+  title: 'Create account',
+  text: 'Sign up Email address Password',
+};
+const homePage = {
+  url: 'https://example.com/',
+  title: 'Home',
+  text: 'Welcome to Example. Read our story.',
+};
+
+test('sidebar has no Alta/Email option', () => {
+  assert.equal(SIDEBAR_VIEWS.includes('email'), false);
+  assert.equal(SIDEBAR_VIEWS.includes('alta'), false);
+  assert.deepEqual([...SIDEBAR_VIEWS],
+    ['cluster', 'maker', 'browser', 'terminal', 'files', 'settings']);
+});
+
+test('Alta appears only when a Sign Up click lands on a signup page', () => {
+  assert.equal(
+    altaTriggerSite({ action: 'click', origin: 'user', previous: homePage, page: signupPage }),
+    'app.example.com',
+  );
+  // AI browse landing on signup also triggers.
+  assert.equal(
+    altaTriggerSite({ action: 'goto', origin: 'ai', previous: null, page: signupPage }),
+    'app.example.com',
+  );
+});
+
+test('no Alta prompt on ordinary pages or address-bar navigation', () => {
+  assert.equal(
+    altaTriggerSite({ action: 'click', origin: 'user', previous: null, page: homePage }),
+    null,
+  );
+  assert.equal(
+    altaTriggerSite({ action: 'goto', origin: 'user', previous: null, page: signupPage }),
+    null,
+  );
+  assert.equal(
+    altaTriggerSite({ action: 'scroll', origin: 'user', previous: null, page: signupPage }),
+    null,
+  );
+  assert.equal(
+    altaTriggerSite({ action: 'type', origin: 'internal', previous: null, page: signupPage }),
+    null,
+  );
+});
+
+test('no re-prompt inside signup page, when staged, or same URL twice', () => {
+  assert.equal(
+    altaTriggerSite({ action: 'click', origin: 'user', previous: signupPage, page: signupPage }),
+    null,
+  );
+  assert.equal(
+    altaTriggerSite({
+      action: 'click', origin: 'user', previous: homePage, page: signupPage,
+      hasStagedAlias: true,
+    }),
+    null,
+  );
+  assert.equal(
+    altaTriggerSite({
+      action: 'click', origin: 'user', previous: homePage, page: signupPage,
+      alreadyPromptedUrl: signupPage.url,
+    }),
+    null,
+  );
+});

@@ -207,12 +207,14 @@ status/output parsing.
 Alta is Axlion's alt-signup flow, like OAuth but with an alias — and
 Afraz picks. Alta lives in a **real new browser window at about:blank**
 in Afraz's own browser (`window.open('about:blank', 'axlion-alta',
-'popup,width=520,height=640')`), not an in-app overlay. When a
-`browse_page` result shows Sign Up / an email field, Axlion initiates
-Alta: because that trigger is not a user gesture, Axlion shows an
-"Open Alta" prompt and his click opens the real about:blank window
-(popup blockers require the gesture). The Alta button in Email · Alta
-opens it directly. The picker renders into that window listing his
+'popup,width=520,height=640')`), not an in-app overlay. There is **no
+Alta/Email option in the sidebar** — Alta appears ONLY when a Sign Up
+button is clicked: tapping Sign Up in the Browser head and landing on
+a signup page (or the AI's `browse_page` landing on one / firing
+`alta_alias`) shows a "Sign Up detected — Open Alta" prompt, and his
+click opens the real about:blank window (popup blockers require the
+gesture). Ordinary pages never summon Alta, and the same signup page
+is not prompted twice. The picker renders into that window listing his
 active addy.io aliases plus "Create new alias". He picks one and
 confirms, with a warning on the confirm step: creating a new alias
 takes space on his addy plan (free: 10 shared-domain aliases, 10MB of
@@ -238,9 +240,9 @@ claims an account exists until the site confirms it.
   with `ADDY_API_KEY` bearer, server-side only. Missing key returns an exact
   503 naming `ADDY_API_KEY`. Only id/email/active/description/forwarded
   counts are returned; the key is never returned or logged.
-- AstraOS **Email · Alta** window manages aliases (staged alias, full
-  alias list) and has the "Open Alta window" button; the picker itself
-  lives in the real about:blank window. On iOS Safari `window.open`
+- No alias-manager panel: aliases are listed/picked inside the Alta
+  about:blank window itself (full list from `/api/aliases`); a confirmed
+  alias stays staged and auto-enters on the next Sign Up click. On iOS Safari `window.open`
   may open a tab instead of a popup and focus return is best-effort —
   untested on device.
 - Honest limits: mail forwards to Afraz's real inbox — Axlion cannot read

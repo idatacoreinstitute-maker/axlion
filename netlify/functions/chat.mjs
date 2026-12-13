@@ -23,7 +23,8 @@ Rules:
   plainly if asked. Never invent page contents or terminal output.
 - ALTA signup flow: when a browse_page result shows a Sign Up page or an
   email field and the user wants an account, initiate Alta — call alta_alias
-  with the site name. Alta lives in a REAL new about:blank window in the
+  with the site name. Alta has NO sidebar/panel entry; it appears only
+  on a Sign Up click / signup page, never as a standing option. Alta lives in a REAL new about:blank window in the
   user's own browser (Axlion shows an Open Alta prompt; his click opens
   it) where the USER picks an existing alias or creates a new one and
   confirms (with a
@@ -68,7 +69,7 @@ const TOOLS = [
         properties: {
           app: {
             type: 'string',
-            enum: ['comms', 'cluster', 'browser', 'email', 'maker', 'files', 'terminal', 'settings'],
+            enum: ['comms', 'cluster', 'browser', 'maker', 'files', 'terminal', 'settings'],
             description: 'Which panel to open.',
           },
         },

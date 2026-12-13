@@ -17,7 +17,6 @@ export type View =
   | 'comms'
   | 'cluster'
   | 'browser'
-  | 'email'
   | 'maker'
   | 'files'
   | 'terminal'
@@ -370,3 +369,57 @@ export function altaSubmitSafe(page: { text?: string } | null): boolean {
 export const ALTA_EMAIL_SELECTOR =
   'input[type="email"], input[autocomplete="email"], ' +
   'input[name*="email" i], input[id*="email" i]';
+
+// Alta trigger (Afraz 2026-12-13): no standing Alta/Email option in the
+// sidebar — Alta appears ONLY when a Sign Up button is clicked (the tap
+// lands on a signup page) or the AI's browse lands on a signup page /
+// fires alta_alias. Ordinary pages and a user typing a signup URL into
+// the address bar do not summon Alta.
+export const SIDEBAR_VIEWS = [
+  'cluster', 'maker', 'browser', 'terminal', 'files', 'settings',
+] as const;
+
+export type BrowseOrigin = 'user' | 'ai' | 'internal';
+
+export interface AltaTriggerInput {
+  action?: string;
+  origin?: BrowseOrigin;
+  previous?: { url?: string; title?: string; text?: string } | null;
+  page: { url?: string; title?: string; text?: string } | null;
+  hasStagedAlias?: boolean;
+  alreadyPromptedUrl?: string | null;
+}
+
+/** Site label for the Alta prompt, from the signup page URL. */
+export function altaSiteLabel(page: { url?: string } | null): string {
+  try {
+    return new URL(page?.url ?? '').hostname.replace(/^www\./, '') || 'this site';
+  } catch {
+    return 'this site';
+  }
+}
+
+/**
+ * Should the "Sign Up detected — Open Alta" prompt appear for this browse
+ * result? Returns the site label, or null for no prompt. A staged
+ * (already-confirmed) alias is auto-entered instead of prompting, and
+ * the same signup URL is never prompted twice in a row.
+ */
+export function altaTriggerSite(input: AltaTriggerInput): string | null {
+  if (input.hasStagedAlias) return null;
+  if (!looksLikeSignupPage(input.page)) return null;
+  const clickedSignup = input.action === 'click';
+  const aiLandedOnSignup = input.origin === 'ai' && input.action === 'goto';
+  if (!clickedSignup && !aiLandedOnSignup) return null;
+  // A tap inside an already-open signup page (e.g. into the email field)
+  // is not a fresh Sign Up click.
+  if (
+    clickedSignup &&
+    looksLikeSignupPage(input.previous ?? null) &&
+    input.previous?.url === input.page?.url
+  ) return null;
+  if (input.alreadyPromptedUrl && input.alreadyPromptedUrl === input.page?.url) {
+    return null;
+  }
+  return altaSiteLabel(input.page);
+}
