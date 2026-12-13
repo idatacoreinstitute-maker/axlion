@@ -1,5 +1,1 @@
-{
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
-}
+{"buildCommand":"npm run build","functions":{"api/[name].mjs":{"includeFiles":"node_modules/@sparticuz/chromium/**","maxDuration":60}},"outputDirectory":"dist","rewrites":[{"destination":"/index.html","source":"/((?!api/).*)"}]}

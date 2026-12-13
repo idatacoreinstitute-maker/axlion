@@ -1,5 +1,7 @@
 {
   "dependencies": {
+    "@sparticuz/chromium": "^158.0.1",
+    "puppeteer-core": "^26.1.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
@@ -16,7 +18,7 @@
     "build": "tsc -b && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "node --test tests/grolo.test.mjs tests/verify.test.mjs"
+    "test": "node --test tests/grolo.test.mjs tests/verify.test.mjs tests/browse.test.mjs"
   },
   "type": "module",
   "version": "0.1.0"

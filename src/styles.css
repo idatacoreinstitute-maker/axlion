@@ -278,3 +278,20 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .gate-field input { width: 100%; }
 .gate-unlock { margin-top: 0.5rem; padding: 0.8rem 1.2rem; }
 .gate-unlock:disabled { opacity: 0.35; cursor: default; }
+
+/* Accountless headless browser: the screenshot is "the head" */
+.browser-panel { max-width: 1080px; }
+.browser-title { margin: 1.25rem 0 0.6rem; line-height: 1.5; word-break: break-word; }
+.browser-head {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  overflow: hidden; background: var(--surface); box-shadow: var(--shadow);
+}
+.browser-head img { display: block; width: 100%; height: auto; }
+.browser-controls { margin-top: 0.75rem; align-items: center; }
+.browser-links { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.browser-link {
+  text-align: left; width: 100%; padding: 0.5rem 0.7rem; border: none; border-radius: 10px;
+  background: transparent; cursor: pointer; line-height: 1.5; word-break: break-word;
+}
+.browser-link:hover { background: var(--surface-2); }
+.browser-link:disabled { opacity: 0.5; cursor: default; }

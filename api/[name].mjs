@@ -8,12 +8,14 @@ import { handler as chat } from '../netlify/functions/chat.mjs';
 import { handler as voice } from '../netlify/functions/voice.mjs';
 import { handler as groloSubmit } from '../netlify/functions/grolo-submit.mjs';
 import { handler as groloStatus } from '../netlify/functions/grolo-status.mjs';
+import { handler as browse } from '../netlify/functions/browse.mjs';
 
 const HANDLERS = {
   status,
   verify,
   chat,
   voice,
+  browse,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
 };

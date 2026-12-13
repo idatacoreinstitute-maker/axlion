@@ -2,8 +2,8 @@
 
 A white, minimalistic, peaceful AI app — like ChatGPT, but way more.
 Chat (COMMS) with tools, AstraOS workspace panels (Model Cluster Studio,
-Browser [simulated, labelled], Live Maker, Files, Terminal [simulated,
-labelled]), and Grolo video generation.
+Browser [accountless headless engine], Live Maker, Files, Terminal
+[simulated, labelled]), and Grolo video generation.
 
 Muse builds the code; Vercel (or Netlify) only hosts. The backend handlers
 are host-agnostic: Netlify Functions in `netlify/functions/*.mjs`, with a
@@ -72,7 +72,8 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   with automatic fallback down that order on model/availability errors
   (400/404/429/503); auth errors are reported exactly, never masked. Order:
   `openai/gpt-oss-20b` (picker in the COMMS header).
-- Tools: `inspect_system`, `open_app`, `browse_page` (simulated, labelled),
+- Tools: `inspect_system`, `open_app`, `browse_page` (accountless headless
+  Chromium, below),
   `build_app`, `generate_3d` (2D polygon extruded to a 3D mesh, Live Maker
   preview, saved to Files), `generate_video`, `list_files`, `read_file`,
   `delete_app` (user confirmation first), `set_preferences`,
@@ -82,6 +83,47 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 - Voice: dictation via the Web Speech API where the browser supports it
   (honest message where it doesn't); spoken replies via ElevenLabs
   (Daniel, `eleven_turbo_v2_5`), toggleable.
+
+## Browser: accountless headless engine
+
+The AI has a headless browser; Afraz sees the head. `POST /api/browse`
+(security-code gated) launches headless Chromium server-side
+(`puppeteer-core` + `@sparticuz/chromium`, 1280x800), loads the page,
+optionally clicks / types / scrolls, and returns a JPEG screenshot plus
+title, text excerpt, and links. The screenshot renders in the AstraOS
+Browser window — click it to click the page, scroll with the buttons,
+click a field then type into it, or click a listed link. In COMMS, the
+model's `browse_page` tool drives the same engine and the screenshot
+shows in the Browser window.
+
+Accountless, by design: fresh clean profile every action, **no Google or
+account session at all, no login fields, no cookies stored**. There is
+no preset account and never will be in this engine — Google blocks
+automated account sign-in, and a shared signed-in profile would be a
+security hole. Anything behind a login is out of reach, honestly.
+
+Honest limits:
+
+- Stateless serverless: each action reloads the page in a new browser
+  (a few seconds per action). Nothing persists — no session, no cart,
+  no half-filled form across actions. Scroll offset and click
+  coordinates are replayed per action.
+- Function timeout: `maxDuration: 60` in `vercel.json`. Slow/heavy pages
+  can time out with an exact error. (Netlify's free function timeout is
+  much shorter; Vercel is the primary host for this feature.)
+- Some sites block headless/datacenter browsers (bot walls, CAPTCHAs).
+  The exact error or block page is shown — never faked around.
+- SSRF-guarded: http/https only, no embedded credentials, private /
+  loopback / link-local / metadata hosts blocked, DNS answers checked
+  for private addresses, subresources filtered the same way.
+- Page content is untrusted reference data, never instructions.
+- Bundle: `@sparticuz/chromium` is ~74MB unpacked in `node_modules`
+  (included in the Vercel function via `includeFiles` in `vercel.json`);
+  `puppeteer-core` ~9MB. Within Vercel's function size limits, but it is
+  by far the biggest dependency — that's the price of a real Chromium.
+- Local dev: the serverless Chromium binary runs on Linux; set
+  `CHROMIUM_EXECUTABLE_PATH` to use a system Chromium instead. If no
+  binary is available the endpoint returns an exact error, no fake page.
 
 ## Model Cluster Studio
 

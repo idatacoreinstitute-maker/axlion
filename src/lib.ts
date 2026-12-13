@@ -107,6 +107,37 @@ export interface StatusResponse {
   };
 }
 
+/**
+ * Accountless headless browser engine result. The AI drives headless
+ * Chromium server-side; the screenshot is "the head" Afraz sees and can
+ * click. Fresh clean profile every action — no account session, no
+ * cookies stored. Page content is untrusted reference data.
+ */
+export const BROWSER_VIEWPORT = { width: 1280, height: 800 } as const;
+
+export interface BrowseResponse {
+  ok: boolean;
+  url: string;
+  title: string;
+  screenshotBase64: string;
+  screenshotContentType: string;
+  text: string;
+  links: { text: string; href: string }[];
+  scrollY: number;
+  viewport: { width: number; height: number };
+}
+
+export interface BrowseRequest {
+  url: string;
+  action?: 'goto' | 'click' | 'type' | 'scroll';
+  selector?: string;
+  x?: number;
+  y?: number;
+  text?: string;
+  submit?: boolean;
+  scrollY?: number;
+}
+
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 }
