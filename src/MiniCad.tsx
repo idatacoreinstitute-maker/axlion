@@ -25,12 +25,26 @@ import {
   type MiniCadShape,
   type Projection,
 } from './minicad';
+import {
+  SCULPT_MODES,
+  detectWebgl,
+  raycastModel,
+  sanitizeSculptOffsets,
+  screenRay,
+  sculptDab,
+  type SculptMode,
+  type SculptOffsets,
+} from './minicadMesh';
+import { MiniCadWebgl } from './minicadWebgl';
 
 // MiniCAD 3D window: Google-AR-style preset gallery (Biology + CAD),
 // real orbit viewport (drag/touch rotate, pinch/wheel zoom, pan),
 // labelled parts, and a mini CAD editor. Canvas 2D painter renderer
 // from minicad.ts — no WebGL, no new deps. Stylized teaching models,
-// not medical accuracy; no AR camera yet (WebXR/GLB future phase).
+// not medical accuracy. Real WebGL viewport (minicadWebgl.ts) with
+// press-and-sculpt mesh deformation (minicadMesh.ts): push/pull/
+// smooth/inflate brush, touch + mouse, undo strokes, reset mesh.
+// Canvas painter is the fallback when WebGL is unavailable.
 
 export interface MiniCadExternal { id: string; model: MiniCadModel }
 
@@ -67,6 +81,26 @@ export default function MiniCad({
     { moved: 0, pinch: 0, pan: false },
   );
   const appliedExternalRef = useRef<string | null>(null);
+  const [sculptOn, setSculptOn] = useState(false);
+  const [sculptMode, setSculptMode] = useState<SculptMode>('push');
+  const [brushRadius, setBrushRadius] = useState(0.85);
+  const [brushStrength, setBrushStrength] = useState(0.16);
+  const [offsets, setOffsets] = useState<SculptOffsets>(() => {
+    const stored = load(minicadStorageKey(ownerId), null) as
+      { sculptOffsets?: unknown } | null;
+    const checked = validateMiniCadModel(stored);
+    return 'model' in checked
+      ? sanitizeSculptOffsets(stored?.sculptOffsets, checked.model)
+      : {};
+  });
+  const [sculptHistory, setSculptHistory] = useState<SculptOffsets[]>([]);
+  const [webglOk, setWebglOk] = useState<boolean | null>(null);
+  const [gyroOn, setGyroOn] = useState(false);
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const webglRef = useRef<MiniCadWebgl | null>(null);
+  const sculptingRef = useRef(false);
+  const offsetsRef = useRef<SculptOffsets>({});
+  offsetsRef.current = offsets;
 
   const selected = model.parts.find((p) => p.id === selectedId) ?? null;
   const projection: Projection = useMemo(
@@ -76,14 +110,16 @@ export default function MiniCad({
 
   // Owner-scoped autosave.
   useEffect(() => {
-    save(minicadStorageKey(ownerId), { ...model, ownerId });
-  }, [model, ownerId]);
+    save(minicadStorageKey(ownerId), { ...model, ownerId, sculptOffsets: offsets });
+  }, [model, ownerId, offsets]);
 
   // AI minicad_create hand-off: apply once per external id.
   useEffect(() => {
     if (!externalModel || appliedExternalRef.current === externalModel.id) return;
     appliedExternalRef.current = externalModel.id;
     setHistory((h) => [...h.slice(-29), cloneModel(model)]);
+    setOffsets({});
+    setSculptHistory([]);
     setModel(cloneModel(externalModel.model));
     setSelectedId(null);
     setCamera(DEFAULT_CAMERA);
@@ -118,6 +154,87 @@ export default function MiniCad({
     return () => cancelAnimationFrame(raf);
   }, [autoRotate]);
 
+  // Real WebGL viewport; canvas painter below is fallback + labels.
+  useEffect(() => {
+    const canvas = glCanvasRef.current;
+    if (!canvas) return;
+    if (!webglRef.current) {
+      const gl = detectWebgl(canvas);
+      if (!gl) {
+        setWebglOk(false);
+        return;
+      }
+      try {
+        webglRef.current = new MiniCadWebgl(gl);
+        setWebglOk(true);
+      } catch {
+        setWebglOk(false);
+        return;
+      }
+    }
+    webglRef.current.render(model, offsets, camera, size.width, size.height, {
+      wireframe, showGrid, selectedId,
+    });
+  }, [model, offsets, camera, size, wireframe, showGrid, selectedId]);
+
+  // Device-orientation look-around (permission-gated on iOS).
+  useEffect(() => {
+    if (!gyroOn) return;
+    const onOrient = (e: DeviceOrientationEvent) => {
+      const { gamma, beta } = e;
+      if (gamma === null || beta === null) return;
+      setCamera((c) => clampCamera({
+        ...c,
+        yaw: -32 + gamma * 1.4,
+        pitch: 22 + (beta - 45) * 0.7,
+      }));
+    };
+    window.addEventListener('deviceorientation', onOrient);
+    return () => window.removeEventListener('deviceorientation', onOrient);
+  }, [gyroOn]);
+
+  async function toggleGyro() {
+    if (gyroOn) { setGyroOn(false); return; }
+    const doe = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<string>;
+    };
+    if (typeof doe.requestPermission === 'function') {
+      try {
+        const result = await doe.requestPermission();
+        if (result !== 'granted') {
+          onNotice('Motion permission denied — drag to orbit instead.');
+          return;
+        }
+      } catch {
+        onNotice('Motion look-around unavailable here — drag to orbit instead.');
+        return;
+      }
+    }
+    setGyroOn(true);
+    onNotice('Tilt your device to look around the model.');
+  }
+
+  function sculptAt(clientX: number, clientY: number, scaleStrength: number): boolean {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return false;
+    const { origin, direction } = screenRay(
+      camera, clientX - rect.left, clientY - rect.top, size.width, size.height,
+    );
+    const hit = raycastModel(model, offsetsRef.current, origin, direction);
+    if (!hit) return false;
+    const part = model.parts.find((pt) => pt.id === hit.partId);
+    if (!part) return false;
+    setSelectedId(part.id);
+    const next = sculptDab(
+      part, offsetsRef.current[part.id], hit.point, hit.normal,
+      sculptMode, brushRadius, brushStrength * scaleStrength,
+    );
+    const merged = { ...offsetsRef.current, [part.id]: next };
+    offsetsRef.current = merged;
+    setOffsets(merged);
+    return true;
+  }
+
   // Draw: grid floor, painter-sorted shaded faces, selection outline,
   // label leader lines + chips.
   useEffect(() => {
@@ -128,22 +245,25 @@ export default function MiniCad({
     canvas.width = size.width * dpr;
     canvas.height = size.height * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const bg = ctx.createLinearGradient(0, 0, 0, size.height);
-    bg.addColorStop(0, '#f4f8fc');
-    bg.addColorStop(1, '#e8f0e9');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, size.width, size.height);
+    ctx.clearRect(0, 0, size.width, size.height);
+    if (!webglOk) {
+      const bg = ctx.createLinearGradient(0, 0, 0, size.height);
+      bg.addColorStop(0, '#f4f8fc');
+      bg.addColorStop(1, '#e8f0e9');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, size.width, size.height);
+    }
 
     ctx.strokeStyle = 'rgba(90,120,150,0.28)';
     ctx.lineWidth = 1;
-    for (const [a, b] of projection.grid) {
+    for (const [a, b] of webglOk ? [] : projection.grid) {
       ctx.beginPath();
       ctx.moveTo(a[0], a[1]);
       ctx.lineTo(b[0], b[1]);
       ctx.stroke();
     }
 
-    for (const face of projection.faces) {
+    for (const face of webglOk ? [] : projection.faces) {
       ctx.beginPath();
       face.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
       ctx.closePath();
@@ -200,7 +320,7 @@ export default function MiniCad({
         ctx.fill();
       }
     }
-  }, [projection, size, wireframe, showLabels, selectedId]);
+  }, [projection, size, wireframe, showLabels, selectedId, webglOk]);
 
   function commit(next: MiniCadModel) {
     setHistory((h) => [...h.slice(-29), cloneModel(model)]);
@@ -211,6 +331,8 @@ export default function MiniCad({
     const preset = presetById(id);
     if (!preset) return;
     commit(preset);
+    setOffsets({});
+    setSculptHistory([]);
     setSelectedId(null);
     setCamera(DEFAULT_CAMERA);
     onNotice(`${preset.name} loaded in MiniCAD. Drag to spin it.`);
@@ -262,6 +384,8 @@ export default function MiniCad({
     commit({
       ...model, name: 'Untitled model', description: '', category: 'custom', parts: [part],
     });
+    setOffsets({});
+    setSculptHistory([]);
     setSelectedId(part.id);
   }
 
@@ -291,6 +415,8 @@ export default function MiniCad({
       return;
     }
     commit(checked.model);
+    setOffsets({});
+    setSculptHistory([]);
     setSelectedId(null);
     setCamera(DEFAULT_CAMERA);
     onNotice(`Imported "${checked.model.name}" (${checked.model.parts.length} parts).`);
@@ -300,6 +426,17 @@ export default function MiniCad({
   // 2 finger pinch zoom + pan, tap selects a part.
   function onPointerDown(e: ReactPointerEvent<HTMLCanvasElement>) {
     (e.target as HTMLCanvasElement).setPointerCapture(e.pointerId);
+    if (sculptOn && pointersRef.current.size === 0) {
+      setSculptHistory((h) => [...h.slice(-29),
+        JSON.parse(JSON.stringify(offsetsRef.current)) as SculptOffsets]);
+      if (sculptAt(e.clientX, e.clientY, 1)) {
+        sculptingRef.current = true;
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        gestureRef.current = { moved: 99, pinch: 0, pan: false };
+        return;
+      }
+      setSculptHistory((h) => h.slice(0, -1));
+    }
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     gestureRef.current = {
       moved: 0,
@@ -314,6 +451,10 @@ export default function MiniCad({
     const dy = e.clientY - prev.y;
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     gestureRef.current.moved += Math.abs(dx) + Math.abs(dy);
+    if (sculptingRef.current && pointersRef.current.size === 1) {
+      sculptAt(e.clientX, e.clientY, 0.45);
+      return;
+    }
     if (pointersRef.current.size === 2) {
       const [a, b] = [...pointersRef.current.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -331,6 +472,7 @@ export default function MiniCad({
     }
   }
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
+    sculptingRef.current = false;
     const wasTap = pointersRef.current.size === 1 && gestureRef.current.moved < 6;
     pointersRef.current.delete(e.pointerId);
     gestureRef.current.pinch = 0;
@@ -351,8 +493,9 @@ export default function MiniCad({
           <div>
             <h2>MiniCAD 3D</h2>
             <p className="muted">
-              Google-AR-style 3D presets + a mini CAD editor. Drag to spin,
-              pinch or scroll to zoom, tap a part to select it. {MINICAD_HONESTY}
+              3D presets + a mini CAD editor in real WebGL. Drag to spin,
+              pinch or scroll to zoom, tap a part to select it — or hit
+              Press &amp; sculpt and deform the mesh with your finger. {MINICAD_HONESTY}
             </p>
           </div>
         </div>
@@ -404,6 +547,12 @@ export default function MiniCad({
 
         <div className="minicad-viewport" ref={wrapRef}>
           <canvas
+            ref={glCanvasRef}
+            className="minicad-gl-canvas"
+            style={{ width: size.width, height: size.height }}
+            aria-hidden="true"
+          />
+          <canvas
             ref={canvasRef}
             className="minicad-canvas"
             style={{ width: size.width, height: size.height }}
@@ -438,6 +587,102 @@ export default function MiniCad({
             <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} /> Grid
           </label>
         </div>
+
+        <div className="minicad-toolbar" role="group" aria-label="Sculpt tools">
+          <button
+            className={sculptOn ? 'primary-button' : 'ghost-button'}
+            aria-pressed={sculptOn}
+            onClick={() => {
+              setSculptOn((v) => !v);
+              onNotice(sculptOn
+                ? 'Sculpt off — drag orbits the model.'
+                : 'Sculpt on — press and drag on the mesh to deform it.');
+            }}
+          >
+            ✋ {sculptOn ? 'Sculpting — press the mesh' : 'Press & sculpt'}
+          </button>
+          {sculptOn && SCULPT_MODES.map((mode) => (
+            <button
+              key={mode}
+              className={`chip-button${sculptMode === mode ? ' active' : ''}`}
+              aria-pressed={sculptMode === mode}
+              onClick={() => setSculptMode(mode)}
+            >
+              {mode}
+            </button>
+          ))}
+          <button
+            className="ghost-button"
+            disabled={!sculptHistory.length}
+            onClick={() => {
+              const prev = sculptHistory[sculptHistory.length - 1];
+              if (!prev) return;
+              setSculptHistory((h) => h.slice(0, -1));
+              offsetsRef.current = prev;
+              setOffsets(prev);
+            }}
+          >
+            Undo sculpt
+          </button>
+          <button
+            className="ghost-button"
+            disabled={!Object.keys(offsets).length}
+            onClick={() => {
+              setSculptHistory((h) => [...h.slice(-29), offsets]);
+              offsetsRef.current = {};
+              setOffsets({});
+              onNotice('Mesh reset to the clean preset shape.');
+            }}
+          >
+            Reset mesh
+          </button>
+          <button className="ghost-button" onClick={() => void toggleGyro()}>
+            {gyroOn ? 'Tilt look: on' : 'Tilt to look'}
+          </button>
+          <button
+            className="ghost-button"
+            onClick={() => {
+              const el = wrapRef.current;
+              if (el?.requestFullscreen) void el.requestFullscreen().catch(() => {
+                onNotice('Fullscreen unavailable here.');
+              });
+            }}
+          >
+            Fullscreen
+          </button>
+          <span className="muted small">
+            {webglOk === false
+              ? 'WebGL unavailable — canvas fallback renderer.'
+              : 'Real WebGL 3D.'}
+          </span>
+        </div>
+        {sculptOn && (
+          <div className="minicad-slider-row">
+            <span className="minicad-slider-label">Brush</span>
+            <label className="minicad-slider">
+              <span>Size</span>
+              <input
+                type="range" min={0.25} max={2} step={0.05} value={brushRadius}
+                aria-label="Brush radius"
+                onChange={(e) => setBrushRadius(Number(e.target.value))}
+              />
+            </label>
+            <label className="minicad-slider">
+              <span>Strength</span>
+              <input
+                type="range" min={0.03} max={0.45} step={0.01} value={brushStrength}
+                aria-label="Brush strength"
+                onChange={(e) => setBrushStrength(Number(e.target.value))}
+              />
+            </label>
+            <span className="muted small">
+              {sculptMode === 'push' && 'Press in: dents the mesh inward.'}
+              {sculptMode === 'pull' && 'Pull out: raises the mesh toward you.'}
+              {sculptMode === 'smooth' && 'Smooth: relaxes bumps under the brush.'}
+              {sculptMode === 'inflate' && 'Inflate: puffs the surface outward.'}
+            </span>
+          </div>
+        )}
 
         <h3 className="queue-title">Parts — tap to highlight</h3>
         <div className="minicad-parts">

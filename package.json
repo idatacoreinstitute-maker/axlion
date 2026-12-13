@@ -19,7 +19,7 @@
     "build": "tsc -b && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "node --test tests/grolo.test.mjs tests/verify.test.mjs tests/browse.test.mjs tests/aliases.test.mjs tests/alta-picker.test.mjs tests/supabase.test.mjs tests/animatus.test.mjs tests/self-heal.test.mjs tests/chat-style.test.mjs tests/media-export.test.mjs tests/neois.test.mjs tests/neois-lean.test.mjs tests/astraos.test.mjs tests/linux.test.mjs tests/appstore.test.mjs tests/minicad.test.mjs"
+    "test": "node --test tests/grolo.test.mjs tests/verify.test.mjs tests/browse.test.mjs tests/aliases.test.mjs tests/alta-picker.test.mjs tests/supabase.test.mjs tests/animatus.test.mjs tests/self-heal.test.mjs tests/chat-style.test.mjs tests/media-export.test.mjs tests/neois.test.mjs tests/neois-lean.test.mjs tests/astraos.test.mjs tests/linux.test.mjs tests/appstore.test.mjs tests/minicad.test.mjs tests/minicad-sculpt.test.mjs"
   },
   "type": "module",
   "version": "0.1.0"

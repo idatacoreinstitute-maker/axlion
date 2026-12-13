@@ -73,8 +73,10 @@ Rules:
   custom 3D model/object or a biology model built, call
   minicad_create with structured parts (shapes only, labelled parts,
   y up, fits -2..2). Honesty: models are STYLIZED teaching models,
-  not medical/anatomical accuracy, and there is NO AR camera or
-  view-in-room yet. Never claim AR or real anatomy.
+  not medical/anatomical accuracy. MiniCAD viewport is real WebGL
+  3D: orbit, fullscreen, device-orientation look-around, and
+  press-and-sculpt mesh deformation (push/pull/smooth/inflate).
+  It is not camera AR. Never claim camera AR or real anatomy.
 - Self-Heal / Break Lab: when the user asks you to break/test Axlion or
   find bugs, you are the Breaker — call self_heal_run with structured
   attack cases (surface enum only: animatus, live-maker, tool-args,
@@ -339,7 +341,7 @@ const TOOLS = [
     function: {
       name: 'minicad_create',
       description:
-        'Create a MiniCAD 3D model (Google-AR-style presets + mini CAD editor in AstraOS). Provide structured parts JSON; client validates/sanitizes shapes only, clamped, no eval. Opens MiniCAD where the user can spin, label, and edit it. Stylized models, not medical accuracy; no AR camera. Shapes: cube, sphere, cylinder, cone, torus, pyramid, gear, capsule, prism. Position/rotation(deg)/scale are [x,y,z]; y is up; model fits roughly -2..2. Max 140 parts.',
+        'Create a MiniCAD 3D model (Google-AR-style presets + mini CAD editor in AstraOS). Provide structured parts JSON; client validates/sanitizes shapes only, clamped, no eval. Opens MiniCAD where the user can spin, label, and edit it. Stylized models, not medical accuracy; WebGL viewport with press-and-sculpt mesh editing. Shapes: cube, sphere, cylinder, cone, torus, pyramid, gear, capsule, prism. Position/rotation(deg)/scale are [x,y,z]; y is up; model fits roughly -2..2. Max 140 parts.',
       parameters: {
         type: 'object',
         properties: {

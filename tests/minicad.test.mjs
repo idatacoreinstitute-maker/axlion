@@ -83,7 +83,7 @@ test('biology presets: 10 labelled stylized models, all parts valid', () => {
   assert.ok(dna.parts.some((p) => p.label === 'Sugar-phosphate backbone'));
   assert.ok(presetById('bio-virus').parts.some((p) => p.label === 'Spike protein'));
   assert.match(MINICAD_HONESTY, /not medical accuracy/);
-  assert.match(MINICAD_HONESTY, /No AR camera yet/);
+  assert.match(MINICAD_HONESTY, /press and sculpt/);
 });
 
 test('cad presets: shapes plus house/rocket/car composites', () => {
@@ -198,7 +198,8 @@ test('save/load roundtrip: JSON export parses back identical parts', () => {
 
 test('chat tool + component wiring: minicad_create, editor, export', () => {
   assert.match(chat, /name: 'minicad_create'/);
-  assert.match(chat, /NO AR camera or/);
+  assert.match(chat, /not camera AR/);
+  assert.match(chat, /press-and-sculpt/);
   assert.match(chat, /STYLIZED teaching models/);
   assert.match(app, /case 'minicad_create':/);
   assert.match(app, /validateMiniCadModel\(args\.spec \?\? args\)/);

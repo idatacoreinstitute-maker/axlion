@@ -6,8 +6,9 @@
 // transform + color + label), validated/sanitized here; AI specs are
 // shapes only, never eval, never arbitrary code. Biology presets are
 // honest STYLIZED teaching models, not medical/anatomical accuracy.
-// No AR camera yet: view-in-room needs WebXR/model-viewer + GLB
-// export, a future phase.
+// Rendering/sculpting: real WebGL viewport + press-and-sculpt mesh
+// deformation in src/minicadMesh.ts + src/minicadWebgl.ts, canvas
+// painter here is the fallback when WebGL is unavailable.
 
 export const MINICAD_SHAPES = [
   'cube', 'sphere', 'cylinder', 'cone', 'torus', 'pyramid', 'gear',
@@ -17,7 +18,7 @@ export type MiniCadShape = (typeof MINICAD_SHAPES)[number];
 
 export const MINICAD_MAX_PARTS = 140;
 export const MINICAD_HONESTY =
-  'Stylized 3D teaching models — shapes are simplified, not medical accuracy. No AR camera yet.';
+  'Stylized 3D teaching models — shapes are simplified, not medical accuracy. WebGL 3D viewport: orbit, press and sculpt the mesh.';
 export const minicadStorageKey = (ownerId: string) => `minicadModel:${ownerId}`;
 
 export type Vec3 = [number, number, number];

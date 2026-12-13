@@ -687,14 +687,16 @@ Install is two real paths, labelled exactly in the UI:
 
 ## MiniCAD 3D + Biology presets
 
-The 12th AstraOS app, inspired by Google AR 3D presets. A real 3D
-viewport (hand-rolled canvas renderer in `src/minicad.ts`:
-procedural meshes, orbit camera, perspective projection,
-painter-sorted shaded faces, grid floor — no WebGL, no new
-dependencies) plus a mini CAD editor. Drag/touch to rotate, pinch
-or scroll to zoom, shift-drag/two-finger to pan, tap a part to
-select it. Toggles: labels with leader lines, wireframe, grid,
-auto-spin.
+The 12th AstraOS app, inspired by Google 3D presets. A real
+**WebGL** 3D viewport (hand-rolled WebGL1 in
+`src/minicadWebgl.ts`, no new dependencies; smooth normals,
+lambert + specular, depth-tested, grid floor) plus a mini CAD
+editor. Drag/touch to rotate, pinch or scroll to zoom,
+shift-drag/two-finger to pan, tap a part to select it, fullscreen
+and tilt-to-look (device orientation, permission-gated) toggles.
+Labels with leader lines, wireframe, grid, auto-spin. If WebGL is
+unavailable, the canvas painter renderer in `src/minicad.ts` is
+the fallback and the UI says so.
 
 - **Biology presets** (10, procedural + labelled parts): animal
   cell, plant cell, DNA double helix, heart, brain, bacterium,
@@ -712,8 +714,15 @@ auto-spin.
 - **AI**: `minicad_create` chat tool — describe a model in COMMS
   and the AI builds it as structured parts JSON, validated
   client-side, opened in MiniCAD and saved to Files.
-- **No AR camera yet**: view-in-room needs WebXR/model-viewer +
-  GLB export, a future phase. The viewport is the 3D viewer today.
+- **Press & sculpt**: hit the sculpt button and press/drag
+  directly on the mesh — vertices deform under a cosine-falloff
+  brush (size + strength sliders) in push / pull / smooth /
+  inflate modes, touch and mouse, on biology and CAD presets
+  alike. Undo sculpt strokes, reset mesh to the clean shape;
+  sculpt offsets autosave with the model. Dense editable meshes
+  and sculpt math live in `src/minicadMesh.ts` (raycast picking,
+  normal recompute). This is a WebGL 3D viewport experience, not
+  camera AR.
 
 
 ## Challenge

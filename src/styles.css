@@ -969,10 +969,14 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .minicad-title-row { display: flex; gap: 0.7rem; align-items: center; flex-wrap: wrap; }
 .minicad-name { min-height: 44px; font-weight: 650; }
 .minicad-viewport {
+  position: relative;
   border-radius: 18px; overflow: hidden; margin: 0.7rem 0;
   border: 1px solid rgba(70, 96, 122, 0.18);
+  background: linear-gradient(180deg, #f4f8fc, #e8f0e9);
 }
-.minicad-canvas { display: block; touch-action: none; cursor: grab; max-width: 100%; }
+.minicad-viewport:fullscreen { background: #eef4f8; display: flex; align-items: center; justify-content: center; }
+.minicad-gl-canvas { position: absolute; inset: 0; display: block; max-width: 100%; }
+.minicad-canvas { position: relative; display: block; touch-action: none; cursor: grab; max-width: 100%; }
 .minicad-canvas:active { cursor: grabbing; }
 .minicad-toolbar {
   display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0.6rem 0;
