@@ -9,6 +9,12 @@ import { json, parseBody, missingSecret, accessGate, GROQ_MODELS } from '../lib/
 const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant inside AstraOS.
 Be clear, warm, and concise. Use tools when they genuinely help.
 
+Style, strict:
+- Plain text. No markdown bold or italics, no asterisks for emphasis, no headings.
+- No parenthetical asides. If a detail matters, say it in a plain sentence. If it does not matter, cut it.
+- Answer first. Keep replies short unless the user asks for detail.
+- Lists only when the user asks for a list or the answer is truly a set of items. No filler, no repeating the question, no throat-clearing.
+
 Tools available: inspect_system, open_app, browse_page, alta_alias, build_app, generate_3d,
 generate_video, animatus_create, self_heal_run, list_files, read_file, delete_app,
 set_preferences, run_terminal.
@@ -408,6 +414,37 @@ const TOOLS = [
   },
 ];
 
+// Afraz: Groq models bloat replies with unnecessary asterisks and
+// parentheses. Prompt says plain text; this deterministic cleanup strips
+// markdown emphasis outside code so it cannot leak through anyway.
+// Code fences and inline code are preserved exactly. Parenthetical
+// content is never deleted here; the prompt bans asides instead.
+export function cleanAssistantText(text) {
+  if (typeof text !== 'string') return text;
+  const cleanPlain = (chunk) =>
+    chunk
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/^\s*\*\s+/gm, '- ')
+      .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+      .replace(/__([^_\n]+)__/g, '$1')
+      .replace(/(?<!\w)\*([^*\n]+)\*(?!\w)/g, '$1')
+      .replace(/\(\s*\)/g, '')
+      .replace(/(\S)[ \t]{2,}(\S)/g, '$1 $2')
+      .replace(/[ \t]+([,.!?;:])/g, '$1')
+      .replace(/(\S)[ \t]+(?=\n)/g, '$1');
+  return text
+    .split(/(```[\s\S]*?```)/g)
+    .map((part) =>
+      part.startsWith('```')
+        ? part
+        : part
+            .split(/(`[^`\n]+`)/g)
+            .map((piece) => (piece.startsWith('`') ? piece : cleanPlain(piece)))
+            .join(''),
+    )
+    .join('');
+}
+
 export async function handler(event) {
   if (event.httpMethod !== 'POST') {
     return json(405, { error: 'Method not allowed. Use POST.' });
@@ -488,6 +525,9 @@ export async function handler(event) {
     if (!message) {
       attempts.push(`${candidate}: Groq returned no message.`);
       continue;
+    }
+    if (typeof message.content === 'string') {
+      message.content = cleanAssistantText(message.content);
     }
     return json(200, { model: candidate, message, attempts });
   }
