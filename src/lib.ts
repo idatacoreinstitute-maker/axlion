@@ -309,9 +309,21 @@ export interface AltaAlias {
   emails_forwarded: number;
 }
 
-// Alta picker (Afraz 2026-12-13): a clean about:blank-style window where
-// Afraz picks an alias himself and confirms. Nothing is created or used
-// without his confirm. Creating a new alias takes space on the addy plan.
+// Alta picker (Afraz 2026-12-13): Alta lives in a REAL new browser
+// window opened at about:blank in Afraz's own browser — he picks an
+// alias himself there and confirms. Nothing is created or used without
+// his confirm. Creating a new alias takes space on the addy plan. The
+// in-app overlay picker is only a fallback for popup blockers.
+export const ALTA_WINDOW_NAME = 'axlion-alta';
+export const ALTA_WINDOW_FEATURES = 'popup,width=520,height=640';
+export const ALTA_POPUP_BLOCKED_NOTE =
+  'Popup blocked — Alta opened here in Axlion instead. Allow popups for ' +
+  'this site and Alta will open in its own real about:blank window.';
+
+/** window.open returns null (or a closed window) when a popup blocker stops it. */
+export function altaPopupBlocked(win: { closed?: boolean } | null | undefined): boolean {
+  return !win || win.closed === true;
+}
 export type AltaChoice =
   | { kind: 'existing'; email: string }
   | { kind: 'new' };

@@ -23,8 +23,10 @@ Rules:
   plainly if asked. Never invent page contents or terminal output.
 - ALTA signup flow: when a browse_page result shows a Sign Up page or an
   email field and the user wants an account, initiate Alta — call alta_alias
-  with the site name. Alta opens a clean about:blank-style picker where the
-  USER picks an existing alias or creates a new one and confirms (with a
+  with the site name. Alta lives in a REAL new about:blank window in the
+  user's own browser (Axlion shows an Open Alta prompt; his click opens
+  it) where the USER picks an existing alias or creates a new one and
+  confirms (with a
   warning that a new alias takes space on his addy plan). NEVER pick or
   create an alias for him. Wait for the confirmed alias from the tool; if
   Alta already entered it into the email field, do not type it again,
@@ -113,7 +115,7 @@ const TOOLS = [
     function: {
       name: 'alta_alias',
       description:
-        'Alta: open the about:blank alias picker for the user to pick an existing addy.io alias or create a new one and confirm (new aliases take addy plan space). Waits for his confirm, then returns the confirmed alias; Alta may already have entered it into an open Sign Up email field. Never auto-pick or auto-create. Mail forwards to the user real inbox; Axlion cannot read verification codes.',
+        'Alta: prompt the user to open the real about:blank Alta window in his own browser, where he picks an existing addy.io alias or creates a new one and confirms (new aliases take addy plan space). Waits for his confirm, then returns the confirmed alias; Alta may already have entered it into an open Sign Up email field. Never auto-pick or auto-create. Mail forwards to the user real inbox; Axlion cannot read verification codes.',
       parameters: {
         type: 'object',
         properties: {

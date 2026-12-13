@@ -3,11 +3,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   altaConfirmWarning,
+  altaPopupBlocked,
   altaSubmitSafe,
   canConfirmAlta,
   looksLikeSignupPage,
   ALTA_NEW_ALIAS_WARNING,
   ALTA_EXISTING_ALIAS_WARNING,
+  ALTA_POPUP_BLOCKED_NOTE,
+  ALTA_WINDOW_FEATURES,
+  ALTA_WINDOW_NAME,
 } from '../src/lib.ts';
 
 test('no choice cannot confirm, no warning', () => {
@@ -52,4 +56,18 @@ test('submit only when form looks email-only', () => {
   assert.equal(altaSubmitSafe({ text: 'Sign up with your email' }), true);
   assert.equal(altaSubmitSafe({ text: 'Email Password Create account' }), false);
   assert.equal(altaSubmitSafe(null), true);
+});
+
+test('Alta opens a real about:blank window; blocked popup falls back', () => {
+  assert.equal(ALTA_WINDOW_NAME, 'axlion-alta');
+  assert.match(ALTA_WINDOW_FEATURES, /popup/);
+  assert.match(ALTA_WINDOW_FEATURES, /width=520/);
+  assert.match(ALTA_WINDOW_FEATURES, /height=640/);
+  // window.open returns null / closed window when a blocker stops it.
+  assert.equal(altaPopupBlocked(null), true);
+  assert.equal(altaPopupBlocked(undefined), true);
+  assert.equal(altaPopupBlocked({ closed: true }), true);
+  assert.equal(altaPopupBlocked({ closed: false }), false);
+  assert.match(ALTA_POPUP_BLOCKED_NOTE, /Popup blocked/);
+  assert.match(ALTA_POPUP_BLOCKED_NOTE, /about:blank/);
 });

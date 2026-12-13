@@ -205,14 +205,24 @@ status/output parsing.
 ## Alta: signup email (addy.io aliases)
 
 Alta is Axlion's alt-signup flow, like OAuth but with an alias — and
-Afraz picks. When a `browse_page` result shows Sign Up / an email field,
-Axlion initiates Alta: a clean about:blank-style picker window opens
-listing his active addy.io aliases plus "Create new alias". He picks one
-and confirms, with a warning on the confirm step: creating a new alias
+Afraz picks. Alta lives in a **real new browser window at about:blank**
+in Afraz's own browser (`window.open('about:blank', 'axlion-alta',
+'popup,width=520,height=640')`), not an in-app overlay. When a
+`browse_page` result shows Sign Up / an email field, Axlion initiates
+Alta: because that trigger is not a user gesture, Axlion shows an
+"Open Alta" prompt and his click opens the real about:blank window
+(popup blockers require the gesture). The Alta button in Email · Alta
+opens it directly. The picker renders into that window listing his
+active addy.io aliases plus "Create new alias". He picks one and
+confirms, with a warning on the confirm step: creating a new alias
 takes space on his addy plan (free: 10 shared-domain aliases, 10MB of
 forwarded mail/month); using an existing alias takes no new space.
 Nothing is created or used without his confirm, and Axlion never picks
-for him. Cancel stops Alta.
+for him. Confirm closes the Alta window and returns to Axlion; Cancel
+(or closing the Alta window) stops Alta. If a popup blocker stops the
+real window, Alta falls back to the in-app overlay picker with a
+"Popup blocked" note — allow popups for the site to get the real
+about:blank window.
 
 After he confirms: if a Sign Up page is open in the Browser, Axlion
 enters the confirmed alias into the email field automatically (submits
@@ -228,8 +238,11 @@ claims an account exists until the site confirms it.
   with `ADDY_API_KEY` bearer, server-side only. Missing key returns an exact
   503 naming `ADDY_API_KEY`. Only id/email/active/description/forwarded
   counts are returned; the key is never returned or logged.
-- AstraOS **Email · Alta** window is the same about:blank picker, with
-  the staged alias and full alias list below.
+- AstraOS **Email · Alta** window manages aliases (staged alias, full
+  alias list) and has the "Open Alta window" button; the picker itself
+  lives in the real about:blank window. On iOS Safari `window.open`
+  may open a tab instead of a popup and focus return is best-effort —
+  untested on device.
 - Honest limits: mail forwards to Afraz's real inbox — Axlion cannot read
   verification codes itself. Free addy forwards 10MB/month, no replies.
   Some sites block alias domains; that error is reported exactly.

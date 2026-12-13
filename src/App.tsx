@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ALTA_EMAIL_SELECTOR,
+  ALTA_POPUP_BLOCKED_NOTE,
+  ALTA_WINDOW_FEATURES,
+  ALTA_WINDOW_NAME,
+  altaPopupBlocked,
   BROWSER_VIEWPORT,
   GROQ_MODELS,
   GROLO_LENGTHS,
@@ -109,11 +113,18 @@ export default function App() {
   const [aliasesError, setAliasesError] = useState<string | null>(null);
   const [aliasDescription, setAliasDescription] = useState('');
   const [copiedAlias, setCopiedAlias] = useState<string | null>(null);
-  // Alta picker: clean about:blank-style window. Afraz picks an alias and
-  // confirms (with the addy-space warning) — nothing is created or used
-  // without his confirm. A confirmed alias is staged, then entered into
-  // an open Sign Up page's email field automatically.
+  // Alta picker: lives in a REAL new browser window at about:blank in
+  // Afraz's own browser (Afraz 2026-12-13 correction). He picks an alias
+  // there and confirms (with the addy-space warning) — nothing is
+  // created or used without his confirm. A confirmed alias is staged,
+  // then entered into an open Sign Up page's email field automatically.
+  // altaOpen = in-app overlay, ONLY the popup-blocked fallback.
+  // altaPrompt = AI asked for Alta without a user gesture, so Axlion
+  // shows an "Open Alta" button; his click is the gesture popup
+  // blockers require.
   const [altaOpen, setAltaOpen] = useState(false);
+  const [altaPrompt, setAltaPrompt] = useState<string | null>(null);
+  const [altaFallbackNote, setAltaFallbackNote] = useState<string | null>(null);
   const [altaSite, setAltaSite] = useState('');
   const [altaChoice, setAltaChoice] = useState<AltaChoice | null>(null);
   const [altaStage, setAltaStage] = useState<'pick' | 'confirm' | 'done'>('pick');
@@ -125,6 +136,10 @@ export default function App() {
   const altaResolverRef = useRef<
     ((result: { email: string; entered: boolean } | null) => void) | null
   >(null);
+  const altaWindowRef = useRef<Window | null>(null);
+  const altaWindowPollRef = useRef<number | null>(null);
+  const altaSettledRef = useRef(true);
+  const aliasesRef = useRef<AltaAlias[]>([]);
   // Direct one-touch interaction (Afraz 2026-12-13: "let me go IN let me
   // tap, type, with one touch not buttons to do it"). No scroll buttons,
   // no type field/buttons: tap the head = click, swipe = scroll, typing
@@ -664,7 +679,7 @@ export default function App() {
   // onBeforeInput (that is also the iOS software-keyboard path), so this
   // listener skips it to avoid double-typing.
   useEffect(() => {
-    if (view === 'email') { void loadAliases(); }
+    if (view === 'email') { void loadAliases().catch(() => null); }
     if (view !== 'browser') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -691,82 +706,150 @@ export default function App() {
   }, [view]);
 
 
-  async function loadAliases() {
+  async function loadAliases(): Promise<AltaAlias[]> {
     setAliasesLoading(true); setAliasesError(null);
     try {
       const data = await callFunction<{ aliases: AltaAlias[] }>('aliases');
+      aliasesRef.current = data.aliases;
       setAliases(data.aliases);
+      return data.aliases;
     } catch (err) {
       setAliasesError(err instanceof Error ? err.message : String(err));
+      throw err;
     } finally { setAliasesLoading(false); }
   }
 
-  function openAlta(site: string) {
+  function settleAlta(result: { email: string; entered: boolean } | null) {
+    if (altaSettledRef.current && !altaResolverRef.current) return;
+    altaSettledRef.current = true;
+    if (altaWindowPollRef.current !== null) {
+      window.clearInterval(altaWindowPollRef.current);
+      altaWindowPollRef.current = null;
+    }
+    altaResolverRef.current?.(result);
+    altaResolverRef.current = null;
+  }
+
+  function closeAltaWindow() {
+    const win = altaWindowRef.current;
+    altaWindowRef.current = null;
+    if (win && !win.closed) win.close();
+  }
+
+  // Alta lives in a REAL new window at about:blank in Afraz's browser.
+  // Must be called from a user gesture (Alta button / Open Alta prompt)
+  // or popup blockers kill it; AI-triggered Alta shows the prompt first.
+  // Blocked popup -> honest in-app overlay fallback with a note.
+  function openAlta(site: string, fromGesture: boolean) {
     setAltaSite(site);
     setAliasDescription(site);
     setAltaChoice(null);
     setAltaStage('pick');
     setAltaNotice(null);
-    setAltaOpen(true);
-    void loadAliases();
+    setAltaFallbackNote(null);
+    altaSettledRef.current = false;
+    if (!fromGesture) {
+      setAltaPrompt(site || 'Axlion signup');
+      return;
+    }
+    setAltaPrompt(null);
+    const win = window.open('about:blank', ALTA_WINDOW_NAME, ALTA_WINDOW_FEATURES);
+    if (altaPopupBlocked(win) || !win) {
+      setAltaFallbackNote(ALTA_POPUP_BLOCKED_NOTE);
+      setAltaOpen(true);
+      void loadAliases().catch(() => null);
+      return;
+    }
+    setAltaOpen(false);
+    altaWindowRef.current = win;
+    renderAltaWindow(win, site, null, null);
+    win.focus();
+    // Afraz closing the Alta window himself = cancel.
+    if (altaWindowPollRef.current !== null) window.clearInterval(altaWindowPollRef.current);
+    altaWindowPollRef.current = window.setInterval(() => {
+      if (win.closed && !altaSettledRef.current) {
+        altaWindowRef.current = null;
+        settleAlta(null);
+      }
+    }, 500);
+    void loadAliases()
+      .then((list) => { if (!win.closed) renderAltaWindow(win, site, list, null); })
+      .catch((err: unknown) => {
+        if (!win.closed) {
+          renderAltaWindow(win, site, [], err instanceof Error ? err.message : String(err));
+        }
+      });
   }
 
   function cancelAlta() {
     setAltaOpen(false);
+    setAltaPrompt(null);
     setAltaStage('pick');
     setAltaChoice(null);
-    altaResolverRef.current?.(null);
-    altaResolverRef.current = null;
+    closeAltaWindow();
+    settleAlta(null);
   }
 
-  // After Afraz confirms: create the alias only if he picked "new", stage
-  // it, and if a Sign Up page is open in the Browser, enter it into the
-  // email field right away (submit only when the form looks email-only).
+  // Create (only if he picked "new") + stage the confirmed alias.
+  async function stageConfirmedAlias(
+    choice: AltaChoice, description: string, site: string,
+  ): Promise<AltaAlias> {
+    let alias: AltaAlias;
+    if (choice.kind === 'new') {
+      const data = await callFunction<{ alias: AltaAlias }>('aliases', {
+        method: 'POST',
+        body: { description: description.trim() || site || 'Axlion signup' },
+      });
+      alias = data.alias;
+      aliasesRef.current = [alias, ...aliasesRef.current];
+      setAliases(aliasesRef.current);
+    } else {
+      const found = aliasesRef.current.find((a) => a.email === choice.email && a.active);
+      if (!found) throw new Error('That alias is no longer active. Pick another.');
+      alias = found;
+    }
+    stagedAliasRef.current = alias;
+    setStagedAlias(alias);
+    return alias;
+  }
+
+  // After confirm: if a Sign Up page is open in the Browser, enter the
+  // alias into the email field right away (submit only when the form
+  // looks email-only). Otherwise it stays staged for the next Sign Up.
+  async function enterStagedAlias(alias: AltaAlias): Promise<boolean> {
+    const page = browserResultRef.current;
+    if (looksLikeSignupPage(page) && page) {
+      go('browser');
+      await runBrowse({
+        url: page.url,
+        action: 'type',
+        selector: ALTA_EMAIL_SELECTOR,
+        text: alias.email,
+        submit: altaSubmitSafe(page),
+        scrollY: page.scrollY,
+      });
+      setAltaNotice(
+        `Entered ${alias.email} into the Sign Up email field. ` +
+          'Now the verification code / password step is yours.',
+      );
+      return true;
+    }
+    setAltaNotice(
+      `${alias.email} is ready — open a Sign Up page and Axlion will enter it.`,
+    );
+    return false;
+  }
+
+  // In-app overlay confirm (popup-blocked fallback path).
   async function confirmAlta() {
-    if (!canConfirmAlta(altaChoice) || altaBusy) return;
+    if (!altaChoice || !canConfirmAlta(altaChoice) || altaBusy) return;
     setAltaBusy(true);
     setAliasesError(null);
     try {
-      let alias: AltaAlias;
-      if (altaChoice?.kind === 'new') {
-        const data = await callFunction<{ alias: AltaAlias }>('aliases', {
-          method: 'POST',
-          body: { description: aliasDescription.trim() || altaSite || 'Axlion signup' },
-        });
-        alias = data.alias;
-        setAliases((prev) => [alias, ...prev]);
-      } else {
-        const found = aliases.find((a) => a.email === altaChoice?.email && a.active);
-        if (!found) throw new Error('That alias is no longer active. Pick another.');
-        alias = found;
-      }
-      stagedAliasRef.current = alias;
-      setStagedAlias(alias);
-      let entered = false;
-      const page = browserResultRef.current;
-      if (looksLikeSignupPage(page) && page) {
-        go('browser');
-        await runBrowse({
-          url: page.url,
-          action: 'type',
-          selector: ALTA_EMAIL_SELECTOR,
-          text: alias.email,
-          submit: altaSubmitSafe(page),
-          scrollY: page.scrollY,
-        });
-        entered = true;
-        setAltaNotice(
-          `Entered ${alias.email} into the Sign Up email field. ` +
-            'Now the verification code / password step is yours.',
-        );
-      } else {
-        setAltaNotice(
-          `${alias.email} is ready — open a Sign Up page and Axlion will enter it.`,
-        );
-      }
+      const alias = await stageConfirmedAlias(altaChoice, aliasDescription, altaSite);
+      const entered = await enterStagedAlias(alias);
       setAltaStage('done');
-      altaResolverRef.current?.({ email: alias.email, entered });
-      altaResolverRef.current = null;
+      settleAlta({ email: alias.email, entered });
     } catch (err) {
       setAliasesError(err instanceof Error ? err.message : String(err));
       setAltaStage('pick');
@@ -775,12 +858,171 @@ export default function App() {
     }
   }
 
+  // Render the picker INTO the real about:blank window. DOM is built
+  // from the opener (about:blank inherits this origin), text via
+  // textContent only, inline styles, no external assets. Confirm
+  // resolves back here, closes the Alta window, then Axlion enters
+  // the alias in the main window. Cancel / closing the window cancels.
+  function renderAltaWindow(
+    win: Window, site: string, list: AltaAlias[] | null, loadError: string | null,
+  ) {
+    const doc = win.document;
+    doc.open();
+    doc.write(
+      '<!doctype html><html><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>Alta — pick an alias</title><style>' +
+      'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;' +
+      'background:#fff;color:#1c1c1e;margin:0;padding:2rem 1.25rem;line-height:1.5}' +
+      'main{max-width:480px;margin:0 auto}' +
+      '.url{font-family:ui-monospace,Menlo,monospace;color:#6b6b70;font-size:.85rem;' +
+      'border:1px solid #e3e3e6;border-radius:999px;padding:.45rem .9rem;display:inline-block}' +
+      'h1{font-size:1.4rem;margin:1.25rem 0 .5rem}.muted{color:#6b6b70}' +
+      '.opt{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;border:1px solid #e3e3e6;' +
+      'border-radius:14px;padding:.85rem 1rem;margin:.6rem 0;cursor:pointer;background:#fafafa}' +
+      '.opt.sel{border-color:#4a7dff;background:#eef3ff}.email{font-weight:600;word-break:break-all}' +
+      '.warn{border:1px solid #e8d9a8;background:#fdf6e0;border-radius:14px;padding:.85rem 1rem}' +
+      '.err{color:#b3261e}.actions{display:flex;gap:.6rem;justify-content:flex-end;' +
+      'margin-top:1.25rem;flex-wrap:wrap}' +
+      'button{font:inherit;border-radius:999px;padding:.6rem 1.2rem;cursor:pointer;' +
+      'border:1px solid #e3e3e6;background:#fff}button:disabled{opacity:.45;cursor:default}' +
+      '.primary{background:#1c1c1e;color:#fff;border-color:#1c1c1e}' +
+      'input[type=text]{font:inherit;width:100%;box-sizing:border-box;padding:.7rem .9rem;' +
+      'border:1px solid #e3e3e6;border-radius:12px;margin:.4rem 0}' +
+      '</style></head><body><main id="alta"></main></body></html>',
+    );
+    doc.close();
+    const root = doc.getElementById('alta');
+    if (!root) return;
+    let choice: AltaChoice | null = null;
+    let description = site;
+    let stage: 'pick' | 'confirm' = 'pick';
+    let busy = false;
+    let error = loadError;
+
+    const el = (tag: string, text?: string, cls?: string) => {
+      const node = doc.createElement(tag);
+      if (text) node.textContent = text;
+      if (cls) node.className = cls;
+      return node;
+    };
+
+    const render = () => {
+      root.replaceChildren();
+      root.append(el('p', 'about:blank · Alta', 'url'));
+      root.append(el('h1', 'Alta — pick an alias'));
+      root.append(el('p',
+        (site ? `For signing up on ${site}. ` : '') +
+        'You pick, you confirm — nothing is created or entered without your confirm.',
+        'muted'));
+      if (error) {
+        const errNode = el('p', error, 'err');
+        errNode.setAttribute('role', 'alert');
+        root.append(errNode);
+      }
+      if (list === null) {
+        root.append(el('p', 'Loading aliases…', 'muted'));
+        return;
+      }
+      if (stage === 'confirm' && choice) {
+        root.append(el('p', choice.kind === 'new' ? 'Create a new alias' : choice.email, 'email'));
+        const warn = el('p', altaConfirmWarning(choice) ?? '', 'warn');
+        warn.setAttribute('role', 'alert');
+        root.append(warn);
+        const actions = el('div', undefined, 'actions');
+        const back = el('button', 'Back') as HTMLButtonElement;
+        back.disabled = busy;
+        back.onclick = () => { stage = 'pick'; render(); };
+        const cancel = el('button', 'Cancel') as HTMLButtonElement;
+        cancel.disabled = busy;
+        cancel.onclick = () => cancelAlta();
+        const confirm = el('button', busy ? 'Working…' : 'Confirm', 'primary') as HTMLButtonElement;
+        confirm.disabled = busy || !canConfirmAlta(choice);
+        confirm.onclick = () => { void confirmFromWindow(); };
+        actions.append(back, cancel, confirm);
+        root.append(actions);
+        return;
+      }
+      const active = list.filter((a) => a.active);
+      for (const a of active) {
+        const label = el('label', undefined,
+          `opt${choice?.kind === 'existing' && choice.email === a.email ? ' sel' : ''}`);
+        const radio = doc.createElement('input');
+        radio.type = 'radio'; radio.name = 'alta-alias';
+        radio.checked = choice?.kind === 'existing' && choice.email === a.email;
+        radio.onchange = () => { choice = { kind: 'existing', email: a.email }; render(); };
+        label.append(radio, el('span', a.email, 'email'),
+          el('span', `${a.description || 'existing alias'} · no new addy space`, 'muted'));
+        root.append(label);
+      }
+      const newLabel = el('label', undefined, `opt${choice?.kind === 'new' ? ' sel' : ''}`);
+      const newRadio = doc.createElement('input');
+      newRadio.type = 'radio'; newRadio.name = 'alta-alias';
+      newRadio.checked = choice?.kind === 'new';
+      newRadio.onchange = () => { choice = { kind: 'new' }; render(); };
+      newLabel.append(newRadio, el('span', 'Create new alias', 'email'),
+        el('span', 'takes space on your addy plan', 'muted'));
+      root.append(newLabel);
+      if (choice?.kind === 'new') {
+        const input = doc.createElement('input');
+        input.type = 'text'; input.value = description;
+        input.placeholder = 'What is this alias for? (optional)';
+        input.setAttribute('aria-label', 'Alias description');
+        input.oninput = () => { description = input.value; };
+        root.append(input);
+      }
+      const actions = el('div', undefined, 'actions');
+      const cancel = el('button', 'Cancel') as HTMLButtonElement;
+      cancel.onclick = () => cancelAlta();
+      const confirm = el('button', 'Confirm', 'primary') as HTMLButtonElement;
+      confirm.disabled = !canConfirmAlta(choice);
+      confirm.onclick = () => { stage = 'confirm'; render(); };
+      actions.append(cancel, confirm);
+      root.append(actions);
+    };
+
+    const confirmFromWindow = async () => {
+      if (!choice || busy) return;
+      busy = true; error = null; render();
+      let staged: AltaAlias | null = null;
+      try {
+        const alias = await stageConfirmedAlias(choice, description, site);
+        staged = alias;
+        // Confirm done: close Alta, back to Axlion, enter the alias.
+        closeAltaWindow();
+        const entered = await enterStagedAlias(alias);
+        setAltaStage('done');
+        settleAlta({ email: alias.email, entered });
+      } catch (err) {
+        if (staged) {
+          // Alias confirmed + staged; only entering it failed. Resolve
+          // with entered:false instead of hanging or faking a cancel.
+          setAliasesError(err instanceof Error ? err.message : String(err));
+          setAltaNotice(
+            `${staged.email} is ready — entering it failed, so type it into ` +
+              'the Sign Up email field or reopen the page and Axlion will enter it.',
+          );
+          setAltaStage('done');
+          settleAlta({ email: staged.email, entered: false });
+          return;
+        }
+        busy = false;
+        error = err instanceof Error ? err.message : String(err);
+        stage = 'pick';
+        if (!win.closed) render();
+      }
+    };
+
+    render();
+  }
+
   function renderAltaPicker() {
     const active = aliases.filter((a) => a.active);
     return (
       <div className="alta-blank">
         <p className="alta-blank-url">about:blank · Alta</p>
         <h2>Alta — pick an alias</h2>
+        {altaFallbackNote && <p className="alta-warning" role="alert">{altaFallbackNote}</p>}
         <p className="muted">
           {altaSite
             ? `For signing up${altaSite ? ` on ${altaSite}` : ''}. You pick, you confirm — `
@@ -941,8 +1183,10 @@ export default function App() {
       }
 
       case 'alta_alias': {
-        // Alta: open the about:blank picker and WAIT for Afraz to pick +
-        // confirm (with the addy-space warning). Never auto-create, never
+        // Alta: WAIT for Afraz to pick + confirm in the real about:blank
+        // Alta window (with the addy-space warning). This tool call is
+        // not a user gesture, so openAlta shows an "Open Alta" prompt;
+        // his click opens the real window. Never auto-create, never
         // pick for him. A previously confirmed staged alias returns as-is.
         const site = String(args.site || 'Axlion signup').slice(0, 100);
         if (stagedAliasRef.current) {
@@ -953,7 +1197,7 @@ export default function App() {
         const confirmed = await new Promise<{ email: string; entered: boolean } | null>(
           (resolve) => {
             altaResolverRef.current = resolve;
-            openAlta(site);
+            openAlta(site, false);
           },
         );
         if (!confirmed) {
@@ -1326,6 +1570,27 @@ export default function App() {
       {altaOpen && view !== 'email' && (
         <div className="alta-overlay" role="dialog" aria-modal="true" aria-label="Alta — pick an alias">
           <section className="panel alta-panel">{renderAltaPicker()}</section>
+        </div>
+      )}
+      {altaPrompt && !altaOpen && (
+        <div className="alta-prompt" role="dialog" aria-label="Open Alta">
+          <p>
+            <strong>Alta</strong> — pick an alias for signing up
+            {altaPrompt !== 'Axlion signup' ? ` on ${altaPrompt}` : ''}. Alta opens in a
+            real new about:blank window.
+          </p>
+          <div className="alta-actions">
+            <button className="ghost-button" type="button" onClick={cancelAlta}>
+              Cancel
+            </button>
+            <button
+              className="primary-button"
+              type="button"
+              onClick={() => openAlta(altaPrompt, true)}
+            >
+              Open Alta
+            </button>
+          </div>
         </div>
       )}
 
@@ -1852,7 +2117,31 @@ export default function App() {
         {view === 'email' && (
           <div className="panel-scroll">
             <section className="panel alta-panel">
-              {renderAltaPicker()}
+              <h2>Email · Alta</h2>
+              <p className="muted">
+                Alta lives in a real new about:blank window in your browser:
+                you pick an alias there, confirm (new aliases take space on
+                your addy plan), and Axlion enters it into the Sign Up email
+                field. This window manages your aliases.
+              </p>
+              {aliasesError && <p className="error-note" role="alert">{aliasesError}</p>}
+              {altaOpen ? renderAltaPicker() : (
+                <div className="alta-actions">
+                  <button
+                    className="primary-button"
+                    type="button"
+                    onClick={() => openAlta('', true)}
+                  >
+                    Open Alta window
+                  </button>
+                </div>
+              )}
+              {stagedAlias && (
+                <>
+                  <p className="alta-staged">{stagedAlias.email}</p>
+                  {altaNotice && <p className="muted">{altaNotice}</p>}
+                </>
+              )}
               <p className="muted small">
                 Mail forwards to your real inbox — Axlion cannot read verification
                 codes itself, so after entering the alias it stops and asks you for

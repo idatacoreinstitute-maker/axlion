@@ -348,7 +348,15 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .alias-email { font-weight: 600; word-break: break-all; }
 .alias-sub { flex: 2; min-width: 180px; font-size: 0.9rem; }
 
-/* Alta picker: clean about:blank-style window, pick + confirm */
+/* Alta: real about:blank window is primary; overlay is popup-blocked
+   fallback, prompt banner supplies the user gesture for AI-triggered Alta */
+.alta-prompt {
+  position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);
+  z-index: 60; width: min(520px, calc(100vw - 2rem)); background: #fff;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 12px 40px rgba(0,0,0,0.14); padding: 1rem 1.25rem;
+}
+.alta-prompt p { margin: 0; line-height: 1.55; }
 .alta-overlay {
   position: fixed; inset: 0; z-index: 60; background: rgba(255,255,255,0.92);
   display: flex; align-items: flex-start; justify-content: center;
