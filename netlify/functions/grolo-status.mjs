@@ -10,7 +10,7 @@ export async function handler(event) {
   if (event.httpMethod !== 'GET') {
     return json(405, { error: 'Method not allowed. Use GET.' });
   }
-  const blocked = accessGate(event);
+  const blocked = await accessGate(event);
   if (blocked) return blocked;
   const jobId = event.queryStringParameters?.jobId || '';
   if (!jobId) {

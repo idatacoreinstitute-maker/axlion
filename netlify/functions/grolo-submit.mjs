@@ -49,7 +49,7 @@ export async function handler(event) {
   if (event.httpMethod !== 'POST') {
     return json(405, { error: 'Method not allowed. Use POST.' });
   }
-  const blocked = accessGate(event);
+  const blocked = await accessGate(event);
   if (blocked) return blocked;
   const body = parseBody(event);
   if (!body) return json(400, { error: 'Request body must be valid JSON.' });

@@ -60,7 +60,7 @@ variables**, then redeploy.
    | `GROQ_API_KEY` | Chat/tool models |
    | `ELEVENLABS_API_KEY` | Character voice, spoken replies |
    | `KAGGLE_API_TOKEN` | Grolo notebook runs (or `KAGGLE_USERNAME` + `KAGGLE_KEY` instead) |
-   | `AXLION_ACCESS_CODE` | Optional, recommended: a code only you know. When set, chat/voice/Grolo require it (app asks once per browser), so strangers who find the public site cannot spend your Groq/ElevenLabs credits |
+   | `AXLION_ACCESS_CODE` | **Required.** Security code only authorized people know. Axlion shows a lock screen before the first message; chat/voice/Grolo require the code. If it is not set, Axlion stays locked with a setup message — it never opens silently. Set it in Vercel env vars and redeploy. Never put the code in the repo or chat |
 
 Then open **Settings** or **Model Cluster** in Axlion — the names-only
 status panel shows present/missing for each secret. Live-test order:

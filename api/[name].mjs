@@ -3,6 +3,7 @@
 // hosts (Netlify redirects /api/* to /.netlify/functions/*, see netlify.toml).
 // Secrets come from the host's environment variables only — never from code.
 import { handler as status } from '../netlify/functions/status.mjs';
+import { handler as verify } from '../netlify/functions/verify.mjs';
 import { handler as chat } from '../netlify/functions/chat.mjs';
 import { handler as voice } from '../netlify/functions/voice.mjs';
 import { handler as groloSubmit } from '../netlify/functions/grolo-submit.mjs';
@@ -10,6 +11,7 @@ import { handler as groloStatus } from '../netlify/functions/grolo-status.mjs';
 
 const HANDLERS = {
   status,
+  verify,
   chat,
   voice,
   'grolo-submit': groloSubmit,

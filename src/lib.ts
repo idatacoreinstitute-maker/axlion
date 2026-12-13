@@ -138,6 +138,56 @@ export const BACKEND_UNREACHABLE_MESSAGE =
   'ELEVENLABS_API_KEY, KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY). ' +
   'No reply was faked.';
 
+/** Fired when the stored security code stops working: App shows the lock screen. */
+export const LOCK_EVENT = 'axlion:lock';
+
+export function getStoredAccessCode(): string {
+  return load<string>('accessCode', '');
+}
+
+export function clearAccessCode(): void {
+  try {
+    localStorage.removeItem(PREFIX + 'accessCode');
+  } catch {
+    // ignore
+  }
+}
+
+export interface VerifyResult {
+  ok: boolean;
+  codeConfigured: boolean;
+  error?: string;
+}
+
+/**
+ * Check a security code against the server. Stores it in this browser
+ * only after the server says ok. Wrong code / not-configured / unreachable
+ * all return ok:false with an exact error — Axlion stays locked.
+ */
+export async function verifyAccessCode(code: string): Promise<VerifyResult> {
+  let res: Response;
+  let data: VerifyResult;
+  try {
+    res = await fetch('/api/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    data = (await res.json()) as VerifyResult;
+  } catch {
+    return { ok: false, codeConfigured: true, error: BACKEND_UNREACHABLE_MESSAGE };
+  }
+  if (res.ok && data.ok) {
+    save('accessCode', code);
+    return { ok: true, codeConfigured: true };
+  }
+  return {
+    ok: false,
+    codeConfigured: data.codeConfigured !== false,
+    error: data.error || 'Wrong security code.',
+  };
+}
+
 /** POST/GET a backend function (/api/* on Vercel or Netlify) and return parsed JSON, or throw an exact error. */
 export async function callFunction<T>(
   name: string,
@@ -166,13 +216,15 @@ export async function callFunction<T>(
       throw new Error(BACKEND_UNREACHABLE_MESSAGE);
     }
   };
-  let { res, data } = await attempt();
-  if (res.status === 401 && (data as { codeRequired?: boolean })?.codeRequired) {
-    const entered = window.prompt('Enter your Axlion access code:');
-    if (entered) {
-      save('accessCode', entered.trim());
-      ({ res, data } = await attempt());
-    }
+  const { res, data } = await attempt();
+  if (
+    (res.status === 401 || res.status === 503) &&
+    (data as { codeRequired?: boolean })?.codeRequired
+  ) {
+    // Stored code no longer works (or server code not set): clear it and
+    // send the app back to the lock screen. No window.prompt anymore.
+    clearAccessCode();
+    window.dispatchEvent(new CustomEvent(LOCK_EVENT));
   }
   if (!res.ok) {
     const message =

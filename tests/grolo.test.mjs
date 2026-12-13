@@ -151,12 +151,13 @@ test('getGroloJobStatus: done returns audio mp4 url', async () => {
 // ---- handler tests with stubbed fetch + fake env ----
 
 function setEnv(vars) {
+  vars = { AXLION_ACCESS_CODE: 'test-code', ...vars };
   for (const k of ['GROQ_API_KEY', 'ELEVENLABS_API_KEY', 'KAGGLE_API_TOKEN', 'KAGGLE_USERNAME', 'KAGGLE_KEY', 'AXLION_ACCESS_CODE']) {
     if (vars[k]) process.env[k] = vars[k];
     else delete process.env[k];
   }
 }
-const post = (body) => ({ httpMethod: 'POST', headers: {}, body: JSON.stringify(body) });
+const post = (body) => ({ httpMethod: 'POST', headers: { 'x-axlion-access-code': 'test-code' }, body: JSON.stringify(body) });
 
 test('submit: 25s rejected with exact message, no fetch', async () => {
   setEnv({ KAGGLE_API_TOKEN: 'test-token', ELEVENLABS_API_KEY: 'test-key' });
@@ -223,7 +224,7 @@ test('submit: full mocked flow pulls, speaks, pushes private GPU version', async
 
 test('status handler: bad job id and wired flag', async () => {
   setEnv({ KAGGLE_API_TOKEN: 'test-token' });
-  const bad = await status({ httpMethod: 'GET', headers: {}, queryStringParameters: { jobId: 'nope' } });
+  const bad = await status({ httpMethod: 'GET', headers: { 'x-axlion-access-code': 'test-code' }, queryStringParameters: { jobId: 'nope' } });
   assert.equal(bad.statusCode, 400);
   const app = await appStatus({ httpMethod: 'GET', headers: {} });
   assert.equal(JSON.parse(app.body).grolo.kaggleSubmissionWired, true);

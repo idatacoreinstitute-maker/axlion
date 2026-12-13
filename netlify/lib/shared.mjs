@@ -47,24 +47,49 @@ export function secretStatus(env = process.env) {
   };
 }
 
+export const SECURITY_CODE_NOT_SET_MESSAGE =
+  'Security code not set yet — add AXLION_ACCESS_CODE in Vercel env vars and redeploy.';
+
+/** Constant-time code comparison (hash first so lengths never leak). */
+export async function codesEqual(sent, expected) {
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(String(sent ?? ''))),
+    crypto.subtle.digest('SHA-256', enc.encode(String(expected ?? ''))),
+  ]);
+  const av = new Uint8Array(a);
+  const bv = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < av.length; i++) diff |= av[i] ^ bv[i];
+  return diff === 0;
+}
+
 /**
- * Optional access gate for credit-spending endpoints. The Netlify site URL
- * is public, so without this anyone who finds it could burn Groq /
- * ElevenLabs credits through chat + voice. If AXLION_ACCESS_CODE is set in
- * Netlify, requests must send it as the x-axlion-access-code header (the
- * app asks once and stores it in this browser only). If it is not set, the
- * endpoints stay open exactly as before.
- * Returns a 401 json response when blocked, or null when allowed.
+ * Security-code gate for credit-spending endpoints. Axlion is for
+ * authorized people only: the app shows a lock screen before the first
+ * message, and chat/voice/Grolo require the code as the
+ * x-axlion-access-code header. Fail-closed: if AXLION_ACCESS_CODE is not
+ * set on the server, endpoints stay locked with an exact setup message —
+ * the app never silently opens.
+ * Returns a json response when blocked, or null when allowed.
+ * Note: async (constant-time compare) — callers must await.
  */
-export function accessGate(event, env = process.env) {
+export async function accessGate(event, env = process.env) {
   const code = env.AXLION_ACCESS_CODE;
-  if (!code) return null;
+  if (!code) {
+    return json(503, {
+      error: SECURITY_CODE_NOT_SET_MESSAGE,
+      codeRequired: true,
+      codeConfigured: false,
+    });
+  }
   const headers = event.headers || {};
   const sent = headers['x-axlion-access-code'] || headers['X-Axlion-Access-Code'];
-  if (sent === code) return null;
+  if (sent && (await codesEqual(sent, code))) return null;
   return json(401, {
-    error: 'Axlion access code required.',
+    error: 'Wrong security code.',
     codeRequired: true,
+    codeConfigured: true,
   });
 }
 

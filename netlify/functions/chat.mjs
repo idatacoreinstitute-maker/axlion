@@ -258,7 +258,7 @@ export async function handler(event) {
       return out;
     });
 
-  const blocked = accessGate(event);
+  const blocked = await accessGate(event);
   if (blocked) return blocked;
   if (!process.env.GROQ_API_KEY) return missingSecret('GROQ_API_KEY');
 

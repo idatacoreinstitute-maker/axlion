@@ -4,8 +4,12 @@ import {
   GROLO_LENGTHS,
   GROLO_MAX_DURATION_SECONDS,
   GROLO_OVER_LIMIT_MESSAGE,
+  LOCK_EVENT,
   callFunction,
+  clearAccessCode,
   extrudePolygon,
+  getStoredAccessCode,
+  verifyAccessCode,
   load,
   save,
   uid,
@@ -61,6 +65,14 @@ export default function App() {
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
 
+  // Security-code gate: lock screen before the first message, authorized
+  // people only. 'checking' while a stored code is verified silently.
+  const [gate, setGate] = useState<'checking' | 'locked' | 'unlocked'>('checking');
+  const [gateCode, setGateCode] = useState('');
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [gateSetup, setGateSetup] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+
   // Grolo composer
   const [groloPrompt, setGroloPrompt] = useState('');
   const [groloLength, setGroloLength] = useState<number>(10);
@@ -108,8 +120,55 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+    if (gate === 'unlocked') void refreshStatus();
+  }, [refreshStatus, gate]);
+
+  // On load: verify stored code silently; no stored code still probes the
+  // server so a not-configured server shows the exact setup message and
+  // stays locked instead of silently opening.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const stored = getStoredAccessCode();
+      const result = await verifyAccessCode(stored);
+      if (cancelled) return;
+      if (result.ok) {
+        setGate('unlocked');
+      } else {
+        if (stored) clearAccessCode();
+        setGate('locked');
+        if (!result.codeConfigured) setGateSetup(result.error ?? null);
+        else if (stored) setGateError('Wrong security code.');
+      }
+    })();
+    const onLock = () => {
+      setGate('locked');
+      setGateError('Wrong security code.');
+    };
+    window.addEventListener(LOCK_EVENT, onLock);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(LOCK_EVENT, onLock);
+    };
+  }, []);
+
+  async function unlock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!gateCode.trim() || unlocking) return;
+    setUnlocking(true);
+    setGateError(null);
+    const result = await verifyAccessCode(gateCode.trim());
+    setUnlocking(false);
+    if (result.ok) {
+      setGateCode('');
+      setGateSetup(null);
+      setGate('unlocked');
+    } else if (!result.codeConfigured) {
+      setGateSetup(result.error ?? null);
+    } else {
+      setGateError(result.error ?? 'Wrong security code.');
+    }
+  }
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? null;
 
@@ -694,6 +753,47 @@ export default function App() {
         'server-side, pushes a private Kaggle GPU run, and polls for the finished clip.',
     },
   ];
+
+  if (gate !== 'unlocked') {
+    return (
+      <div className="gate">
+        <form className="gate-card" onSubmit={unlock}>
+          <div className="brand gate-brand">Axlion</div>
+          <h1 className="gate-title">Enter security code</h1>
+          <p className="muted gate-sub">Authorized people only.</p>
+          {gate === 'checking' ? (
+            <p className="muted">Checking…</p>
+          ) : gateSetup ? (
+            <p className="error-note" role="alert">{gateSetup}</p>
+          ) : (
+            <>
+              <label className="field gate-field">
+                <span>Security code</span>
+                <input
+                  type="password"
+                  value={gateCode}
+                  onChange={(e) => setGateCode(e.target.value)}
+                  placeholder="Security code"
+                  autoComplete="current-password"
+                  autoFocus
+                />
+              </label>
+              {gateError && (
+                <p className="error-note" role="alert">{gateError}</p>
+              )}
+              <button
+                type="submit"
+                className="primary-button gate-unlock"
+                disabled={!gateCode.trim() || unlocking}
+              >
+                {unlocking ? 'Checking…' : 'Unlock'}
+              </button>
+            </>
+          )}
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="shell">
