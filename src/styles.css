@@ -413,6 +413,7 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 1rem 0;
 }
 .animatus-check { margin: 0; }
+.animatus-duration { margin: 0; min-width: 150px; }
 .animatus-effects {
   display: grid; grid-template-columns: 2fr 1fr 1fr 1fr;
   gap: 1rem; align-items: end; margin: 1rem 0;

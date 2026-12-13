@@ -196,3 +196,13 @@ test('sprite layout and starter project', () => {
   assert.equal(starter.ownerId, 'local:test');
   assert.ok(starter.frames[0].shapes.some((s) => s.text === 'Animatus'));
 });
+
+test('editing center and frames hidden by default, duration field replaces frame field', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(source, /useState\(false\).*editingCenterOpen|editingCenterOpen.*useState\(false\)/s);
+  assert.match(source, /Duration \(seconds\)/);
+  assert.match(source, /Editing center/);
+  assert.match(source, /\{editingCenterOpen && \(/);
+  assert.ok(!source.includes('{project.frames.length} frames ·'));
+});

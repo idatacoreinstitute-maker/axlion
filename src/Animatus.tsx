@@ -83,6 +83,8 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
   const [project, setProject] = useState<AnimProject>(() => loadProject(ownerId));
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // Editing center + frame strip stay hidden until Afraz opens them.
+  const [editingCenterOpen, setEditingCenterOpen] = useState(false);
   const [onion, setOnion] = useState(true);
   const [tool, setTool] = useState<Tool>('brush');
   const [color, setColor] = useState('#2f7d6b');
@@ -589,21 +591,8 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
               onChange={(e) => mutate({ ...project, title: e.target.value }, false)}
             />
           </label>
-          <label className="field">
-            <span>FPS</span>
-            <input
-              type="number" min={1} max={60} value={project.fps}
-              onChange={(e) => {
-                const fps = Math.max(1, Math.min(60, Number(e.target.value) || 12));
-                mutate({
-                  ...project, fps,
-                  frames: project.frames.map((f) => ({ ...f, durationMs: Math.round(1000 / fps) })),
-                }, false);
-              }}
-            />
-          </label>
           <span className="muted small">
-            {project.frames.length} frames · {totalSeconds}s loop · 1280×720
+            {totalSeconds}s loop · 1280×720
           </span>
         </div>
 
@@ -653,17 +642,48 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
           <button className="primary-button" onClick={() => setPlaying((p) => !p)}>
             {playing ? 'Pause' : 'Play'}
           </button>
-          <button className="ghost-button" onClick={() => setFrameIndex((i) => Math.max(0, i - 1))}>← Frame</button>
-          <span className="muted small">Frame {frameIndex + 1} / {project.frames.length}</span>
-          <button className="ghost-button" onClick={() => setFrameIndex((i) => Math.min(project.frames.length - 1, i + 1))}>Frame →</button>
-          <label className="check-field animatus-check">
-            <input type="checkbox" checked={onion} onChange={(e) => setOnion(e.target.checked)} />
-            Onion skin
+          <label className="field animatus-duration">
+            <span>Duration (seconds)</span>
+            <input
+              type="number" min={0.5} max={60} step={0.5} value={totalSeconds}
+              onChange={(e) => {
+                const targetSeconds = Math.max(0.5, Math.min(60, Number(e.target.value) || 0.5));
+                const currentMs = Math.max(1, totalDurationMs(project));
+                const scale = (targetSeconds * 1000) / currentMs;
+                mutate({
+                  ...project,
+                  frames: project.frames.map((f) => ({
+                    ...f,
+                    durationMs: Math.max(40, Math.min(10000, Math.round(f.durationMs * scale))),
+                  })),
+                }, false);
+              }}
+            />
           </label>
-          <button className="ghost-button" disabled={!undoRef.current.length} onClick={undo}>Undo</button>
-          <button className="ghost-button" disabled={!redoRef.current.length} onClick={redo}>Redo</button>
+          <button
+            className="ghost-button"
+            aria-expanded={editingCenterOpen}
+            onClick={() => setEditingCenterOpen((open) => !open)}
+          >
+            {editingCenterOpen ? 'Hide editing center' : 'Editing center'}
+          </button>
+          {editingCenterOpen && (
+            <>
+              <button className="ghost-button" onClick={() => setFrameIndex((i) => Math.max(0, i - 1))}>← Frame</button>
+              <span className="muted small">Frame {frameIndex + 1} / {project.frames.length}</span>
+              <button className="ghost-button" onClick={() => setFrameIndex((i) => Math.min(project.frames.length - 1, i + 1))}>Frame →</button>
+              <label className="check-field animatus-check">
+                <input type="checkbox" checked={onion} onChange={(e) => setOnion(e.target.checked)} />
+                Onion skin
+              </label>
+              <button className="ghost-button" disabled={!undoRef.current.length} onClick={undo}>Undo</button>
+              <button className="ghost-button" disabled={!redoRef.current.length} onClick={redo}>Redo</button>
+            </>
+          )}
         </div>
 
+        {editingCenterOpen && (
+        <>
         <div className="animatus-effects">
           <div>
             <h3>AI animates itself</h3>
@@ -681,6 +701,19 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
               </button>
             </div>
           </div>
+          <label className="field">
+            <span>FPS</span>
+            <input
+              type="number" min={1} max={60} value={project.fps}
+              onChange={(e) => {
+                const fps = Math.max(1, Math.min(60, Number(e.target.value) || 12));
+                mutate({
+                  ...project, fps,
+                  frames: project.frames.map((f) => ({ ...f, durationMs: Math.round(1000 / fps) })),
+                }, false);
+              }}
+            />
+          </label>
           <label className="field">
             <span>Speed: {speed}× (cursor + playback)</span>
             <input type="range" min={0.25} max={3} step={0.25} value={speed}
@@ -877,6 +910,8 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
             />
           ))}
         </div>
+        </>
+        )}
       </section>
     </div>
   );
