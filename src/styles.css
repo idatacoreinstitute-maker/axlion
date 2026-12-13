@@ -862,3 +862,84 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   .os-window-body .panel-scroll { padding: 0.7rem; }
   .os-window-body .panel { padding: 1.1rem; }
 }
+
+
+/* Real Linux (v86 translator) window */
+.linux-screen {
+  background: rgb(16, 20, 24); border-radius: 10px; min-height: 180px;
+  overflow: auto; margin: 0.7rem 0; padding: 0.4rem;
+  font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #d7e0ea;
+}
+.linux-screen canvas { max-width: 100%; height: auto; image-rendering: pixelated; }
+.linux-serial {
+  background: rgb(11, 15, 20); color: #c9f2c9; border-radius: 10px;
+  padding: 0.7rem; min-height: 140px; max-height: 300px; overflow: auto;
+  font-family: ui-monospace, Menlo, monospace; font-size: 13px;
+  white-space: pre-wrap; word-break: break-word; margin: 0.7rem 0;
+}
+
+/* App Store (real Flathub catalog): Fedora blue accent in Axlion's
+   white design, GNOME-Software-inspired cards/chips/detail. */
+.store-panel { --store-blue: #294172; --store-blue-bright: #3c6eb4; }
+.store-panel h2 { color: var(--store-blue); }
+.store-search input { min-height: 44px; }
+.store-chips {
+  display: flex; gap: 0.45rem; overflow-x: auto; padding: 0.6rem 0;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.store-chips::-webkit-scrollbar { display: none; }
+.store-chip {
+  flex: 0 0 auto; min-height: 40px; padding: 0.45rem 0.9rem;
+  border-radius: 999px; border: 1px solid rgba(41, 65, 114, 0.25);
+  background: #fff; color: var(--store-blue); font: inherit; cursor: pointer;
+}
+.store-chip.active { background: var(--store-blue-bright); color: #fff; border-color: transparent; }
+.store-grid {
+  display: grid; gap: 0.7rem; margin: 0.6rem 0 1.1rem;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.store-card {
+  display: flex; gap: 0.8rem; align-items: flex-start; text-align: left;
+  padding: 0.85rem; border-radius: 14px; font: inherit; cursor: pointer;
+  border: 1px solid rgba(41, 65, 114, 0.14); background: #fff;
+  min-height: 76px; width: 100%;
+}
+.store-card:hover { border-color: rgba(60, 110, 180, 0.45); }
+.store-installed-card { cursor: default; }
+.store-card-icon { width: 52px; height: 52px; border-radius: 12px; object-fit: contain; flex: 0 0 auto; }
+.store-card-icon-fallback {
+  display: grid; place-items: center; font-size: 26px;
+  background: rgba(60, 110, 180, 0.12); color: var(--store-blue);
+}
+.store-card-text { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.store-installed-tag {
+  align-self: flex-start; font-size: 0.72rem; font-weight: 600;
+  color: var(--store-blue); background: rgba(60, 110, 180, 0.12);
+  padding: 0.12rem 0.5rem; border-radius: 999px;
+}
+.store-detail-head { display: flex; gap: 1rem; align-items: flex-start; margin: 0.8rem 0; }
+.store-detail-icon { width: 84px; height: 84px; border-radius: 18px; object-fit: contain; flex: 0 0 auto; }
+.store-shots {
+  display: flex; gap: 0.7rem; overflow-x: auto; padding: 0.4rem 0;
+  -webkit-overflow-scrolling: touch;
+}
+.store-shots img { height: 190px; width: auto; border-radius: 12px; flex: 0 0 auto; }
+.store-description { line-height: 1.55; }
+.store-install-box {
+  border: 1px solid rgba(41, 65, 114, 0.16); border-radius: 14px;
+  padding: 0.9rem; margin: 0.8rem 0; background: rgba(60, 110, 180, 0.04);
+}
+.store-install-box h4 { margin: 0 0 0.4rem; color: var(--store-blue); }
+.store-command {
+  display: block; background: rgb(16, 20, 24); color: #c9f2c9;
+  border-radius: 10px; padding: 0.65rem 0.8rem; margin: 0.5rem 0;
+  font-family: ui-monospace, Menlo, monospace; font-size: 13px;
+  overflow-x: auto; white-space: nowrap;
+}
+.os-icon-img { width: 34px; height: 34px; border-radius: 9px; object-fit: contain; }
+@media (max-width: 640px) {
+  .store-grid { grid-template-columns: 1fr; }
+  .store-detail-head { flex-direction: column; }
+  .store-shots img { height: 150px; }
+  .store-card { min-height: 84px; }
+}

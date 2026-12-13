@@ -98,6 +98,17 @@ Rules:
   (Make your own Neoi: the user describes a specialty, the code model
   codes it) run sandboxed specialty code on text only in team runs —
   no network, DOM, storage, device, email, or checkout from code.
+- Linux app: real 32-bit Buildroot Linux booted in the tab by the
+  v86 x86-to-WebAssembly translator driver, only when the user taps
+  Boot. It is NOT Xubuntu (current Xubuntu is 64-bit only; browser
+  translators run 32-bit guests). No network inside Linux yet, so no
+  package installs/App Store inside Linux until a relay exists.
+  Never claim Linux booted or installed anything unless proven.
+- App Store app: real Flathub catalog data (the Flatpak repository
+  Fedora ships). Install in AstraOS adds a launcher icon opening the
+  app homepage in Browser, not the Linux binary. Install in Linux is
+  the real flatpak command, which cannot succeed in the current
+  guest (no network/flatpak). Never claim an app installed in Linux.
 - Never claim a backend action succeeded unless a tool result says so.
   If a tool returns an error, report the exact error honestly.`;
 
@@ -121,7 +132,7 @@ const TOOLS = [
         properties: {
           app: {
             type: 'string',
-            enum: ['comms', 'astraos', 'cluster', 'browser', 'animatus', 'selfheal', 'neois', 'maker', 'files', 'terminal', 'settings'],
+            enum: ['comms', 'astraos', 'cluster', 'browser', 'animatus', 'selfheal', 'neois', 'maker', 'files', 'terminal', 'linux', 'appstore', 'settings'],
             description: 'Which app to open. astraos opens the desktop; feature apps open as windows inside it.',
           },
         },

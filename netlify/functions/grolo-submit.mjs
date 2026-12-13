@@ -56,6 +56,12 @@ export async function handler(event) {
   const checked = validateGroloRequest(body);
   if (checked.error) return json(400, { error: checked.error });
   const { prompt, durationSeconds, steps, dialogue } = checked.value;
+  // validateGroloRequest already cleaned speaker labels/stage directions
+  // out of dialogue, so TTS and GROLO_DIALOGUE carry only spoken lines.
+  // Dialogue that was only labels/animal sounds cleans to '' = no TTS.
+  const rawDialogue = typeof body.dialogue === 'string' ? body.dialogue.trim() : '';
+  const dialogueCleanedToEmpty = Boolean(rawDialogue) && !dialogue;
+  const dialogueLabelsRemoved = Boolean(rawDialogue) && rawDialogue !== dialogue;
 
   const secrets = secretStatus();
   if (!secrets.kaggleReady) {
@@ -133,8 +139,19 @@ export async function handler(event) {
             model: ELEVENLABS_MODEL_ID,
             bytes: dialogueAudioBytes,
             delivered: 'embedded-base64-in-notebook-parameters-cell',
+            ...(dialogueLabelsRemoved ? { speakerLabelsRemoved: true } : {}),
           }
-        : { generated: false },
+        : {
+            generated: false,
+            ...(dialogueCleanedToEmpty
+              ? {
+                  note:
+                    'Dialogue contained only speaker labels, animal sounds, or stage ' +
+                    'directions, so no ElevenLabs speech was generated; this clip is ' +
+                    'real animal/ambience audio only.',
+                }
+              : {}),
+          },
       note:
         'Grolo is slow: ~35 min GPU per 81-frame segment. Poll grolo-status; ' +
         'the finished clip is mono AAC 24kHz with real animal/ambience audio.',

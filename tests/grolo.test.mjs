@@ -16,6 +16,7 @@ import {
 import { handler as submit } from '../netlify/functions/grolo-submit.mjs';
 import { handler as status } from '../netlify/functions/grolo-status.mjs';
 import { handler as appStatus } from '../netlify/functions/status.mjs';
+import { cleanGroloDialogue, validateGroloRequest } from '../shared/groloValidation.mjs';
 
 // Synthetic notebook carrying every v26 anchor the transform requires.
 function fixtureNotebook() {
@@ -244,4 +245,122 @@ test('status handler: bad job id and wired flag', async () => {
   assert.equal(bad.statusCode, 400);
   const app = await appStatus({ httpMethod: 'GET', headers: {} });
   assert.equal(JSON.parse(app.body).grolo.kaggleSubmissionWired, true);
+});
+
+// ---- dialogue cleaning: speaker labels must never be spoken ----
+
+test('clean dialogue: The man:/cat: labels stripped, animal turn dropped', () => {
+  assert.equal(
+    cleanGroloDialogue('The man: Come on, buddy. Cat: Meow. Man: Beautiful day, huh?'),
+    'Come on, buddy. Beautiful day, huh?',
+  );
+  assert.equal(cleanGroloDialogue('cat: meow'), '');
+  assert.equal(cleanGroloDialogue('Dog: woof woof'), '');
+  assert.equal(
+    cleanGroloDialogue('MAN: Hey there. CAT: meow meow. WOMAN: Hi!'),
+    'Hey there. Hi!',
+  );
+  assert.equal(
+    cleanGroloDialogue('Speaker 1: Hello. Speaker 2: Hi back.'),
+    'Hello. Hi back.',
+  );
+});
+
+test('clean dialogue: brackets, stage directions, narrator dropped', () => {
+  assert.equal(
+    cleanGroloDialogue('[Man] Let us go (cat meows) *waves* now.'),
+    'Let us go now.',
+  );
+  assert.equal(cleanGroloDialogue('Narrator: The sun rose. Guy: Morning!'), 'Morning!');
+  assert.equal(
+    cleanGroloDialogue('**Man:** Bold hello. (softly) [music] Done.'),
+    'Bold hello. Done.',
+  );
+});
+
+test('clean dialogue: normal colons, times, URLs, prose survive', () => {
+  assert.equal(
+    cleanGroloDialogue('Man: Remember: we leave at 3:30, see https://example.com/a:b ok?'),
+    'Remember: we leave at 3:30, see https://example.com/a:b ok?',
+  );
+  assert.equal(
+    cleanGroloDialogue('I saw the man: he smiled at the cat.'),
+    'I saw the man: he smiled at the cat.',
+  );
+  const plain = 'Come on, buddy. Beautiful sunny day for a walk in the park, huh?';
+  assert.equal(cleanGroloDialogue(plain), plain);
+});
+
+test('clean dialogue: multi-turn lines join with a spoken pause', () => {
+  assert.equal(
+    cleanGroloDialogue('Man: First line\nCat: meow\nMan: Second line'),
+    'First line ... Second line',
+  );
+});
+
+test('validate: dialogue stored cleaned; label-only dialogue becomes empty', () => {
+  const a = validateGroloRequest({ prompt: 'cat', durationSeconds: 10, dialogue: 'The man: Hi. Cat: meow.' });
+  assert.equal(a.value.dialogue, 'Hi.');
+  const b = validateGroloRequest({ prompt: 'cat', durationSeconds: 10, dialogue: 'Cat: meow' });
+  assert.equal(b.value.dialogue, '');
+});
+
+function mockSubmitFetch(calls) {
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), opts });
+    if (String(url).includes('api.elevenlabs.io')) {
+      return { ok: true, arrayBuffer: async () => Buffer.from('fake-mp3-bytes') };
+    }
+    if (String(url).includes('/kernels/pull')) {
+      return {
+        ok: true,
+        text: async () =>
+          JSON.stringify({ metadata: { title: 'grolov2.ipynb' }, blob: { source: JSON.stringify(fixtureNotebook()) } }),
+      };
+    }
+    if (String(url).includes('/kernels/push')) {
+      return { ok: true, text: async () => JSON.stringify({ versionNumber: 29, url: 'https://www.kaggle.com/code/idatacore/grolov2-ipynb' }) };
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+}
+
+test('submit: ElevenLabs receives label-free text, notebook param matches', async () => {
+  setEnv({ KAGGLE_API_TOKEN: 'test-token', ELEVENLABS_API_KEY: 'test-key' });
+  const calls = [];
+  mockSubmitFetch(calls);
+  const res = await submit(post({
+    prompt: 'a man walking his cat',
+    durationSeconds: 10,
+    dialogue: 'The man: Come on, buddy. Cat: Meow. Man: Beautiful day, huh?',
+  }));
+  assert.equal(res.statusCode, 202, res.body);
+  const data = JSON.parse(res.body);
+  assert.equal(data.dialogueAudio.generated, true);
+  assert.equal(data.dialogueAudio.speakerLabelsRemoved, true);
+  const eleven = calls.find((c) => c.url.includes('api.elevenlabs.io'));
+  assert.equal(JSON.parse(eleven.opts.body).text, 'Come on, buddy. Beautiful day, huh?');
+  const pushBody = JSON.parse(calls.find((c) => c.url.includes('/kernels/push')).opts.body);
+  const notebook = JSON.parse(pushBody.text);
+  const paramCell = notebook.cells[0].source;
+  const b64 = paramCell.match(/b64decode\("([A-Za-z0-9+/=]+)"\)/)[1];
+  const decoded = JSON.parse(Buffer.from(b64, 'base64').toString('utf8'));
+  assert.equal(decoded.GROLO_DIALOGUE, 'Come on, buddy. Beautiful day, huh?');
+});
+
+test('submit: label-only dialogue skips ElevenLabs, ambience-only note', async () => {
+  setEnv({ KAGGLE_API_TOKEN: 'test-token', ELEVENLABS_API_KEY: 'test-key' });
+  const calls = [];
+  mockSubmitFetch(calls);
+  const res = await submit(post({
+    prompt: 'a cat in a park',
+    durationSeconds: 5,
+    dialogue: 'Cat: meow',
+  }));
+  assert.equal(res.statusCode, 202, res.body);
+  const data = JSON.parse(res.body);
+  assert.equal(data.dialogueAudio.generated, false);
+  assert.match(data.dialogueAudio.note, /only speaker labels, animal sounds, or stage directions/);
+  assert.match(data.dialogueAudio.note, /ambience audio only/);
+  assert.ok(!calls.some((c) => c.url.includes('api.elevenlabs.io')), 'no TTS call for empty dialogue');
 });

@@ -46,11 +46,22 @@ export const ASTRAOS_APP_GLYPHS: Record<AstraAppId, string> = {
   maker: '◆',
   browser: '◎',
   terminal: '>_',
+  linux: '🐧',
+  appstore: '▦',
   files: '▭',
   settings: '⚙',
 };
 
 interface Ripple { id: number; x: number; y: number }
+
+/** App Store launcher installed in AstraOS: desktop/Start icon that
+ * opens the app's homepage in the Browser. Not the Linux binary. */
+export interface OsInstalledLauncher {
+  id: string;
+  name: string;
+  icon: string | null;
+  homepage: string | null;
+}
 
 export default function AstraOS({
   state,
@@ -60,6 +71,8 @@ export default function AstraOS({
   onExitToComms,
   ownerLabel,
   hidden,
+  installedLaunchers = [],
+  onLaunchInstalled,
 }: {
   state: OsState;
   onState: (next: OsState) => void;
@@ -68,6 +81,8 @@ export default function AstraOS({
   onExitToComms: () => void;
   ownerLabel?: string;
   hidden: boolean;
+  installedLaunchers?: OsInstalledLauncher[];
+  onLaunchInstalled?: (launcher: OsInstalledLauncher) => void;
 }) {
   const desktopRef = useRef<HTMLDivElement | null>(null);
   const cursorRef = useRef<HTMLDivElement | null>(null);
@@ -259,6 +274,25 @@ export default function AstraOS({
             {state.windows[app] && <span className="os-running-dot" aria-hidden="true" />}
           </button>
         ))}
+        {installedLaunchers.map((launcher) => (
+          <button
+            key={launcher.id}
+            type="button"
+            role="listitem"
+            className="os-icon os-installed-icon"
+            data-installed-app={launcher.id}
+            onClick={() => onLaunchInstalled?.(launcher)}
+            aria-label={`Open ${launcher.name} launcher (homepage in Browser)`}
+            title={`${launcher.name} — App Store launcher, opens its homepage in Browser`}
+          >
+            {launcher.icon ? (
+              <img className="os-icon-img" src={launcher.icon} alt="" loading="lazy" />
+            ) : (
+              <span className="os-icon-glyph" aria-hidden="true">▦</span>
+            )}
+            <span className="os-icon-label">{launcher.name}</span>
+          </button>
+        ))}
       </div>
 
       {snapPreview && (
@@ -387,6 +421,34 @@ export default function AstraOS({
                 </button>
               ))}
             </div>
+          )}
+
+          {!startQuery && installedLaunchers.length > 0 && (
+            <>
+              <p className="os-start-heading">Installed from App Store</p>
+              <div className="os-start-grid">
+                {installedLaunchers.map((launcher) => (
+                  <button
+                    key={launcher.id}
+                    type="button"
+                    className="os-start-app"
+                    data-installed-app={launcher.id}
+                    onClick={() => {
+                      setStartOpen(false);
+                      onLaunchInstalled?.(launcher);
+                    }}
+                    aria-label={`Open ${launcher.name} launcher (homepage in Browser)`}
+                  >
+                    {launcher.icon ? (
+                      <img className="os-icon-img" src={launcher.icon} alt="" loading="lazy" />
+                    ) : (
+                      <span className="os-icon-glyph" aria-hidden="true">▦</span>
+                    )}
+                    <span className="os-start-app-label">{launcher.name}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           )}
 
           {!startQuery && recent.length > 0 && (

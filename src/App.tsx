@@ -75,6 +75,15 @@ import {
 } from './astraos';
 import SelfHeal from './SelfHeal';
 import Neois from './Neois';
+import LinuxApp from './LinuxApp';
+import AppStore from './AppStore';
+import {
+  installStoreApp,
+  installedStoreKey,
+  parseInstalledStoreApps,
+  uninstallStoreApp,
+  type InstalledStoreApp,
+} from './appstore';
 import {
   parseLedger,
   pendingInboxCount,
@@ -109,6 +118,8 @@ const VIEW_LABELS: Record<View, string> = {
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
+  linux: 'Linux',
+  appstore: 'App Store',
   settings: 'Settings',
 };
 
@@ -192,6 +203,28 @@ export default function App() {
   });
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  // App Store launchers installed in AstraOS, owner-scoped on device.
+  const [installedStoreApps, setInstalledStoreApps] = useState<InstalledStoreApp[]>([]);
+  useEffect(() => {
+    setInstalledStoreApps(
+      parseInstalledStoreApps(load(installedStoreKey(profile.ownerId), [])),
+    );
+  }, [profile.ownerId]);
+  function updateInstalledStoreApps(next: InstalledStoreApp[]) {
+    setInstalledStoreApps(next);
+    save(installedStoreKey(profileRef.current.ownerId), next);
+  }
+  function launchInstalledStoreApp(app: InstalledStoreApp) {
+    // Launcher = homepage/web version in the AstraOS Browser.
+    // No homepage: open the store's Installed section state instead
+    // of a dead click (the store labels this exactly).
+    if (!app.homepage) {
+      go('appstore');
+      return;
+    }
+    go('browser');
+    queueBrowse({ url: app.homepage, action: 'goto', scrollY: 0 });
+  }
   const [supabaseIdentity, setSupabaseIdentity] = useState<SupabaseIdentity | null>(null);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -2527,6 +2560,22 @@ export default function App() {
             </section>
           </div>
         );
+      case 'linux':
+        return <LinuxApp />;
+      case 'appstore':
+        return (
+          <AppStore
+            installed={installedStoreApps}
+            onInstall={(app) =>
+              updateInstalledStoreApps(installStoreApp(installedStoreApps, app))
+            }
+            onUninstall={(id) =>
+              updateInstalledStoreApps(uninstallStoreApp(installedStoreApps, id))
+            }
+            onLaunch={launchInstalledStoreApp}
+            onOpenLinux={() => go('linux')}
+          />
+        );
       case 'files':
         return (
           <div className="panel-scroll">
@@ -2995,6 +3044,11 @@ export default function App() {
             onExitToComms={() => go('comms')}
             ownerLabel={profile.email ?? profile.label}
             hidden={view !== 'astraos'}
+            installedLaunchers={installedStoreApps}
+            onLaunchInstalled={(launcher) => {
+              const entry = installedStoreApps.find((a) => a.id === launcher.id);
+              if (entry) launchInstalledStoreApp(entry);
+            }}
           />
         )}
       </main>

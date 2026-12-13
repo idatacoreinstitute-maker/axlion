@@ -29,6 +29,8 @@ export type View =
   | 'maker'
   | 'files'
   | 'terminal'
+  | 'linux'
+  | 'appstore'
   | 'settings';
 
 export interface DisplayMessage {

@@ -5,7 +5,8 @@ Chat (COMMS) with tools, and **AstraOS** — one sidebar button that opens
 an actual OS desktop inside Axlion with a Windows 11 feel (centered
 taskbar + Start menu, snap windows, its own cursor) holding every feature app: Model Cluster Studio, Animatus,
 Self-Heal Break Lab, Neois, Live Maker, Browser (Alta controlled login),
-Terminal (simulated, labelled), Files, and Settings. Plus Grolo video
+Terminal (simulated, labelled), Linux (real, see below), App Store
+(real Flathub catalog, see below), Files, and Settings. Plus Grolo video
 generation.
 
 ## AstraOS desktop
@@ -21,7 +22,7 @@ branding — no Microsoft logos, assets, or trademarks:
   the active app), click the focused app to minimize it. **System
   tray** bottom-right with COMMS back-to-chat and clock + date.
 - **Start menu** centered above the taskbar: search box filtering
-  apps (Enter opens the first match), **Pinned** grid of all 9 apps,
+  apps (Enter opens the first match), **Pinned** grid of all 11 apps,
   **Recommended** recently-opened apps, and an owner footer with
   Settings + COMMS. Esc or clicking outside closes it; opening an
   app closes it too.
@@ -585,6 +586,102 @@ confirms it.
   Project settings → Environment Variables (Production), then redeploy.
   The Muse secure-connector credential cannot be extracted into Vercel;
   Afraz pastes the same key there himself.
+
+## Linux (real, in the tab)
+
+Afraz asked for lighter Linux — Xubuntu with "a driver that
+translates the binaries for browser". That driver exists: **v86**,
+an x86-to-WebAssembly translator (BSD-2-Clause; guest machine code
+is translated to wasm modules at runtime). But **Xubuntu cannot
+boot in it**: current Xubuntu images are 64-bit PC (AMD64) only
+(desktop ~4.8GB, minimal ~3.0GB, at least 1GB RAM), and both
+browser translators are 32-bit only — v86 states "64-bit kernels
+are not supported", CheerpX states "only 32-bit x86 binaries are
+supported" (CheerpX is also proprietary: free for personal and
+open-source projects, licence required for commercial/business
+use and for self-hosting a build).
+
+So the Linux app boots the closest real thing today: **32-bit
+Buildroot Linux** (the v86 project's image), verified headless in
+Node on 2026-12-13 — boots to "Welcome to Buildroot", `root` login
+with no password, kernel 2.6.34.14 i686, Buildroot 2013.08.1,
+BusyBox userland. Real Linux, honestly ancient and terminal-only;
+it is labelled that way in the app and never called Xubuntu.
+
+- Nothing downloads until **Boot Linux** is tapped: driver +
+  wasm + BIOS + image ≈ 7.9 MB from jsDelivr (CORS-enabled;
+  i.copy.sh images send no CORS header and cannot load
+  cross-origin), guest RAM 64 MB. No binaries are committed.
+- Serial console is the terminal (type `root`, then `uname -a`);
+  the VGA screen shows the guest display. Stop/close ends it;
+  nothing persists between boots yet.
+- **No network inside Linux yet**: browser guests need a
+  WebSocket/Wisp relay for internet, so package installs inside
+  the guest wait for that relay phase. Nothing is faked. The App
+  Store window (below) now ties into this: its "Install in Linux"
+  path is the real Flatpak command, labelled as failing inside
+  the current guest until the relay + modern image phase.
+- **Alpine Linux 3.25 (32-bit) + Xfce desktop image built**
+  2026-12-13 (Afraz: "32 BIT BUT NEW AND WITH HEAD") in
+  `~/workspace/axlion-linux-image`, outside this repo, no image
+  binaries committed: Alpine 3.25.0 x86, kernel 7.3.8-virt,
+  Xfce desktop (xfwm4/xfdesktop/panel/session/terminal/Thunar/
+  Mousepad), Xorg fbdev on the v86 Bochs VGA, dbus + elogind,
+  autologin desktop user, 9p lazy rootfs (5,302 files,
+  204,286,454 bytes total, fetched per-file on demand), guest
+  RAM 1 GB. Boot verified headless in Node with the pinned v86:
+  kernel → OpenRC → dbus/elogind → Xfce session. **Hosted live**
+  2026-12-13 on Supabase Storage public bucket `axlion-linux`
+  (Afraz decision; Cloudflare R2 skipped, email verification
+  blocked; GitHub Pages skipped, connector cannot create repos
+  or push binary blobs): `fs.json` + 4,881 `rootfs-flat` blobs
+  (204,162,260 bytes uploaded, 0 failures), CORS open,
+  `ALPINE_ASSET_BASE_URL` in `src/linux.ts` points at
+  `https://rkltuinjsjfhrkdcxtrh.supabase.co/storage/v1/object/public/axlion-linux`.
+  The Linux app's image selector boots Alpine + Xfce from that
+  base; Buildroot remains the small terminal fallback. Cold
+  boot lazily downloads touched files, so first boot takes
+  minutes; no guest network yet.
+  Inside Alpine the package store is `apk` — Flathub dropped
+  32-bit builds, so Flatpak commands are for real Fedora only,
+  and guest installs still wait for the network relay.
+
+## App Store (real Flathub catalog)
+
+The 11th AstraOS app. Real catalog data from **Flathub** — the
+Flatpak repository Fedora ships — fetched through the gated
+`/api/appstore` proxy (`netlify/functions/appstore.mjs` +
+`netlify/lib/appstore.mjs`, shared validation/normalization in
+`shared/appstore.mjs`). Fixed upstream host `flathub.org` only:
+allowlisted actions (popular, trending, search, category, detail),
+category allowlist, reverse-DNS app-id validation, 10s timeout,
+exact errors, no user cookies/session forwarded, no API key needed
+(Flathub API v2 verified keyless 2026-12-13). Fedora/GNOME-
+Software-inspired layout in Axlion's white design with a Fedora
+blue accent; no Fedora/Flathub logos or assets, just a credit line.
+
+Home shows Popular + Trending rows, category chips, and search;
+detail shows real icon, screenshots, summary, description,
+developer, license, version, download/installed size, and homepage.
+
+Install is two real paths, labelled exactly in the UI:
+
+- **Install in AstraOS** adds a launcher icon to the desktop and
+  Start (persisted owner-scoped on this device, survives reload;
+  Installed section in the store; uninstall removes it). Launching
+  opens the app's homepage/web version in the AstraOS Browser
+  (validated https). It is a launcher, **not the Linux binary** —
+  the binary cannot run in a browser tab. Apps with no homepage
+  say so exactly instead of a dead click.
+- **Install in Linux** shows the real command
+  `flatpak install flathub <app-id>` with copy, and can send it to
+  the Linux terminal when the guest is booted (command bus in
+  `src/linux.ts`). Honest limit: the current Buildroot guest has
+  **no network and no flatpak**, so the command fails inside the
+  guest until the network-relay (WebSocket/Wisp) + modern-image
+  phase. The UI says this before sending and never claims an app
+  installed in Linux. On a real Fedora/Linux machine the same
+  command installs for real.
 
 ## Challenge
 

@@ -14,7 +14,7 @@
 
 export const ASTRAOS_APPS = [
   'cluster', 'animatus', 'selfheal', 'neois', 'maker', 'browser',
-  'terminal', 'files', 'settings',
+  'terminal', 'linux', 'appstore', 'files', 'settings',
 ] as const;
 export type AstraAppId = (typeof ASTRAOS_APPS)[number];
 
@@ -26,6 +26,8 @@ export const ASTRAOS_APP_LABELS: Record<AstraAppId, string> = {
   maker: 'Live Maker',
   browser: 'Browser',
   terminal: 'Terminal',
+  linux: 'Linux',
+  appstore: 'App Store',
   files: 'Files',
   settings: 'Settings',
 };

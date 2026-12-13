@@ -11,6 +11,8 @@ export interface GroloRequestValue {
   dialogue: string;
 }
 
+export declare function cleanGroloDialogue(raw: unknown): string;
+
 export declare function validateGroloRequest(
   body: unknown,
 ): { value: GroloRequestValue; error?: undefined } | { error: string; value?: undefined };
