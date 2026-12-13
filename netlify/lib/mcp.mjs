@@ -241,7 +241,7 @@ const FEATURES = [
   'App Store (Flathub catalog search)',
   'Alta controlled login browser (browse_page here is sessionless)',
   'Self-Heal Break Lab (deterministic checks)',
-  'AstraOS desktop + AstraOS Linux (in app only)',
+  'AstraOS = real Linux desktop (Alpine, Win11-feel shell in guest); apps via ?app= deep links',
 ];
 
 export function createMcpHandler(deps = {}) {

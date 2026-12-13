@@ -1,4 +1,4 @@
-// Real Linux in AstraOS (Afraz 2026-12-13): "lighter Linux. Xubuntu
+// AstraOS IS real Linux (fullscreen; Win11 shell inside guest) (Afraz 2026-12-13): "lighter Linux. Xubuntu
 // add a driver that translates the binaries for browser".
 //
 // Verdict with evidence: current Xubuntu is amd64-only (64-bit PC
@@ -21,8 +21,8 @@
 // Supabase Storage; see ALPINE_IMAGE below) with Epiphany browser
 // and a graphical apk App Store inside the guest, plus guest
 // internet via v86 net_device (public relay / fetch proxy / off).
-// Buildroot stays the small offline terminal fallback. Everything
-// loads only when Afraz taps Boot.
+// Buildroot stays the small offline terminal fallback. Tapping AstraOS
+// boots it fullscreen.
 
 export const LINUX_TRANSLATOR_LABEL =
   'x86 → WebAssembly translator driver (v86)';
@@ -121,8 +121,8 @@ export const ALPINE_IMAGE = {
   memoryMb: 1024,
   vgaMemoryMb: 8,
   // Real measured sizes from the local build (2026-12-13).
-  rootfsBytes: 530707785,
-  fsJsonBytes: 689047,
+  rootfsBytes: 530716333,
+  fsJsonBytes: 689915,
   kernelBytes: 8700416,
   initramfsBytes: 1103612,
   loginHint: 'Desktop auto-logs in as axlion; serial terminal is root (no password)',

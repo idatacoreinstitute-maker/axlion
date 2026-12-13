@@ -24,30 +24,21 @@ import {
   shapeMesh,
   validateMiniCadModel,
 } from '../src/minicad.ts';
-import {
-  ASTRAOS_APPS,
-  ASTRAOS_APP_LABELS,
-  filterApps,
-  isAstraApp,
-} from '../src/astraos.ts';
+import { DEEP_LINK_APPS, DEEP_LINK_LABELS, viewFromSearch } from '../src/deeplink.ts';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const app = read('../src/App.tsx');
-const os = read('../src/AstraOS.tsx');
 const chat = read('../netlify/functions/chat.mjs');
 const component = read('../src/MiniCad.tsx');
 const css = read('../src/styles.css');
 const readme = read('../README.md');
 
-test('minicad is the 12th AstraOS app, labelled, searchable', () => {
-  assert.equal(ASTRAOS_APPS.length, 12);
-  assert.equal(isAstraApp('minicad'), true);
-  assert.equal(ASTRAOS_APP_LABELS.minicad, 'MiniCAD 3D');
-  assert.deepEqual(filterApps('minicad'), ['minicad']);
-  assert.deepEqual(filterApps('cad'), ['minicad']);
+test('minicad is a deep-link app, labelled', () => {
+  assert.equal(DEEP_LINK_APPS.includes('minicad'), true);
+  assert.equal(DEEP_LINK_LABELS.minicad, 'MiniCAD 3D');
+  assert.equal(viewFromSearch('?app=minicad'), 'minicad');
   assert.match(app, /case 'minicad':/);
   assert.match(app, /<MiniCad/);
-  assert.match(os, /minicad: '⬢'/);
   assert.match(chat, /'linux', 'appstore', 'minicad', 'settings'/);
 });
 
@@ -216,5 +207,5 @@ test('chat tool + component wiring: minicad_create, editor, export', () => {
   assert.match(component, /pickPart\(projection/);
   assert.match(css, /\.minicad-canvas \{[^}]*touch-action: none/);
   assert.match(readme, /## MiniCAD 3D/);
-  assert.match(readme, /all 12 apps/);
+  assert.match(readme, /desktop icons inside AstraOS/);
 });

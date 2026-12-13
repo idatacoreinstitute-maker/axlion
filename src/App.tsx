@@ -65,27 +65,13 @@ import {
   type SupabaseIdentity,
 } from './supabase';
 import Animatus from './Animatus';
-import AstraOS from './AstraOS';
-import {
-  EMPTY_OS_STATE,
-  isAstraApp,
-  openWindow,
-  type AstraAppId,
-  type OsState,
-} from './astraos';
+import { isDeepLinkApp, searchForView, viewFromSearch } from './deeplink';
 import SelfHeal from './SelfHeal';
 import Neois from './Neois';
 import LinuxApp from './LinuxApp';
 import AppStore from './AppStore';
 import MiniCad, { type MiniCadExternal } from './MiniCad';
 import { modelToJson, validateMiniCadModel } from './minicad';
-import {
-  installStoreApp,
-  installedStoreKey,
-  parseInstalledStoreApps,
-  uninstallStoreApp,
-  type InstalledStoreApp,
-} from './appstore';
 import {
   parseLedger,
   pendingInboxCount,
@@ -120,7 +106,7 @@ const VIEW_LABELS: Record<View, string> = {
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
-  linux: 'Linux',
+  linux: 'AstraOS',
   appstore: 'App Store',
   minicad: 'MiniCAD 3D',
   settings: 'Settings',
@@ -132,12 +118,21 @@ interface ChatFunctionResponse {
 }
 
 export default function App() {
-  const [view, setView] = useState<View>('comms');
-  // AstraOS desktop: one sidebar button opens the OS; feature apps
-  // live in windows inside it. osOpened keeps the desktop mounted
-  // (hidden) when back in COMMS so window/app state survives.
-  const [osState, setOsState] = useState<OsState>(EMPTY_OS_STATE);
-  const [osOpened, setOsOpened] = useState(false);
+  // AstraOS IS the real Linux desktop (Afraz correction): the
+  // sidebar button boots Linux fullscreen; feature apps are
+  // fullscreen deep links (?app=<name>), including the desktop
+  // icons inside the guest. No web OS shell. osOpened keeps the
+  // booted guest mounted (hidden) when back in COMMS.
+  const [view, setView] = useState<View>(() =>
+    typeof window !== 'undefined'
+      ? viewFromSearch(window.location.search) ?? 'comms'
+      : 'comms',
+  );
+  const [osOpened, setOsOpened] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      viewFromSearch(window.location.search) === 'astraos',
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [chats, setChats] = useState<Chat[]>(() => load('chats', []));
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -208,28 +203,6 @@ export default function App() {
   });
   const profileRef = useRef(profile);
   profileRef.current = profile;
-  // App Store launchers installed in AstraOS, owner-scoped on device.
-  const [installedStoreApps, setInstalledStoreApps] = useState<InstalledStoreApp[]>([]);
-  useEffect(() => {
-    setInstalledStoreApps(
-      parseInstalledStoreApps(load(installedStoreKey(profile.ownerId), [])),
-    );
-  }, [profile.ownerId]);
-  function updateInstalledStoreApps(next: InstalledStoreApp[]) {
-    setInstalledStoreApps(next);
-    save(installedStoreKey(profileRef.current.ownerId), next);
-  }
-  function launchInstalledStoreApp(app: InstalledStoreApp) {
-    // Launcher = homepage/web version in the AstraOS Browser.
-    // No homepage: open the store's Installed section state instead
-    // of a dead click (the store labels this exactly).
-    if (!app.homepage) {
-      go('appstore');
-      return;
-    }
-    go('browser');
-    queueBrowse({ url: app.homepage, action: 'goto', scrollY: 0 });
-  }
   const [supabaseIdentity, setSupabaseIdentity] = useState<SupabaseIdentity | null>(null);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -516,21 +489,19 @@ export default function App() {
 
   function go(next: View) {
     setSidebarOpen(false);
-    if (next === 'comms' || next === 'astraos') {
-      if (next === 'astraos') setOsOpened(true);
-      setView(next);
-      return;
-    }
-    // Feature app: open/focus its window inside AstraOS instead of
-    // switching to a sidebar view. Tools and deep links land here.
-    setOsOpened(true);
-    setOsState((prev) =>
-      openWindow(prev, next as AstraAppId, {
-        width: Math.max(320, window.innerWidth - (window.innerWidth > 820 ? 264 : 0)),
-        height: window.innerHeight,
-      }),
-    );
-    setView('astraos');
+    const target: View = next === 'linux' ? 'astraos' : next;
+    if (target === 'astraos') setOsOpened(true);
+    setView(target);
+    // Keep the URL a shareable deep link (?app=<name>); COMMS is
+    // the plain URL. Guest desktop icons use these exact links.
+    try {
+      const search = searchForView(target);
+      window.history.replaceState(
+        null,
+        '',
+        search ? `${window.location.pathname}${search}` : window.location.pathname,
+      );
+    } catch { /* history unavailable; view still switched */ }
   }
 
   function newChat() {
@@ -1520,7 +1491,11 @@ export default function App() {
         go(app);
         return JSON.stringify({
           opened: app,
-          ...(isAstraApp(app) ? { astraosWindow: true, note: `Opened ${app} as a window inside AstraOS.` } : {}),
+          ...(app === 'astraos' || app === 'linux'
+            ? { note: 'AstraOS is the real Linux desktop; booting it fullscreen.' }
+            : isDeepLinkApp(app)
+              ? { deepLink: `?app=${app}`, note: `Opened ${app} fullscreen (deep link ?app=${app}).` }
+              : {}),
         });
       }
       case 'browse_page': {
@@ -2037,10 +2012,9 @@ export default function App() {
     },
   ];
 
-  // AstraOS app windows: the existing feature panels, rendered
-  // inside OS windows. Minimized/hidden windows stay mounted so
-  // app state survives; closing a window unmounts only that app.
-  function renderAppContent(app: AstraAppId) {
+  // Feature apps render fullscreen (deep links ?app=<name>); the
+  // same panels the guest desktop icons open in Epiphany.
+  function renderAppContent(app: Exclude<View, 'comms' | 'astraos' | 'linux'>) {
     switch (app) {
       case 'cluster':
         return (
@@ -2592,22 +2566,8 @@ export default function App() {
             </section>
           </div>
         );
-      case 'linux':
-        return <LinuxApp />;
       case 'appstore':
-        return (
-          <AppStore
-            installed={installedStoreApps}
-            onInstall={(app) =>
-              updateInstalledStoreApps(installStoreApp(installedStoreApps, app))
-            }
-            onUninstall={(id) =>
-              updateInstalledStoreApps(uninstallStoreApp(installedStoreApps, id))
-            }
-            onLaunch={launchInstalledStoreApp}
-            onOpenLinux={() => go('linux')}
-          />
-        );
+        return <AppStore onOpenAstraOS={() => go('astraos')} />;
       case 'minicad':
         return (
           <MiniCad
@@ -2937,7 +2897,7 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
+    <div className={`shell${view === 'astraos' ? ' shell-astraos' : ''}`}>
       <button
         className="menu-button"
         aria-label="Open sidebar"
@@ -3019,6 +2979,11 @@ export default function App() {
       <main className="main">
         {view !== 'astraos' && (
         <header className="topbar">
+          {view !== 'comms' && (
+            <button type="button" className="ghost-button" onClick={() => go('comms')}>
+              ← Chat
+            </button>
+          )}
           <span className="view-title">{VIEW_LABELS[view]}</span>
           {view === 'comms' && (
             <label className="model-picker">
@@ -3122,28 +3087,17 @@ export default function App() {
                 </button>
               </div>
               <p className="composer-foot">
-                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Neois team, the AstraOS desktop, and the
+                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Neois team, AstraOS (the real Linux desktop), and the
                 Alta controlled login browser. Terminal is simulated and labelled.
               </p>
             </div>
           </>
         )}
 
+        {view !== 'comms' && view !== 'astraos' && view !== 'linux' &&
+          renderAppContent(view)}
         {osOpened && (
-          <AstraOS
-            state={osState}
-            onState={setOsState}
-            renderApp={renderAppContent}
-            selfHealPending={selfHealPending}
-            onExitToComms={() => go('comms')}
-            ownerLabel={profile.email ?? profile.label}
-            hidden={view !== 'astraos'}
-            installedLaunchers={installedStoreApps}
-            onLaunchInstalled={(launcher) => {
-              const entry = installedStoreApps.find((a) => a.id === launcher.id);
-              if (entry) launchInstalledStoreApp(entry);
-            }}
-          />
+          <LinuxApp onExit={() => go('comms')} hidden={view !== 'astraos'} />
         )}
       </main>
     </div>

@@ -1,83 +1,47 @@
 # Axlion
 
 A white, minimalistic, peaceful AI app — like ChatGPT, but way more.
-Chat (COMMS) with tools, and **AstraOS** — one sidebar button that opens
-an actual OS desktop inside Axlion with a Windows 11 feel (centered
-taskbar + Start menu, snap windows, its own cursor) holding every feature app: Model Cluster Studio, Animatus,
-Self-Heal Break Lab, Neois, Live Maker, Browser (Alta controlled login),
-Terminal (simulated, labelled), Linux (real, see below), App Store
-(real Flathub catalog, see below), MiniCAD 3D (see below), Files,
-and Settings. Plus Grolo video
-generation.
+Chat (COMMS) with tools, and **AstraOS** — one sidebar button that
+boots the **real Linux desktop** fullscreen (Alpine 3.25 with a
+Windows 11-feel Xfce shell inside the guest; Afraz correction
+2026-12-13: Linux IS the OS, not an app in a web shell). Axlion
+feature apps (Model Cluster, Animatus, Self-Heal, Neois, Live
+Maker, Browser, Terminal, App Store, MiniCAD 3D, Files, Settings)
+are desktop icons inside AstraOS and fullscreen deep links
+(`?app=<name>`). Plus Grolo video generation.
 
-## AstraOS desktop
+## AstraOS (real Linux, Win11 shell inside)
 
 The sidebar is minimal: New chat, chats, and **one AstraOS button**
-(the Self-Heal pending badge sits on it). Clicking AstraOS opens the
-desktop full-area with a **Windows 11 feel** (Afraz asked for it
-specifically) in Axlion's white, peaceful palette and AstraOS
-branding — no Microsoft logos, assets, or trademarks:
+(the Self-Heal pending badge sits on it). Clicking AstraOS boots
+Alpine Linux **fullscreen** — no web OS shell, no window chrome.
+Minimal overlay only: back to chat, power, internet mode
+(Public relay / Fetch proxy / Off), serial terminal toggle, status.
+Boot auto-starts on tap; the boot screen states the download size
+and first-boot cost honestly. Leaving to chat keeps the guest
+mounted hidden so it survives the trip.
 
-- **Taskbar** along the bottom, acrylic/frosted: Start button and
-  every app icon **centered**, running underline (longer + accent on
-  the active app), click the focused app to minimize it. **System
-  tray** bottom-right with COMMS back-to-chat and clock + date.
-- **Start menu** centered above the taskbar: search box filtering
-  apps (Enter opens the first match), **Pinned** grid of all 12 apps,
-  **Recommended** recently-opened apps, and an owner footer with
-  Settings + COMMS. Esc or clicking outside closes it; opening an
-  app closes it too.
-- **Desktop icons in left columns** over a soft bloom-style CSS
-  wallpaper (calm blue/teal/cream gradients, no image assets). One
-  tap/click opens — no double-click select-then-open on iPhone.
-- **Windows**: rounded corners, acrylic title bar with app icon +
-  title left and minimize / maximize / close top-right in Windows
-  order (close hovers red), active window stronger shadow, inactive
-  faded. Drag by title bar, double-click title bar to
-  maximize/restore, resize from the bottom-right corner on desktop.
-  **Snap**: drag a title bar to the top edge to maximize or a side
-  edge to half-snap, with a preview; dragging away un-snaps.
-  Minimizing keeps the app mounted (Neois runs, Animatus projects,
-  and the Browser session survive); closing unmounts only that app.
-- **Right-click desktop menu** (real actions only): Refresh, Open
-  Settings, Back to COMMS. **Esc** closes Start/menus; **Alt+Tab**
-  cycles windows where the browser lets the key through.
-- Leaving to COMMS keeps the desktop mounted hidden, so window
-  state survives the trip.
+**Inside the guest** is the Windows 11 feel: centered bottom
+taskbar (Start/Whisker menu, dock, Browser/App Store/Files/Terminal
+launchers, tray + clock), AstraOS bloom wallpaper, desktop icons.
+Desktop icons: Animatus, MiniCAD 3D, Neois, Self-Heal, Live Maker,
+Model Cluster (these open `https://axlion.vercel.app/?app=<name>`
+fullscreen in Epiphany; the Axlion security code gate applies),
+plus native Browser, App Store, Terminal, Files, Settings.
 
-**Its own cursor:** inside AstraOS the native cursor is hidden and
-AstraOS renders its own Windows-style set — white arrow with dark
-outline, hand over clickable things, I-beam over text fields,
-resize arrows over the resize handle, crosshair over the Browser
-head / Animatus stage, press state and click ripple (skipped under
-`prefers-reduced-motion`). It never blocks clicks
-(`pointer-events: none`) and moves by transform, so it does not
-lag. On touch there is no floating cursor; a tap shows a ripple dot
-at the tap point, and touch drags never snap. Inside embedded
-iframes (Live Maker preview, Self-Heal sandbox) the browser keeps
-the native cursor — that is a browser limit, labelled here rather
-than faked.
+**Deep links:** `?app=animatus|minicad|neois|selfheal|appstore|
+browser|terminal|files|settings|cluster|livemaker` opens that app
+fullscreen with back-to-chat; `?app=astraos` boots Linux. Chat
+tools (`open_app`, `animatus_create`, `self_heal_run`, `neois_run`,
+`browse_page`) use the same routes.
 
-**Mobile:** icons in left columns (3 rows, then next column),
-taskbar Start + icons scroll in the middle with the tray pinned
-right, Start grid 4-wide, windows open near-full-screen above the
-taskbar, title-bar drag still works, tap targets stay big, no
-horizontal overflow.
-
-**Deep links/tools:** `open_app`, `animatus_create`, `self_heal_run`,
-`neois_run`, `browse_page`, Grolo queueing, Files "Open in Animatus" /
-Live Maker preview, and Neois hand-offs all open AstraOS and
-focus/open the right app window instead of switching a sidebar view.
-
-**Honest limit:** AstraOS is an OS shell inside the web app — real
-apps, real windows, real cursor — not Windows, not a bootable OS,
-and not a VM. The Computer VM backend is separate and still not
-connected.
-
-Muse builds the code; Vercel (or Netlify) only hosts. The backend handlers
-are host-agnostic: Netlify Functions in `netlify/functions/*.mjs`, with a
-Vercel adapter at `api/[name].mjs` running the same handlers. No builder
-credits, nothing to buy beyond normal hosting.
+**Honest limits:** first boot lazily downloads touched files from a
+~531 MB rootfs and uses ~1 GB guest RAM, so it is slow; Browser
+first launch reassembles the split 97 MB WebKit library. Nothing
+persists between boots yet — installed apps live in the guest
+until power off. Relay internet is a throttled public demo relay;
+fetch mode is HTTP/apk only. It is real Linux, not Windows and
+not a VM with hardware access.
 
 ## Stack
 
@@ -603,14 +567,14 @@ supported" (CheerpX is also proprietary: free for personal and
 open-source projects, licence required for commercial/business
 use and for self-hosting a build).
 
-So the Linux app boots the closest real thing today: **32-bit
+So AstraOS boots the closest real thing today: **32-bit
 Buildroot Linux** (the v86 project's image), verified headless in
 Node on 2026-12-13 — boots to "Welcome to Buildroot", `root` login
 with no password, kernel 2.6.34.14 i686, Buildroot 2013.08.1,
 BusyBox userland. Real Linux, honestly ancient and terminal-only;
 it is labelled that way in the app and never called Xubuntu.
 
-- Nothing downloads until **Boot Linux** is tapped: driver +
+- Buildroot fallback downloads only when chosen on the boot screen: driver +
   wasm + BIOS + image ≈ 7.9 MB from jsDelivr (CORS-enabled;
   i.copy.sh images send no CORS header and cannot load
   cross-origin), guest RAM 64 MB. No binaries are committed.
@@ -618,7 +582,7 @@ it is labelled that way in the app and never called Xubuntu.
   the VGA screen shows the guest display. Stop/close ends it;
   nothing persists between boots yet.
 - **Guest internet (AstraOS Linux/Alpine only; Buildroot stays
-  offline)**, picked in the Linux window before boot, default
+  offline)**, picked in the AstraOS overlay before boot, default
   Public relay: **Public relay** is v86 `net_device`
   `{type:'virtio', relay_url:'wss://relay.widgetry.org/'}` — a
   shared public wsproxy demo relay, full TCP including HTTPS,
@@ -657,8 +621,8 @@ it is labelled that way in the app and never called Xubuntu.
   (204,162,260 bytes uploaded, 0 failures), CORS open,
   `ALPINE_ASSET_BASE_URL` in `src/linux.ts` points at
   `https://rkltuinjsjfhrkdcxtrh.supabase.co/storage/v1/object/public/axlion-linux`.
-  The Linux app's image selector boots AstraOS Linux from that
-  base; Buildroot remains the small terminal fallback. Cold
+  AstraOS boots from that base (`fs-astraos2.json`); Buildroot
+  remains the small terminal fallback on the boot screen. Cold
   boot lazily downloads touched files, so first boot takes
   minutes. The guest image carries an AstraOS-themed Xfce
   desktop with Browser (Epiphany, multi-tab) and a graphical
@@ -667,48 +631,35 @@ it is labelled that way in the app and never called Xubuntu.
   Flathub dropped 32-bit builds, so Flatpak commands are for
   real Fedora only, and guest installs need an internet mode on.
 
-## App Store (real Flathub catalog)
+## App Store (real installs in AstraOS; web store browse-only)
 
-The 11th AstraOS app. Real catalog data from **Flathub** — the
-Flatpak repository Fedora ships — fetched through the gated
-`/api/appstore` proxy (`netlify/functions/appstore.mjs` +
-`netlify/lib/appstore.mjs`, shared validation/normalization in
-`shared/appstore.mjs`). Fixed upstream host `flathub.org` only:
-allowlisted actions (popular, trending, search, category, detail),
-category allowlist, reverse-DNS app-id validation, 10s timeout,
-exact errors, no user cookies/session forwarded, no API key needed
-(Flathub API v2 verified keyless 2026-12-13). Fedora/GNOME-
-Software-inspired layout in Axlion's white design with a Fedora
-blue accent; no Fedora/Flathub logos or assets, just a credit line.
+Afraz 2026-12-13: "make App Store install real apps not just open
+web version". **Real installs happen inside AstraOS**: its
+graphical GTK App Store browses the Alpine package index
+(26,965 packages, cached APKINDEX + Update index), one-tap
+**Install real app** runs `doas apk add --no-cache <pkg>`
+streaming the real apk log, then copies the app's `.desktop`
+entry to the desktop and enables **Launch**. Installed tab lists
+real installed packages with Remove. Featured real apps verified
+in the Alpine 3.25 x86 index: GIMP, Inkscape, VLC, Firefox ESR,
+LibreOffice, Krita, Kdenlive, OBS Studio, Audacity, Geany,
+Telegram, mpv; games include SuperTuxKart, Luanti, OpenTTD.
+Blender, Chromium, Thunderbird, Discord, Spotify and VS Code have
+**no Alpine x86 package** and are not offered. Guest installs need
+an internet mode on; offline shows apk's exact error. Installed
+apps do not persist between boots yet.
 
-Home shows Popular + Trending rows, category chips, and search;
-detail shows real icon, screenshots, summary, description,
-developer, license, version, download/installed size, and homepage.
-
-Install is two real paths, labelled exactly in the UI:
-
-- **Install in AstraOS** adds a launcher icon to the desktop and
-  Start (persisted owner-scoped on this device, survives reload;
-  Installed section in the store; uninstall removes it). Launching
-  opens the app's homepage/web version in the AstraOS Browser
-  (validated https). It is a launcher, **not the Linux binary** —
-  the binary cannot run in a browser tab. Apps with no homepage
-  say so exactly instead of a dead click.
-- **Install in Linux** shows the real command
-  `flatpak install flathub <app-id>` with copy, and can send it to
-  the Linux terminal when the guest is booted (command bus in
-  `src/linux.ts`). Honest limit: flatpak stays Fedora/real-Linux
-  only — AstraOS Linux is 32-bit Alpine and Flathub has no
-  32-bit builds, so the command fails inside the guest. Inside
-  the guest there is now a real graphical App Store (apk) and a
-  Browser (Epiphany, multi-tab); guest installs need an internet
-  mode on (Public relay or Fetch proxy). The UI says this before
-  sending and never claims an app installed in Linux. On a real
-  Fedora/Linux machine the same command installs for real.
+The web App Store (`?app=appstore`) is **browse-only**: real
+Flathub catalog data through the gated `/api/appstore` proxy,
+mapped to the verified Alpine apk package when one exists
+(`apkEquivalentFor` in `shared/appstore.mjs`) with an "Open
+AstraOS to install" button, or honest "No Alpine package".
+No launcher/web-version installs. Flatpak commands remain real
+for Fedora/64-bit machines only (Flathub has no 32-bit builds).
 
 ## MiniCAD 3D + Biology presets
 
-The 12th AstraOS app, inspired by Google 3D presets. A real
+Deep link `?app=minicad`, inspired by Google 3D presets. A real
 **WebGL** 3D viewport (hand-rolled WebGL1 in
 `src/minicadWebgl.ts`, no new dependencies; smooth normals,
 lambert + specular, depth-tested, grid floor) plus a mini CAD

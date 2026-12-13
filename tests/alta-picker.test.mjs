@@ -110,7 +110,7 @@ test('Alta opens a plain about:blank TAB, not an OS window/popup', () => {
 });
 
 import { altaTriggerSite, SIDEBAR_VIEWS } from '../src/lib.ts';
-import { ASTRAOS_APPS } from '../src/astraos.ts';
+import { DEEP_LINK_APPS } from '../src/deeplink.ts';
 
 const signupPage = {
   url: 'https://app.example.com/register',
@@ -126,13 +126,11 @@ const homePage = {
 test('sidebar is one AstraOS button, no Alta/Email option anywhere', () => {
   assert.equal(SIDEBAR_VIEWS.includes('email'), false);
   assert.equal(SIDEBAR_VIEWS.includes('alta'), false);
-  // Every AstraOS feature combines into ONE sidebar button; the apps
-  // themselves live as icons/windows inside the AstraOS desktop.
+  // One AstraOS sidebar button boots real Linux; feature apps are
+  // deep links / guest desktop icons, never Alta/Email entries.
   assert.deepEqual([...SIDEBAR_VIEWS], ['astraos']);
-  assert.deepEqual([...ASTRAOS_APPS],
-    ['cluster', 'animatus', 'selfheal', 'neois', 'maker', 'browser', 'terminal', 'linux', 'appstore', 'minicad', 'files', 'settings']);
-  assert.equal(ASTRAOS_APPS.includes('alta'), false);
-  assert.equal(ASTRAOS_APPS.includes('email'), false);
+  assert.equal(DEEP_LINK_APPS.includes('alta'), false);
+  assert.equal(DEEP_LINK_APPS.includes('email'), false);
 });
 
 test('Alta appears only when a Sign Up click lands on a signup page', () => {

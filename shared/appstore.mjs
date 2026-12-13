@@ -4,46 +4,33 @@
 // the pure validation/normalization layer used by BOTH the server
 // proxy and the AstraOS App Store window, so they cannot drift.
 //
-// Install honesty, two real paths, labelled exactly in the UI:
-//  1. "Install in AstraOS" adds a launcher icon to the desktop/Start
-//     that opens the app's homepage/web version in the AstraOS
-//     Browser. It is a launcher, NOT the Linux binary.
-//  2. "Install in Linux" is the real Flatpak command
-//     (flatpak install flathub <id>) for a real Linux machine
-//     (Fedora included) — flatpak stays real-Linux/Fedora only.
-//     Inside AstraOS Linux (32-bit Alpine) there is now a real
-//     graphical App Store (apk) and a Browser (Epiphany,
-//     multi-tab); Flathub has no 32-bit builds, so the flatpak
-//     command still cannot succeed inside the guest, and guest
-//     apk installs need an internet mode on (public relay or
-//     fetch proxy). Never claim an app installed in Linux from
-//     this UI.
+// Install honesty (Afraz 2026-12-13: real apps, not web versions):
+// this web store is BROWSE-ONLY. Real installs happen inside
+// AstraOS (the Linux guest) via its graphical apk App Store —
+// doas apk add <package>, desktop icon + Launch after install.
+// Here we only map Flathub apps to verified Alpine apk packages
+// (apkEquivalentFor below) or say "no Alpine package". The
+// Flatpak command stays real for Fedora/64-bit machines only;
+// Flathub has no 32-bit builds for the guest.
 
 export const FLATHUB_API_BASE = 'https://flathub.org/api/v2';
 export const APPSTORE_CREDIT =
   'Catalog data: Flathub (the Flatpak repository Fedora ships). ' +
-  'App Store is an AstraOS window; no Fedora or Flathub logos are used.';
+  'Browse-only here; real installs run inside AstraOS (Linux) via apk. No Fedora or Flathub logos are used.';
 
 export const APPSTORE_LAUNCHER_LABEL =
-  'Install in AstraOS adds a launcher icon to the desktop and Start ' +
-  'that opens this app’s homepage/web version in the AstraOS Browser. ' +
-  'It is a launcher, not the Linux binary — the binary cannot run in ' +
-  'a browser tab.';
+  'Browse-only: no launcher or web-version installs. Open ' +
+  'AstraOS (the Linux desktop) and install the real apk package ' +
+  'from its App Store.';
 export const APPSTORE_LINUX_LABEL =
-  'Install in Linux is the real Flatpak command for a real Linux ' +
-  'machine (Fedora included) — flatpak stays Fedora/real-Linux ' +
-  'only. Inside AstraOS Linux (32-bit Alpine) there is now a ' +
-  'real graphical App Store and a Browser (Epiphany, multi-tab); ' +
-  'Flathub has no 32-bit builds, so inside Alpine the store is ' +
-  'apk (apk add <package>) and this flatpak command will fail ' +
-  'inside the guest. Guest installs need an internet mode on in ' +
-  'the Linux window (Public relay or Fetch proxy); with Off ' +
-  'they cannot download. Nothing is installed in Linux by ' +
-  'tapping here.';
+  'Real install: inside AstraOS, its App Store runs ' +
+  'doas apk add <package> in the guest (internet mode on: ' +
+  'Public relay or Fetch proxy). The Flatpak command below is ' +
+  'for a Fedora / 64-bit Linux machine only — Flathub has no ' +
+  '32-bit builds for the guest. Nothing installs by tapping here.';
 export const APPSTORE_NO_HOMEPAGE_LABEL =
-  'No homepage/web version in the catalog, so the AstraOS launcher ' +
-  'has nowhere to open yet. The Flatpak command below is still real ' +
-  'for a Linux machine.';
+  'No homepage in the catalog. Real installs still run inside ' +
+  'AstraOS via apk when a package exists.';
 
 /** Freedesktop main categories Flathub exposes as collections. */
 export const APPSTORE_CATEGORIES = [
@@ -262,3 +249,69 @@ export function formatStoreBytes(bytes) {
   if (bytes >= 1024 * 1024) return `${Math.round(bytes / (1024 * 1024))} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
+
+// ---------- Real installs: Flathub -> Alpine apk equivalent ----------
+// Afraz 2026-12-13: "make App Store install real apps not just open
+// web version". Real installs happen INSIDE AstraOS (the Linux
+// guest) via its graphical apk App Store. This web store is
+// browse-only: it maps a Flathub app to its verified Alpine 3.25
+// x86 apk package when one exists (checked against the guest
+// APKINDEX 2026-12-13, 26,965 packages) so Afraz can install the
+// real thing in AstraOS, and says "no Alpine package" honestly
+// when there is none (blender/chromium/thunderbird/discord/
+// spotify/vscode have no x86 apk package). No launcher installs.
+export const APK_EQUIVALENTS = {
+  'org.gimp.GIMP': 'gimp',
+  'org.inkscape.Inkscape': 'inkscape',
+  'org.videolan.VLC': 'vlc',
+  'io.mpv.Mpv': 'mpv',
+  'org.mozilla.firefox': 'firefox-esr',
+  'org.libreoffice.LibreOffice': 'libreoffice',
+  'org.kde.krita': 'krita',
+  'org.kde.kdenlive': 'kdenlive',
+  'com.obsproject.Studio': 'obs-studio',
+  'org.telegram.desktop': 'telegram-desktop',
+  'org.audacityteam.Audacity': 'audacity',
+  'org.geany.Geany': 'geany',
+  'net.supertuxkart.SuperTuxKart': 'supertuxkart',
+  'org.openttd.OpenTTD': 'openttd',
+  'org.gnome.Chess': 'gnome-chess',
+  'org.gnome.Aisleriot': 'aisleriot',
+  'org.xfce.mousepad': 'mousepad',
+  'org.xfce.thunar': 'thunar',
+  'org.gnome.Evince': 'evince',
+  'org.gnumeric.Gnumeric': 'gnumeric',
+  'com.abisource.AbiWord': 'abiword',
+  'org.transmissionbt.Transmission': 'transmission',
+};
+// Known to have NO Alpine x86 package (verified in APKINDEX).
+export const APK_NO_PACKAGE = new Set([
+  'org.blender.Blender', 'org.mozilla.Thunderbird', 'com.google.Chrome',
+  'org.chromium.Chromium', 'com.discordapp.Discord', 'com.spotify.Client',
+  'com.visualstudio.code',
+]);
+const APK_BY_NAME = {
+  gimp: 'gimp', inkscape: 'inkscape', vlc: 'vlc', mpv: 'mpv',
+  firefox: 'firefox-esr', libreoffice: 'libreoffice', krita: 'krita',
+  kdenlive: 'kdenlive', 'obs studio': 'obs-studio', telegram: 'telegram-desktop',
+  audacity: 'audacity', geany: 'geany', supertuxkart: 'supertuxkart',
+  openttd: 'openttd', luanti: 'luanti', minetest: 'luanti',
+};
+
+/** Verified apk package for a Flathub app, or null (no package). */
+export function apkEquivalentFor(id, name) {
+  if (typeof id === 'string' && APK_EQUIVALENTS[id]) return APK_EQUIVALENTS[id];
+  if (typeof id === 'string' && APK_NO_PACKAGE.has(id)) return null;
+  const key = String(name ?? '').trim().toLowerCase();
+  return APK_BY_NAME[key] ?? null;
+}
+
+export const APPSTORE_BROWSE_ONLY_LABEL =
+  'This web store is browse-only. Real installs happen inside ' +
+  'AstraOS: open AstraOS (the Linux desktop), open its App Store, ' +
+  'and tap Install — that runs the real apk package install in ' +
+  'the guest. No web-version launchers.';
+export const APPSTORE_NO_APK_LABEL =
+  'No Alpine x86 package for this app, so it cannot install in ' +
+  'AstraOS. The Flatpak command below is real for a Fedora / ' +
+  '64-bit Linux machine only.';

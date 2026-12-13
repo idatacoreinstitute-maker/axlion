@@ -56,3 +56,8 @@ export declare function normalizeStoreDetail(
   summary?: unknown,
 ): StoreAppDetail | null;
 export declare function formatStoreBytes(bytes: unknown): string | null;
+export declare const APK_EQUIVALENTS: Record<string, string>;
+export declare const APK_NO_PACKAGE: Set<string>;
+export declare function apkEquivalentFor(id: unknown, name?: unknown): string | null;
+export declare const APPSTORE_BROWSE_ONLY_LABEL: string;
+export declare const APPSTORE_NO_APK_LABEL: string;

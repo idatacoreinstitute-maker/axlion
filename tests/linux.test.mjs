@@ -31,20 +31,18 @@ import {
   linuxStatusLine,
   validateLinuxConfig,
 } from '../src/linux.ts';
-import { ASTRAOS_APPS, ASTRAOS_APP_LABELS, filterApps, isAstraApp } from '../src/astraos.ts';
+import { viewFromSearch } from '../src/deeplink.ts';
 
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const linuxApp = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
 const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
-test('linux is the 10th AstraOS app, labelled Linux, searchable', () => {
-  assert.equal(ASTRAOS_APPS.length, 12);
-  assert.equal(isAstraApp('linux'), true);
-  assert.equal(ASTRAOS_APP_LABELS.linux, 'Linux');
-  assert.deepEqual(filterApps('linux'), ['linux']);
-  assert.match(app, /case 'linux':/);
-  assert.match(app, /<LinuxApp \/>/);
+test('AstraOS is Linux: ?app=linux/astraos boots fullscreen', () => {
+  assert.equal(viewFromSearch('?app=linux'), 'astraos');
+  assert.equal(viewFromSearch('?app=astraos'), 'astraos');
+  assert.match(app, /<LinuxApp onExit=/);
+  assert.match(app, /astraos: 'AstraOS'/);
 });
 
 test('image config is pinned https CDN, phone-sized, 64MB guest', () => {
@@ -85,9 +83,9 @@ test('honesty labels: translator driver, not Xubuntu, honest internet modes', ()
   assert.match(LINUX_NETWORK_NOTE, /Nothing is faked/);
   assert.match(LINUX_LOGIN_HINT, /root/);
   // UI shows the labels and the download size before boot.
-  assert.match(linuxApp, /Boot Linux \(downloads/);
+  assert.match(linuxApp, /first boot is slow/);
   assert.match(linuxApp, /LINUX_XUBUNTU_NOTE/);
-  assert.match(linuxApp, /LINUX_NETWORK_NOTE/);
+  assert.match(linuxApp, /LINUX_NET_MODE_NOTES\[netMode\]/);
   assert.match(linuxApp, /serial0_send/);
   // Driver loads only from the pinned config, on Boot tap.
   assert.match(linuxApp, /LINUX_IMAGE\.libUrl/);
@@ -105,9 +103,9 @@ test('chat tool can open linux; prompt carries the Xubuntu verdict', () => {
   assert.match(chat, /'terminal', 'linux', 'appstore', 'minicad', 'settings'/);
   assert.match(chat, /NOT Xubuntu/);
   assert.doesNotMatch(chat, /No network inside Linux yet/);
-  assert.match(chat, /AstraOS Linux \(Alpine 3\.25/);
+  assert.match(chat, /Alpine 3\.25/);
   assert.match(chat, /Epiphany, multi-tab/);
-  assert.match(chat, /graphical App Store \(apk\)/);
+  assert.match(chat, /graphical apk App Store/);
   assert.match(chat, /never promise a speed/);
   assert.match(chat, /HTTPS sites do not/);
 });
@@ -117,7 +115,7 @@ test('README documents distro, translator, sizes, and limits', () => {
   assert.match(readme, /Buildroot Linux/);
   assert.match(readme, /64-bit kernels/);
   assert.match(readme, /CheerpX/);
-  assert.match(readme, /all 12 apps/);
+  assert.match(readme, /desktop icons inside AstraOS/);
   assert.match(readme, /Alpine Linux 3\.25/);
   assert.match(readme, /hosting/);
   assert.doesNotMatch(readme, /No network inside Linux yet/);
@@ -142,9 +140,9 @@ test('alpine xfce image: built, selector present, hosted on Supabase', () => {
   assert.equal(alpineHostingReady('https://example.com/img'), true);
   assert.equal(alpineHostingReady(ALPINE_ASSET_BASE_URL), ALPINE_ASSET_BASE_URL.startsWith('https://'));
   // Selector + disabled-until-hosted boot wiring.
-  assert.match(linuxApp, /Buildroot terminal \(boots now\)/);
-  assert.match(linuxApp, /ALPINE_IMAGE\.label/);
-  assert.match(linuxApp, /hosting pending/);
+  assert.match(linuxApp, /Buildroot terminal fallback/);
+  assert.match(linuxApp, /fs-astraos2\.json/);
+  assert.match(linuxApp, /Boot AstraOS/);
   assert.match(linuxApp, /bzimage_initrd_from_filesystem/);
   assert.match(linuxApp, /rootfs-flat/);
   assert.match(LINUX_NETWORK_NOTE, /apk/);
@@ -177,11 +175,11 @@ test('guest internet: net_device per mode, selector defaults to relay, alpine on
   // UI wiring: selector shown for Alpine, default relay, net_device
   // passed to V86 only for Alpine with a mode on; Buildroot gets none.
   assert.match(linuxApp, /useState<LinuxNetMode>\('relay'\)/);
-  assert.match(linuxApp, /AstraOS Linux internet mode/);
+  assert.match(linuxApp, /AstraOS internet mode/);
   assert.match(linuxApp, /LINUX_NET_MODE_LABELS/);
   assert.match(linuxApp, /LINUX_NET_MODE_NOTES\[netMode\]/);
-  assert.match(linuxApp, /const netDevice = alpine \? linuxNetDevice\(netMode\) : undefined;/);
+  assert.match(linuxApp, /const netDevice = alpine \? linuxNetDevice\(mode\) : undefined;/);
   assert.match(linuxApp, /\.\.\.\(netDevice \? \{ net_device: netDevice \} : \{\}\)/);
-  assert.match(linuxApp, /Boot AstraOS Linux desktop/);
-  assert.match(linuxApp, /<h2>AstraOS Linux/);
+  assert.match(linuxApp, /Boot AstraOS/);
+  assert.match(linuxApp, /<h2>✦ AstraOS<\/h2>/);
 });

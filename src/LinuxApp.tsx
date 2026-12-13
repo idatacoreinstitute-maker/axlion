@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ALPINE_HOSTING_NOTE,
   ALPINE_IMAGE,
   LINUX_IMAGE,
   LINUX_LOGIN_HINT,
-  LINUX_NETWORK_NOTE,
   LINUX_NET_MODE_LABELS,
   LINUX_NET_MODE_NOTES,
-  LINUX_TRANSLATOR_LABEL,
   LINUX_XUBUNTU_NOTE,
   alpineHostingReady,
   appendSerialLog,
@@ -21,16 +18,18 @@ import {
   type LinuxImageId,
   type LinuxNetMode,
 } from './linux';
+import { ASTRAOS_IS_LINUX_LABEL } from './deeplink';
 
-// Real Linux window in AstraOS. The v86 x86-to-WebAssembly
-// translator driver + guest image load only when Afraz taps Boot
-// (battery/data). AstraOS Linux (Alpine 3.25 + themed Xfce, with
-// Epiphany Browser + graphical apk App Store inside) gets guest
-// internet via the selected net mode (public relay / fetch proxy /
-// off); Buildroot is the small offline terminal fallback and never
-// gets a net_device. Serial console is the terminal; the VGA
-// screen shows the guest display. Native cursor is used inside
-// the guest screen area (the OS cursor still renders above).
+// AstraOS IS the real Linux desktop (Afraz 2026-12-13: "MAKE LINUX
+// THE REAL OS NOT THE OS IN THE APP" + "Linux with win11 shell").
+// The AstraOS sidebar button boots Alpine Linux fullscreen — no
+// web OS shell, no window chrome. The Win11-feel taskbar/Start
+// live INSIDE the guest (themed Xfce). Minimal overlay only:
+// exit to chat, power, internet mode, serial keyboard toggle,
+// status. Tapping AstraOS is the boot intent, so boot auto-starts;
+// the boot screen states the download size / first-boot cost
+// honestly. Axlion apps are desktop icons inside the guest that
+// open ?app=<name> deep links in Epiphany (code gate applies).
 
 interface V86Emulator {
   add_listener: (event: string, fn: (...args: never[]) => void) => void;
@@ -64,16 +63,24 @@ function loadDriver(): Promise<void> {
   return driverPromise;
 }
 
-export default function LinuxApp() {
-  const [imageId, setImageId] = useState<LinuxImageId>('buildroot');
+export default function LinuxApp({
+  onExit,
+  hidden = false,
+}: {
+  onExit: () => void;
+  hidden?: boolean;
+}) {
+  const [imageId, setImageId] = useState<LinuxImageId>('alpine-xfce');
   const [netMode, setNetMode] = useState<LinuxNetMode>('relay');
   const [state, setState] = useState<LinuxBootState>('off');
   const [error, setError] = useState('');
   const [log, setLog] = useState('');
   const [input, setInput] = useState('');
+  const [showSerial, setShowSerial] = useState(false);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
   const emuRef = useRef<V86Emulator | null>(null);
+  const bootedOnceRef = useRef(false);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -85,8 +92,14 @@ export default function LinuxApp() {
     emuRef.current = null;
   }, []);
 
-  // App Store "Install in Linux" sends through this bus only while
-  // the guest is actually running; otherwise it reports not running.
+  // Auto-boot on open: tapping AstraOS IS the boot intent.
+  useEffect(() => {
+    if (bootedOnceRef.current) return;
+    bootedOnceRef.current = true;
+    void boot('alpine-xfce', 'relay');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (state !== 'running') {
       registerLinuxCommandSender(null);
@@ -98,7 +111,7 @@ export default function LinuxApp() {
     return () => registerLinuxCommandSender(null);
   }, [state]);
 
-  async function boot() {
+  async function boot(image: LinuxImageId = imageId, mode: LinuxNetMode = netMode) {
     const problems = validateLinuxConfig(LINUX_IMAGE);
     if (problems.length) {
       setState('error');
@@ -111,10 +124,8 @@ export default function LinuxApp() {
     try {
       await loadDriver();
       setState('booting');
-      const alpine = imageId === 'alpine-xfce';
-      // Guest internet is Alpine-only; Buildroot never gets a
-      // net_device, and 'off' means no network hardware at all.
-      const netDevice = alpine ? linuxNetDevice(netMode) : undefined;
+      const alpine = image === 'alpine-xfce';
+      const netDevice = alpine ? linuxNetDevice(mode) : undefined;
       const emu = new window.V86!({
         wasm_path: LINUX_IMAGE.wasmUrl,
         memory_size: (alpine ? ALPINE_IMAGE.memoryMb : LINUX_IMAGE.memoryMb) * 1024 * 1024,
@@ -131,7 +142,7 @@ export default function LinuxApp() {
                 'console=tty0 console=ttyS0,115200 modules=virtio_pci tsc=reliable',
               filesystem: {
                 baseurl: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/rootfs-flat`,
-                basefs: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs-astraos.json`,
+                basefs: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs-astraos2.json`,
               },
             }
           : { cdrom: { url: LINUX_IMAGE.cdromUrl } }),
@@ -167,140 +178,144 @@ export default function LinuxApp() {
   const alpine = imageId === 'alpine-xfce';
 
   return (
-    <div className="panel-scroll">
-      <section className="panel linux-panel">
-        <h2>AstraOS Linux <span className="sim-tag">real</span></h2>
-        <p className="muted">
-          {alpine ? ALPINE_IMAGE.label : LINUX_IMAGE.label} · {LINUX_TRANSLATOR_LABEL} ·
-          guest RAM {alpine ? ALPINE_IMAGE.memoryMb : LINUX_IMAGE.memoryMb} MB
-        </p>
-        <p className="honest-note">{LINUX_XUBUNTU_NOTE}</p>
-        <div className="field-row" role="radiogroup" aria-label="Linux image">
-          <button
-            className={imageId === 'buildroot' ? 'primary-button' : 'ghost-button'}
-            type="button"
-            disabled={running}
-            onClick={() => setImageId('buildroot')}
+    <div
+      className={`astraos-linux-fullscreen${hidden ? ' astraos-hidden' : ''}`}
+      aria-label="AstraOS — real Linux desktop"
+    >
+      <div className="astraos-overlay" role="toolbar" aria-label="AstraOS controls">
+        <button type="button" className="astraos-overlay-btn" onClick={onExit}>
+          ← Chat
+        </button>
+        <span className="astraos-overlay-title">✦ AstraOS</span>
+        <span className="astraos-overlay-status" role="status">
+          {linuxStatusLine(state)}
+        </span>
+        <label className="astraos-overlay-net">
+          Internet
+          <select
+            value={netMode}
+            disabled={running || !alpine}
+            aria-label="AstraOS internet mode"
+            onChange={(e) => setNetMode(e.target.value as LinuxNetMode)}
           >
-            Buildroot terminal (boots now)
-          </button>
-          <button
-            className={imageId === 'alpine-xfce' ? 'primary-button' : 'ghost-button'}
-            type="button"
-            disabled={running}
-            onClick={() => setImageId('alpine-xfce')}
-          >
-            {ALPINE_IMAGE.label}
-          </button>
-        </div>
-        {alpine && (
-          <>
-            <p className="honest-note">
-              {alpineHostingReady()
-                ? `AstraOS-themed Xfce desktop with Browser (Epiphany, multi-tab) ` +
-                  `and a graphical App Store (apk) inside the guest. First boot ` +
-                  `lazily downloads the kernel, initramfs and touched files from ` +
-                  `a ${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs; guest RAM ` +
-                  `${ALPINE_IMAGE.memoryMb} MB. Mouse: click the guest screen ` +
-                  `for pointer lock on desktop; touch drag on a phone is ` +
-                  `clumsy. ` +
-                  ALPINE_IMAGE.loginHint
-                : ALPINE_HOSTING_NOTE}
-            </p>
-            <div className="field-row" role="radiogroup" aria-label="AstraOS Linux internet mode">
-              <span className="muted">Internet:</span>
-              {(Object.keys(LINUX_NET_MODE_LABELS) as LinuxNetMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  className={netMode === mode ? 'primary-button' : 'ghost-button'}
-                  type="button"
-                  disabled={running}
-                  aria-checked={netMode === mode}
-                  role="radio"
-                  onClick={() => setNetMode(mode)}
-                >
-                  {LINUX_NET_MODE_LABELS[mode]}
-                </button>
-              ))}
-            </div>
-            <p className="honest-note">{LINUX_NET_MODE_NOTES[netMode]}</p>
-          </>
-        )}
-        <p className="muted" role="status">{linuxStatusLine(state)}</p>
-        {error && <p className="error-note">{error}</p>}
-        <div className="field-row">
-          {!running ? (
-            <button
-              className="primary-button"
-              type="button"
-              disabled={alpine && !alpineHostingReady()}
-              onClick={() => void boot()}
-            >
-              {alpine
-                ? alpineHostingReady()
-                  ? 'Boot AstraOS Linux desktop'
-                  : 'AstraOS Linux — hosting pending'
-                : `Boot Linux (downloads ${formatMb(linuxDownloadBytes())})`}
-            </button>
-          ) : (
-            <button className="ghost-button" type="button" onClick={stop}>
-              Stop Linux
-            </button>
-          )}
-          <span className="muted">{alpine ? ALPINE_IMAGE.loginHint : LINUX_LOGIN_HINT}</span>
-        </div>
-        <div ref={screenRef} className="linux-screen" aria-label="Linux guest screen">
-          <div />
-          <canvas />
-        </div>
-        <pre ref={logRef} className="linux-serial" aria-label="Linux serial terminal output">
-          {log || 'Serial terminal output appears here after boot.'}
-        </pre>
-        <form
-          className="field-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (state !== 'running') return;
-            send(`${input}\n`);
-            setInput('');
-          }}
+            {(Object.keys(LINUX_NET_MODE_LABELS) as LinuxNetMode[]).map((mode) => (
+              <option key={mode} value={mode}>{LINUX_NET_MODE_LABELS[mode]}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="astraos-overlay-btn"
+          aria-pressed={showSerial}
+          onClick={() => setShowSerial((s) => !s)}
         >
-          <input
-            className="grow mono"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={state === 'running' ? 'root, then: uname -a' : 'Boot Linux first'}
-            aria-label="Linux terminal input"
-            disabled={state !== 'running'}
-            autoCapitalize="none"
-            autoCorrect="off"
-          />
-          <button className="primary-button" type="submit" disabled={state !== 'running'}>
-            Send
+          ⌨ Terminal
+        </button>
+        {running ? (
+          <button type="button" className="astraos-overlay-btn" onClick={stop}>
+            ⏻ Power off
           </button>
+        ) : (
           <button
-            className="ghost-button"
             type="button"
-            disabled={state !== 'running'}
-            onClick={() => send('\x03')}
+            className="astraos-overlay-btn"
+            disabled={alpine && !alpineHostingReady()}
+            onClick={() => void boot()}
           >
-            Ctrl-C
+            ⏻ Boot
           </button>
-        </form>
-        <p className="honest-note">{LINUX_NETWORK_NOTE}</p>
-        <p className="muted">
-          {alpine
-            ? `On a phone: AstraOS Linux lazily downloads touched files from a ` +
-              `${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs and uses about ` +
-              `${ALPINE_IMAGE.memoryMb} MB guest RAM plus the translator, so ` +
-              `first boot is slow. `
-            : `On a phone: boot downloads ${formatMb(linuxDownloadBytes())} and ` +
-              `uses about ${LINUX_IMAGE.memoryMb} MB guest RAM plus the ` +
-              `translator. `}
-          It runs until you stop it or close this window, and nothing is saved
-          between boots yet.
-        </p>
-      </section>
+        )}
+      </div>
+
+      <div ref={screenRef} className="linux-screen astraos-linux-screen" aria-label="AstraOS Linux guest screen">
+        <div />
+        <canvas />
+      </div>
+
+      {!running && (
+        <div className="astraos-boot-screen" role="status">
+          <div className="astraos-boot-card">
+            <h2>✦ AstraOS</h2>
+            <p>{ASTRAOS_IS_LINUX_LABEL}</p>
+            <p className="muted">
+              {alpine
+                ? `First boot lazily downloads touched files from a ` +
+                  `${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs and uses about ` +
+                  `${ALPINE_IMAGE.memoryMb} MB guest RAM, so first boot is slow. ` +
+                  `Browser first launch reassembles WebKit. ${ALPINE_IMAGE.loginHint}.`
+                : `Buildroot fallback downloads ${formatMb(linuxDownloadBytes())}, ` +
+                  `${LINUX_IMAGE.memoryMb} MB guest RAM. ${LINUX_LOGIN_HINT}.`}
+            </p>
+            <p className="honest-note">{LINUX_NET_MODE_NOTES[netMode]}</p>
+            <p className="honest-note">{LINUX_XUBUNTU_NOTE}</p>
+            {error && <p className="error-note">{error}</p>}
+            <div className="field-row">
+              <button
+                type="button"
+                className="primary-button"
+                disabled={alpine && !alpineHostingReady()}
+                onClick={() => void boot()}
+              >
+                {state === 'error' ? 'Boot again' : 'Boot AstraOS'}
+              </button>
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => setImageId(alpine ? 'buildroot' : 'alpine-xfce')}
+              >
+                {alpine ? 'Use Buildroot terminal fallback' : 'Use AstraOS (Alpine desktop)'}
+              </button>
+              <button type="button" className="ghost-button" onClick={onExit}>
+                Back to chat
+              </button>
+            </div>
+            <p className="muted small">
+              Nothing is saved between boots yet. Installed apps live
+              in the guest until power off.
+            </p>
+          </div>
+        </div>
+      )}
+      {running && error && <p className="error-note astraos-linux-error">{error}</p>}
+
+      {showSerial && (
+        <div className="astraos-serial-drawer">
+          <pre ref={logRef} className="linux-serial" aria-label="Linux serial terminal output">
+            {log || 'Serial terminal output appears here after boot.'}
+          </pre>
+          <form
+            className="field-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (state !== 'running') return;
+              send(`${input}\n`);
+              setInput('');
+            }}
+          >
+            <input
+              className="grow mono"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={state === 'running' ? 'root, then: uname -a' : 'Boot first'}
+              aria-label="Linux terminal input"
+              disabled={state !== 'running'}
+              autoCapitalize="none"
+              autoCorrect="off"
+            />
+            <button className="primary-button" type="submit" disabled={state !== 'running'}>
+              Send
+            </button>
+            <button
+              className="ghost-button"
+              type="button"
+              disabled={state !== 'running'}
+              onClick={() => send('\x03')}
+            >
+              Ctrl-C
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

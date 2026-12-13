@@ -1,39 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 import { callFunction } from './lib';
+import type { StoreAppDetail, StoreAppSummary } from './appstore';
 import {
-  isStoreAppInstalled,
-  type InstalledStoreApp,
-  type StoreAppDetail,
-  type StoreAppSummary,
-} from './appstore';
-import {
+  APPSTORE_BROWSE_ONLY_LABEL,
   APPSTORE_CATEGORIES,
   APPSTORE_CREDIT,
-  APPSTORE_LAUNCHER_LABEL,
   APPSTORE_LINUX_LABEL,
-  APPSTORE_NO_HOMEPAGE_LABEL,
+  APPSTORE_NO_APK_LABEL,
+  apkEquivalentFor,
   flatpakInstallCommand,
   formatStoreBytes,
 } from '../shared/appstore.mjs';
-import { isLinuxTerminalRunning, sendLinuxCommand } from './linux';
 
-// App Store window in AstraOS (Afraz 2026-12-13, "Back to the app
-// store"). Real catalog data from Flathub — the Flatpak repository
-// Fedora ships — through the gated /api/appstore proxy. Fedora /
-// GNOME-Software-inspired layout in Axlion's white design with a
-// Fedora blue accent; no Fedora/Flathub logos or assets.
-//
-// Install is two real, clearly labelled paths:
-//  1. Install in AstraOS: a launcher icon on desktop/Start opening
-//     the app's homepage/web version in the Browser. Not the binary.
-//  2. Install in Linux: the real `flatpak install flathub <id>`
-//     command for a real Linux machine (Fedora included),
-//     copyable, and sendable to the Linux terminal when the guest
-//     is booted — with the exact warning that it will fail inside
-//     AstraOS Linux (32-bit Alpine; Flathub has no 32-bit builds).
-//     The guest has its own graphical App Store (apk) + Browser
-//     (Epiphany); guest installs need an internet mode on. Never
-//     claims installed.
+// App Store deep link (?app=appstore). BROWSE-ONLY (Afraz
+// 2026-12-13: "make App Store install real apps not just open web
+// version"): real installs happen inside AstraOS — the Linux
+// guest's graphical apk App Store runs doas apk add, then adds a
+// desktop icon + Launch. Here we show the Flathub catalog, map to
+// the verified Alpine apk package when one exists, and say "no
+// Alpine package" honestly when it does not. No launcher installs,
+// no web-version shortcuts.
 
 interface StoreListResponse { ok: boolean; apps: StoreAppSummary[] }
 interface StoreDetailResponse { ok: boolean; app: StoreAppDetail }
@@ -41,17 +27,9 @@ interface StoreDetailResponse { ok: boolean; app: StoreAppDetail }
 type StoreSection = 'home' | 'installed' | string; // category name
 
 export default function AppStore({
-  installed,
-  onInstall,
-  onUninstall,
-  onLaunch,
-  onOpenLinux,
+  onOpenAstraOS,
 }: {
-  installed: InstalledStoreApp[];
-  onInstall: (app: StoreAppDetail) => void;
-  onUninstall: (id: string) => void;
-  onLaunch: (app: InstalledStoreApp) => void;
-  onOpenLinux: () => void;
+  onOpenAstraOS: () => void;
 }) {
   const [section, setSection] = useState<StoreSection>('home');
   const [popular, setPopular] = useState<StoreAppSummary[]>([]);
@@ -136,7 +114,7 @@ export default function AppStore({
   }
 
   function appCard(app: StoreAppSummary) {
-    const isInstalled = isStoreAppInstalled(installed, app.id);
+    const apkPkg = apkEquivalentFor(app.id, app.name);
     return (
       <button
         key={app.id}
@@ -153,16 +131,17 @@ export default function AppStore({
         <span className="store-card-text">
           <strong>{app.name}</strong>
           <span className="muted small">{app.summary}</span>
-          {isInstalled && <span className="store-installed-tag">Installed in AstraOS</span>}
+          {apkPkg
+            ? <span className="store-installed-tag">Real apk: {apkPkg}</span>
+            : <span className="muted small">No Alpine package</span>}
         </span>
       </button>
     );
   }
 
   function detailView(app: StoreAppDetail) {
-    const isInstalled = isStoreAppInstalled(installed, app.id);
     const command = flatpakInstallCommand(app.id);
-    const linuxRunning = isLinuxTerminalRunning();
+    const apkPkg = apkEquivalentFor(app.id, app.name);
     return (
       <div className="store-detail">
         <button type="button" className="ghost-button" onClick={() => setDetail(null)}>
@@ -202,37 +181,31 @@ export default function AppStore({
         {app.description && <p className="store-description">{app.description}</p>}
 
         <section className="store-install-box">
-          <h4>Install in AstraOS</h4>
-          <p className="honest-note">{APPSTORE_LAUNCHER_LABEL}</p>
-          {!app.homepage && <p className="honest-note">{APPSTORE_NO_HOMEPAGE_LABEL}</p>}
-          <div className="field-row">
-            {isInstalled ? (
-              <>
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={!app.homepage}
-                  onClick={() => {
-                    const entry = installed.find((a) => a.id === app.id);
-                    if (entry) onLaunch(entry);
-                  }}
-                >
-                  Open launcher
+          <h4>Install the real app in AstraOS</h4>
+          <p className="honest-note">{APPSTORE_BROWSE_ONLY_LABEL}</p>
+          {apkPkg ? (
+            <>
+              <p>
+                Real Alpine package: <code className="store-command">{apkPkg}</code>
+              </p>
+              <p className="honest-note">
+                In AstraOS: App Store → search “{apkPkg}” → Install. That runs
+                doas apk add {apkPkg} in the guest, then adds a desktop icon
+                with Launch. Internet mode must be on.
+              </p>
+              <div className="field-row">
+                <button type="button" className="primary-button" onClick={onOpenAstraOS}>
+                  Open AstraOS to install
                 </button>
-                <button type="button" className="ghost-button" onClick={() => onUninstall(app.id)}>
-                  Uninstall launcher
-                </button>
-              </>
-            ) : (
-              <button type="button" className="primary-button" onClick={() => onInstall(app)}>
-                Install in AstraOS
-              </button>
-            )}
-          </div>
+              </div>
+            </>
+          ) : (
+            <p className="honest-note">{APPSTORE_NO_APK_LABEL}</p>
+          )}
         </section>
 
         <section className="store-install-box">
-          <h4>Install in Linux</h4>
+          <h4>Flatpak (Fedora / 64-bit Linux only)</h4>
           <p className="honest-note">{APPSTORE_LINUX_LABEL}</p>
           {command && <code className="store-command">{command}</code>}
           <div className="field-row">
@@ -248,27 +221,6 @@ export default function AppStore({
               }}
             >
               Copy command
-            </button>
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={() => {
-                if (!command) return;
-                if (sendLinuxCommand(command)) {
-                  setNotice(
-                    'Command sent to the Linux terminal. Expect it to fail there ' +
-                    '(flatpak/Flathub has no 32-bit build for AstraOS Linux; ' +
-                    'use the guest App Store (apk) with an internet mode on) — ' +
-                    'that error is the honest state.',
-                  );
-                  onOpenLinux();
-                } else {
-                  setNotice('Linux is not running. Boot Linux first, then send the command.');
-                  onOpenLinux();
-                }
-              }}
-            >
-              {linuxRunning ? 'Send to Linux terminal' : 'Open Linux to send command'}
             </button>
           </div>
         </section>
@@ -317,15 +269,6 @@ export default function AppStore({
           >
             Home
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'installed'}
-            className={`store-chip${section === 'installed' ? ' active' : ''}`}
-            onClick={() => { setSection('installed'); setDetail(null); }}
-          >
-            Installed ({installed.length})
-          </button>
           {APPSTORE_CATEGORIES.map((category) => (
             <button
               key={category}
@@ -344,58 +287,7 @@ export default function AppStore({
         {notice && <p className="honest-note" role="status">{notice}</p>}
         {loading && <p className="muted" role="status">Loading real catalog data from Flathub…</p>}
 
-        {detail ? detailView(detail) : section === 'installed' ? (
-          <>
-            <h3>Installed in AstraOS</h3>
-            <p className="honest-note">{APPSTORE_LAUNCHER_LABEL}</p>
-            {installed.length === 0 ? (
-              <p className="muted">Nothing installed yet. Pick an app and tap Install in AstraOS.</p>
-            ) : (
-              <div className="store-grid">
-                {installed.map((app) => (
-                  <div key={app.id} className="store-card store-installed-card">
-                    {app.icon ? (
-                      <img className="store-card-icon" src={app.icon} alt="" loading="lazy" />
-                    ) : (
-                      <span className="store-card-icon store-card-icon-fallback" aria-hidden="true">▦</span>
-                    )}
-                    <span className="store-card-text">
-                      <strong>{app.name}</strong>
-                      <span className="muted small">{app.summary}</span>
-                      <span className="field-row">
-                        <button
-                          type="button"
-                          className="primary-button"
-                          disabled={!app.homepage}
-                          onClick={() => onLaunch(app)}
-                        >
-                          Open
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost-button"
-                          onClick={() => void openDetail(app.id)}
-                        >
-                          Details
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost-button"
-                          onClick={() => onUninstall(app.id)}
-                        >
-                          Uninstall
-                        </button>
-                      </span>
-                      {!app.homepage && (
-                        <span className="muted small">{APPSTORE_NO_HOMEPAGE_LABEL}</span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        ) : results && section !== 'home' ? (
+        {detail ? detailView(detail) : results && section !== 'home' ? (
           <>
             <h3>{resultsTitle}</h3>
             {results.length === 0 && !loading ? (

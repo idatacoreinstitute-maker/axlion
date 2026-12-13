@@ -1,14 +1,16 @@
-// App Store: real Flathub catalog via gated proxy, honest install
-// paths (AstraOS launcher vs real Flatpak command for Linux).
+// App Store: real installs inside AstraOS (guest apk store);
+// web store browse-only Flathub catalog mapped to apk packages.
 // No network in tests: upstream fetch is mocked with fixtures shaped
 // like the verified Flathub API v2 responses.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  APPSTORE_BROWSE_ONLY_LABEL,
   APPSTORE_CATEGORIES,
-  APPSTORE_LAUNCHER_LABEL,
   APPSTORE_LINUX_LABEL,
+  APPSTORE_NO_APK_LABEL,
+  apkEquivalentFor,
   flatpakInstallCommand,
   formatStoreBytes,
   isValidAppId,
@@ -20,21 +22,14 @@ import {
 } from '../shared/appstore.mjs';
 import { appStoreHandler } from '../netlify/lib/appstore.mjs';
 import {
-  installStoreApp,
-  isStoreAppInstalled,
-  parseInstalledStoreApps,
-  uninstallStoreApp,
-} from '../src/appstore.ts';
-import {
   isLinuxTerminalRunning,
   registerLinuxCommandSender,
   sendLinuxCommand,
 } from '../src/linux.ts';
-import { ASTRAOS_APPS, ASTRAOS_APP_LABELS, filterApps, isAstraApp } from '../src/astraos.ts';
+import { DEEP_LINK_APPS, DEEP_LINK_LABELS, viewFromSearch } from '../src/deeplink.ts';
 
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const store = readFileSync(new URL('../src/AppStore.tsx', import.meta.url), 'utf8');
-const os = readFileSync(new URL('../src/AstraOS.tsx', import.meta.url), 'utf8');
 const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 const api = readFileSync(new URL('../api/[name].mjs', import.meta.url), 'utf8');
@@ -70,16 +65,25 @@ const FIREFOX_DETAIL = {
 };
 const FIREFOX_SUMMARY = { download_size: 132491374, installed_size: 352071680 };
 
-test('appstore is the 11th AstraOS app, labelled, searchable', () => {
-  assert.equal(ASTRAOS_APPS.length, 12);
-  assert.equal(isAstraApp('appstore'), true);
-  assert.equal(ASTRAOS_APP_LABELS.appstore, 'App Store');
-  assert.deepEqual(filterApps('app store'), ['appstore']);
+test('appstore is a deep-link app, labelled, browse-only', () => {
+  assert.equal(DEEP_LINK_APPS.includes('appstore'), true);
+  assert.equal(DEEP_LINK_LABELS.appstore, 'App Store');
+  assert.equal(viewFromSearch('?app=appstore'), 'appstore');
   assert.match(app, /case 'appstore':/);
-  assert.match(app, /<AppStore/);
-  assert.match(os, /appstore: '▦'/);
+  assert.match(app, /<AppStore onOpenAstraOS=/);
   assert.match(chat, /'linux', 'appstore', 'minicad', 'settings'/);
   assert.match(api, /appstore,/);
+});
+
+test('apk equivalents: verified packages, honest no-package', () => {
+  assert.equal(apkEquivalentFor('org.gimp.GIMP', 'GIMP'), 'gimp');
+  assert.equal(apkEquivalentFor('org.mozilla.firefox', 'Firefox'), 'firefox-esr');
+  assert.equal(apkEquivalentFor('org.libreoffice.LibreOffice'), 'libreoffice');
+  assert.equal(apkEquivalentFor('org.videolan.VLC'), 'vlc');
+  assert.equal(apkEquivalentFor('org.blender.Blender', 'Blender'), null);
+  assert.equal(apkEquivalentFor('com.discordapp.Discord', 'Discord'), null);
+  assert.equal(apkEquivalentFor('com.visualstudio.code', 'VS Code'), null);
+  assert.equal(apkEquivalentFor('org.example.Unknown', 'Whatever'), null);
 });
 
 test('proxy request validation: allowlisted actions, fixed upstream paths', () => {
@@ -213,27 +217,6 @@ test('function is access-gated fail-closed like the others', () => {
   assert.match(fn, /if \(blocked\) return blocked;/);
 });
 
-test('installed launchers: install/uninstall/parse round-trip, junk drops', () => {
-  const detail = normalizeStoreDetail(FIREFOX_DETAIL, FIREFOX_SUMMARY);
-  let installed = installStoreApp([], detail, 123);
-  assert.equal(isStoreAppInstalled(installed, 'org.mozilla.firefox'), true);
-  assert.equal(installed[0].homepage, 'https://www.mozilla.org/firefox/');
-  installed = installStoreApp(installed, detail, 456); // refresh, no dupe
-  assert.equal(installed.length, 1);
-  assert.equal(installed[0].installedAt, 456);
-  const parsed = parseInstalledStoreApps([
-    ...installed,
-    { id: 'bad id', name: 'Junk' },
-    { id: 'org.example.App', name: 'Evil', homepage: 'javascript:alert(1)', icon: 'https://evil.example/i.png' },
-    null,
-  ]);
-  assert.equal(parsed.length, 2);
-  assert.equal(parsed[1].homepage, null);
-  assert.equal(parsed[1].icon, null);
-  assert.deepEqual(uninstallStoreApp(installed, 'org.mozilla.firefox'), []);
-  assert.deepEqual(parseInstalledStoreApps('junk'), []);
-});
-
 test('linux command bus: only sends while guest running, single line only', () => {
   registerLinuxCommandSender(null);
   assert.equal(isLinuxTerminalRunning(), false);
@@ -247,27 +230,29 @@ test('linux command bus: only sends while guest running, single line only', () =
   registerLinuxCommandSender(null);
 });
 
-test('honesty labels and UI wiring: launcher vs Linux, credit, no fake install', () => {
-  assert.match(APPSTORE_LAUNCHER_LABEL, /launcher, not the Linux binary/);
+test('honesty: web browse-only, guest installs real apk apps', () => {
+  assert.match(APPSTORE_BROWSE_ONLY_LABEL, /browse-only/);
+  assert.match(APPSTORE_BROWSE_ONLY_LABEL, /real apk package install/);
+  assert.match(APPSTORE_NO_APK_LABEL, /No Alpine x86 package/);
+  assert.match(APPSTORE_LINUX_LABEL, /doas apk add/);
   assert.match(APPSTORE_LINUX_LABEL, /Flathub has no 32-bit builds/);
-  assert.match(APPSTORE_LINUX_LABEL, /store is apk/);
-  assert.match(APPSTORE_LINUX_LABEL, /Nothing is installed in Linux/);
-  assert.match(APPSTORE_LINUX_LABEL, /flatpak stays Fedora\/real-Linux only/);
-  assert.match(APPSTORE_LINUX_LABEL, /real graphical App Store/);
-  assert.match(APPSTORE_LINUX_LABEL, /Browser \(Epiphany, multi-tab\)/);
-  assert.match(APPSTORE_LINUX_LABEL, /Guest installs need an internet mode on/);
-  assert.doesNotMatch(APPSTORE_LINUX_LABEL, /no network yet/);
-  assert.match(store, /Install in AstraOS/);
-  assert.match(store, /Install in Linux/);
-  assert.match(store, /APPSTORE_LAUNCHER_LABEL/);
-  assert.match(store, /APPSTORE_LINUX_LABEL/);
-  assert.match(store, /sendLinuxCommand/);
-  assert.match(store, /Installed \(\{installed\.length\}\)/);
-  assert.match(os, /Installed from App Store/);
-  assert.match(os, /data-installed-app/);
-  assert.match(app, /installedLaunchers=\{installedStoreApps\}/);
-  assert.match(app, /installedStoreKey\(profile\.ownerId\)/);
-  assert.match(chat, /Never claim an app installed in Linux/);
-  assert.match(readme, /## App Store \(real Flathub catalog\)/);
-  assert.match(readme, /all 12 apps/);
+  assert.match(store, /Install the real app in AstraOS/);
+  assert.match(store, /Open AstraOS to install/);
+  assert.match(store, /apkEquivalentFor/);
+  assert.doesNotMatch(store, /Install in AstraOS|Open launcher|Uninstall/);
+  assert.match(chat, /No launcher or web-version installs/);
+  assert.match(readme, /## App Store \(real installs in AstraOS/);
+  // Guest store: featured real apps, apk add, desktop icon, Launch.
+  const guest = readFileSync(
+    '/home/hatch/workspace/axlion-linux-image/guest/axlion-appstore.py', 'utf8');
+  for (const pkg of ['gimp', 'inkscape', 'vlc', 'firefox-esr', 'libreoffice',
+    'krita', 'kdenlive', 'obs-studio', 'supertuxkart', 'luanti']) {
+    assert.match(guest, new RegExp(`"${pkg}"`), pkg);
+  }
+  assert.doesNotMatch(guest, /"blender"|"minetest"|"0ad"|"chromium"/);
+  assert.match(guest, /"doas", "apk", "add", "--no-cache"/);
+  assert.match(guest, /copy_desktop_icon/);
+  assert.match(guest, /▶ Launch/);
+  assert.match(guest, /Installed/);
+  assert.match(guest, /Install real app/);
 });
