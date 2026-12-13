@@ -39,7 +39,7 @@ test('sidebar has exactly one AstraOS button; all apps live inside the OS', () =
   assert.deepEqual([...SIDEBAR_VIEWS], ['astraos']);
   assert.deepEqual([...ASTRAOS_APPS], [
     'cluster', 'animatus', 'selfheal', 'neois', 'maker', 'browser',
-    'terminal', 'linux', 'appstore', 'files', 'settings',
+    'terminal', 'linux', 'appstore', 'minicad', 'files', 'settings',
   ]);
   for (const app of ASTRAOS_APPS) assert.ok(ASTRAOS_APP_LABELS[app], app);
   assert.equal(isAstraApp('neois'), true);

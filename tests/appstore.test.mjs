@@ -71,14 +71,14 @@ const FIREFOX_DETAIL = {
 const FIREFOX_SUMMARY = { download_size: 132491374, installed_size: 352071680 };
 
 test('appstore is the 11th AstraOS app, labelled, searchable', () => {
-  assert.equal(ASTRAOS_APPS.length, 11);
+  assert.equal(ASTRAOS_APPS.length, 12);
   assert.equal(isAstraApp('appstore'), true);
   assert.equal(ASTRAOS_APP_LABELS.appstore, 'App Store');
   assert.deepEqual(filterApps('app store'), ['appstore']);
   assert.match(app, /case 'appstore':/);
   assert.match(app, /<AppStore/);
   assert.match(os, /appstore: '▦'/);
-  assert.match(chat, /'linux', 'appstore', 'settings'/);
+  assert.match(chat, /'linux', 'appstore', 'minicad', 'settings'/);
   assert.match(api, /appstore,/);
 });
 
@@ -264,5 +264,5 @@ test('honesty labels and UI wiring: launcher vs Linux, credit, no fake install',
   assert.match(app, /installedStoreKey\(profile\.ownerId\)/);
   assert.match(chat, /Never claim an app installed in Linux/);
   assert.match(readme, /## App Store \(real Flathub catalog\)/);
-  assert.match(readme, /all 11 apps/);
+  assert.match(readme, /all 12 apps/);
 });

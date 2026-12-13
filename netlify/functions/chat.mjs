@@ -16,7 +16,7 @@ Style, strict:
 - Lists only when the user asks for a list or the answer is truly a set of items. No filler, no repeating the question, no throat-clearing.
 
 Tools available: inspect_system, open_app, browse_page, alta_alias, build_app, generate_3d,
-generate_video, animatus_create, self_heal_run, neois_run, list_files, read_file, delete_app,
+generate_video, animatus_create, minicad_create, self_heal_run, neois_run, list_files, read_file, delete_app,
 set_preferences, run_terminal.
 
 Rules:
@@ -66,6 +66,15 @@ Rules:
   (blur/speed/easing effects). Shapes only — no HTML/JS in the spec.
 - Grolo audio: speech is the character in the scene speaking in character.
   There is no narrator. Never write narration for a video.
+- MiniCAD 3D: Google-AR-style 3D presets plus a mini CAD editor in
+  AstraOS. Biology presets (animal/plant cell, DNA, heart, brain,
+  bacteria, virus, neuron, skull, leaf) and CAD presets (cube to car)
+  are built in; open_app minicad shows them. When the user wants a
+  custom 3D model/object or a biology model built, call
+  minicad_create with structured parts (shapes only, labelled parts,
+  y up, fits -2..2). Honesty: models are STYLIZED teaching models,
+  not medical/anatomical accuracy, and there is NO AR camera or
+  view-in-room yet. Never claim AR or real anatomy.
 - Self-Heal / Break Lab: when the user asks you to break/test Axlion or
   find bugs, you are the Breaker — call self_heal_run with structured
   attack cases (surface enum only: animatus, live-maker, tool-args,
@@ -132,7 +141,7 @@ const TOOLS = [
         properties: {
           app: {
             type: 'string',
-            enum: ['comms', 'astraos', 'cluster', 'browser', 'animatus', 'selfheal', 'neois', 'maker', 'files', 'terminal', 'linux', 'appstore', 'settings'],
+            enum: ['comms', 'astraos', 'cluster', 'browser', 'animatus', 'selfheal', 'neois', 'maker', 'files', 'terminal', 'linux', 'appstore', 'minicad', 'settings'],
             description: 'Which app to open. astraos opens the desktop; feature apps open as windows inside it.',
           },
         },
@@ -318,6 +327,48 @@ const TOOLS = [
               },
             },
             required: ['frames'],
+          },
+        },
+        required: ['spec'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'minicad_create',
+      description:
+        'Create a MiniCAD 3D model (Google-AR-style presets + mini CAD editor in AstraOS). Provide structured parts JSON; client validates/sanitizes shapes only, clamped, no eval. Opens MiniCAD where the user can spin, label, and edit it. Stylized models, not medical accuracy; no AR camera. Shapes: cube, sphere, cylinder, cone, torus, pyramid, gear, capsule, prism. Position/rotation(deg)/scale are [x,y,z]; y is up; model fits roughly -2..2. Max 140 parts.',
+      parameters: {
+        type: 'object',
+        properties: {
+          spec: {
+            type: 'object',
+            description: 'Model spec {name,description,category:biology|cad|custom,parts:[{label,shape,position:[x,y,z],rotation:[x,y,z],scale:[x,y,z],color:#rrggbb,opacity}]}',
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              category: { type: 'string', enum: ['biology', 'cad', 'custom'] },
+              parts: {
+                type: 'array',
+                maxItems: 140,
+                items: {
+                  type: 'object',
+                  properties: {
+                    label: { type: 'string' },
+                    shape: { type: 'string', enum: ['cube', 'sphere', 'cylinder', 'cone', 'torus', 'pyramid', 'gear', 'capsule', 'prism'] },
+                    position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+                    rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+                    scale: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+                    color: { type: 'string' },
+                    opacity: { type: 'number' },
+                  },
+                  required: ['shape'],
+                },
+              },
+            },
+            required: ['parts'],
           },
         },
         required: ['spec'],

@@ -48,6 +48,7 @@ export const ASTRAOS_APP_GLYPHS: Record<AstraAppId, string> = {
   terminal: '>_',
   linux: '🐧',
   appstore: '▦',
+  minicad: '⬢',
   files: '▭',
   settings: '⚙',
 };

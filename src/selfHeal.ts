@@ -18,6 +18,7 @@ import {
   validateSceneSpec,
 } from './animatus.ts';
 import { validateBrowseUrl } from '../shared/urlGuard.mjs';
+import { validateMiniCadModel } from './minicad.ts';
 import {
   GROLO_OVER_LIMIT_MESSAGE,
   validateGroloRequest,
@@ -211,14 +212,14 @@ function makeCheck(input: {
 
 export const SELF_HEAL_TOOL_NAMES = [
   'inspect_system', 'open_app', 'browse_page', 'alta_alias', 'build_app',
-  'generate_3d', 'generate_video', 'animatus_create', 'list_files',
+  'generate_3d', 'generate_video', 'animatus_create', 'minicad_create', 'list_files',
   'read_file', 'delete_app', 'set_preferences', 'run_terminal',
   'self_heal_run',
 ] as const;
 
 const OPEN_APP_VIEWS = [
   'comms', 'astraos', 'cluster', 'browser', 'animatus', 'selfheal',
-  'neois', 'maker', 'files', 'terminal', 'settings',
+  'neois', 'maker', 'files', 'terminal', 'linux', 'appstore', 'minicad', 'settings',
 ];
 const BROWSE_ACTIONS = ['goto', 'click', 'type', 'scroll', 'key'];
 const BROWSE_KEYS = [
@@ -291,6 +292,10 @@ export function validateToolArgs(
     }
     case 'animatus_create': {
       const checked = validateSceneSpec(a.spec ?? a);
+      return 'error' in checked ? { ok: false, error: checked.error } : { ok: true };
+    }
+    case 'minicad_create': {
+      const checked = validateMiniCadModel(a.spec ?? a);
       return 'error' in checked ? { ok: false, error: checked.error } : { ok: true };
     }
     case 'read_file':

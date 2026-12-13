@@ -6,7 +6,8 @@ an actual OS desktop inside Axlion with a Windows 11 feel (centered
 taskbar + Start menu, snap windows, its own cursor) holding every feature app: Model Cluster Studio, Animatus,
 Self-Heal Break Lab, Neois, Live Maker, Browser (Alta controlled login),
 Terminal (simulated, labelled), Linux (real, see below), App Store
-(real Flathub catalog, see below), Files, and Settings. Plus Grolo video
+(real Flathub catalog, see below), MiniCAD 3D (see below), Files,
+and Settings. Plus Grolo video
 generation.
 
 ## AstraOS desktop
@@ -22,7 +23,7 @@ branding — no Microsoft logos, assets, or trademarks:
   the active app), click the focused app to minimize it. **System
   tray** bottom-right with COMMS back-to-chat and clock + date.
 - **Start menu** centered above the taskbar: search box filtering
-  apps (Enter opens the first match), **Pinned** grid of all 11 apps,
+  apps (Enter opens the first match), **Pinned** grid of all 12 apps,
   **Recommended** recently-opened apps, and an owner footer with
   Settings + COMMS. Esc or clicking outside closes it; opening an
   app closes it too.
@@ -146,7 +147,8 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   login browser, below), `alta_alias` (Alta signup/login, below),
   `build_app`, `generate_3d` (2D polygon extruded to a 3D mesh, Live Maker
   preview, saved to Files), `generate_video`, `animatus_create`,
-  `self_heal_run` (Break Lab, below), `list_files`, `read_file`,
+  `minicad_create` (MiniCAD 3D, below), `self_heal_run` (Break Lab,
+  below), `list_files`, `read_file`,
   `delete_app` (user confirmation first), `set_preferences`,
   `run_terminal` (simulated, labelled).
 - Client-side tool loop, max 5 rounds. Web pages/file contents are untrusted
@@ -682,6 +684,37 @@ Install is two real paths, labelled exactly in the UI:
   phase. The UI says this before sending and never claims an app
   installed in Linux. On a real Fedora/Linux machine the same
   command installs for real.
+
+## MiniCAD 3D + Biology presets
+
+The 12th AstraOS app, inspired by Google AR 3D presets. A real 3D
+viewport (hand-rolled canvas renderer in `src/minicad.ts`:
+procedural meshes, orbit camera, perspective projection,
+painter-sorted shaded faces, grid floor — no WebGL, no new
+dependencies) plus a mini CAD editor. Drag/touch to rotate, pinch
+or scroll to zoom, shift-drag/two-finger to pan, tap a part to
+select it. Toggles: labels with leader lines, wireframe, grid,
+auto-spin.
+
+- **Biology presets** (10, procedural + labelled parts): animal
+  cell, plant cell, DNA double helix, heart, brain, bacterium,
+  virus, neuron, skull, leaf + chloroplast. Honest limit: these
+  are **stylized teaching models**, not medical/anatomical
+  accuracy.
+- **CAD presets** (10): cube, sphere, cylinder, cone, torus,
+  pyramid, gear, house, rocket, car.
+- **Editor**: add shapes (cube/sphere/cylinder/cone/torus/
+  pyramid/gear/capsule/prism), select part, move/rotate/scale
+  sliders, color + opacity, duplicate/delete, undo, clear,
+  owner-scoped autosave, save to Files, export PNG snapshot +
+  JSON model, import JSON (validated/sanitized, shapes only,
+  clamped, max 140 parts, no eval).
+- **AI**: `minicad_create` chat tool — describe a model in COMMS
+  and the AI builds it as structured parts JSON, validated
+  client-side, opened in MiniCAD and saved to Files.
+- **No AR camera yet**: view-in-room needs WebXR/model-viewer +
+  GLB export, a future phase. The viewport is the 3D viewer today.
+
 
 ## Challenge
 

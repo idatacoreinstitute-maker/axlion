@@ -77,6 +77,8 @@ import SelfHeal from './SelfHeal';
 import Neois from './Neois';
 import LinuxApp from './LinuxApp';
 import AppStore from './AppStore';
+import MiniCad, { type MiniCadExternal } from './MiniCad';
+import { modelToJson, validateMiniCadModel } from './minicad';
 import {
   installStoreApp,
   installedStoreKey,
@@ -120,6 +122,7 @@ const VIEW_LABELS: Record<View, string> = {
   terminal: 'Terminal',
   linux: 'Linux',
   appstore: 'App Store',
+  minicad: 'MiniCAD 3D',
   settings: 'Settings',
 };
 
@@ -160,6 +163,8 @@ export default function App() {
     { id: string; task: string; names?: string[] } | null
   >(null);
   const neoisResolverRef = useRef<((result: string) => void) | null>(null);
+  // MiniCAD model staged from COMMS via the minicad_create tool.
+  const [minicadExternal, setMinicadExternal] = useState<MiniCadExternal | null>(null);
 
   // Security-code gate: lock screen before the first message, authorized
   // people only. 'checking' while a stored code is verified silently.
@@ -1619,6 +1624,33 @@ export default function App() {
             'It is open in the Animatus workstation; Afraz can press "AI animates itself" ' +
             'to watch the cursor paint it frame by frame, or Play to loop it.' });
       }
+      case 'minicad_create': {
+        // MiniCAD 3D: model outputs structured parts JSON; validate +
+        // sanitize (shapes only, clamped, no eval), stage it for the
+        // MiniCAD window (owner-scoped autosave there), save to Files,
+        // open it. Stylized models, no AR camera.
+        const checked = validateMiniCadModel(args.spec ?? args);
+        if ('error' in checked) {
+          return JSON.stringify({ ok: false, error: checked.error,
+            note: 'MiniCAD spec was invalid; nothing was created. Fix the spec and retry.' });
+        }
+        const model = { ...checked.model, ownerId: profileRef.current.ownerId };
+        const file: AxlionFile = {
+          id: uid(),
+          ownerId: profileRef.current.ownerId,
+          name: `MiniCAD — ${model.name}`,
+          kind: 'model3d',
+          content: modelToJson(model),
+          createdAt: Date.now(),
+        };
+        setFiles((prev) => [file, ...prev]);
+        setMinicadExternal({ id: uid(), model });
+        go('minicad');
+        return JSON.stringify({ ok: true, name: model.name,
+          parts: model.parts.length, fileId: file.id,
+          note: 'MiniCAD 3D model created and open in the MiniCAD window. ' +
+            'It is a stylized model Afraz can spin, label, and edit; no AR camera yet.' });
+      }
       case 'self_heal_run': {
         // Break Lab Phase 1: model Breaker cases are validated/clamped
         // and evaluated against safe surfaces only. No real tool runs,
@@ -2574,6 +2606,22 @@ export default function App() {
             }
             onLaunch={launchInstalledStoreApp}
             onOpenLinux={() => go('linux')}
+          />
+        );
+      case 'minicad':
+        return (
+          <MiniCad
+            ownerId={profile.ownerId}
+            onNotice={setNotice}
+            externalModel={minicadExternal}
+            onSaveFile={(name, kind, content) => {
+              const file: AxlionFile = {
+                id: uid(), ownerId: profile.ownerId, name, kind, content,
+                createdAt: Date.now(),
+              };
+              setFiles((prev) => [file, ...prev]);
+              setSelectedFileId(file.id);
+            }}
           />
         );
       case 'files':

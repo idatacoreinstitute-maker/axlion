@@ -14,7 +14,7 @@
 
 export const ASTRAOS_APPS = [
   'cluster', 'animatus', 'selfheal', 'neois', 'maker', 'browser',
-  'terminal', 'linux', 'appstore', 'files', 'settings',
+  'terminal', 'linux', 'appstore', 'minicad', 'files', 'settings',
 ] as const;
 export type AstraAppId = (typeof ASTRAOS_APPS)[number];
 
@@ -28,6 +28,7 @@ export const ASTRAOS_APP_LABELS: Record<AstraAppId, string> = {
   terminal: 'Terminal',
   linux: 'Linux',
   appstore: 'App Store',
+  minicad: 'MiniCAD 3D',
   files: 'Files',
   settings: 'Settings',
 };

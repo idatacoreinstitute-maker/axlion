@@ -31,6 +31,7 @@ export type View =
   | 'terminal'
   | 'linux'
   | 'appstore'
+  | 'minicad'
   | 'settings';
 
 export interface DisplayMessage {

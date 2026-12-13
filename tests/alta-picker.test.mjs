@@ -130,7 +130,7 @@ test('sidebar is one AstraOS button, no Alta/Email option anywhere', () => {
   // themselves live as icons/windows inside the AstraOS desktop.
   assert.deepEqual([...SIDEBAR_VIEWS], ['astraos']);
   assert.deepEqual([...ASTRAOS_APPS],
-    ['cluster', 'animatus', 'selfheal', 'neois', 'maker', 'browser', 'terminal', 'linux', 'appstore', 'files', 'settings']);
+    ['cluster', 'animatus', 'selfheal', 'neois', 'maker', 'browser', 'terminal', 'linux', 'appstore', 'minicad', 'files', 'settings']);
   assert.equal(ASTRAOS_APPS.includes('alta'), false);
   assert.equal(ASTRAOS_APPS.includes('email'), false);
 });

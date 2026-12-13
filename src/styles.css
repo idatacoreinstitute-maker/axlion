@@ -943,3 +943,55 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   .store-shots img { height: 150px; }
   .store-card { min-height: 84px; }
 }
+
+/* MiniCAD 3D + Biology presets: gallery, orbit viewport, editor. */
+.chip-button {
+  flex: 0 0 auto; min-height: 44px; padding: 0.45rem 0.9rem;
+  border-radius: 999px; border: 1px solid rgba(70, 96, 122, 0.3);
+  background: #fff; color: #2c3e50; font: inherit; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 0.4rem;
+}
+.chip-button.active { background: #1f6feb; color: #fff; border-color: transparent; }
+.minicad-panel { max-width: 1080px; }
+.minicad-gallery {
+  display: flex; gap: 0.55rem; overflow-x: auto; padding: 0.3rem 0 0.7rem;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.minicad-gallery::-webkit-scrollbar { display: none; }
+.minicad-preset {
+  flex: 0 0 auto; min-width: 128px; min-height: 58px; text-align: left;
+  display: flex; flex-direction: column; gap: 0.15rem; justify-content: center;
+  padding: 0.6rem 0.8rem; border-radius: 14px; font: inherit; cursor: pointer;
+  border: 1px solid rgba(70, 96, 122, 0.2); background: #fff;
+}
+.minicad-preset.active { border-color: #1f6feb; box-shadow: 0 0 0 2px rgba(31, 111, 235, 0.25); }
+.minicad-preset-name { font-weight: 650; }
+.minicad-title-row { display: flex; gap: 0.7rem; align-items: center; flex-wrap: wrap; }
+.minicad-name { min-height: 44px; font-weight: 650; }
+.minicad-viewport {
+  border-radius: 18px; overflow: hidden; margin: 0.7rem 0;
+  border: 1px solid rgba(70, 96, 122, 0.18);
+}
+.minicad-canvas { display: block; touch-action: none; cursor: grab; max-width: 100%; }
+.minicad-canvas:active { cursor: grabbing; }
+.minicad-toolbar {
+  display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0.6rem 0;
+}
+.minicad-toolbar .ghost-button, .minicad-toolbar .primary-button { min-height: 44px; }
+.minicad-check { margin: 0; min-height: 44px; }
+.minicad-parts { display: flex; gap: 0.45rem; flex-wrap: wrap; margin: 0.4rem 0 0.8rem; }
+.minicad-swatch { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.2); }
+.minicad-editor {
+  border: 1px solid rgba(70, 96, 122, 0.18); border-radius: 16px;
+  padding: 0.9rem; margin: 0.6rem 0; background: rgba(244, 248, 252, 0.7);
+}
+.minicad-slider-row { display: flex; gap: 0.8rem; align-items: center; margin: 0.55rem 0; flex-wrap: wrap; }
+.minicad-slider-label { width: 64px; font-weight: 600; color: var(--muted); font-size: 0.88rem; }
+.minicad-slider { display: flex; align-items: center; gap: 0.35rem; flex: 1 1 130px; min-height: 44px; }
+.minicad-slider input[type="range"] { flex: 1; min-height: 44px; }
+.minicad-import { display: inline-flex; align-items: center; cursor: pointer; }
+@media (max-width: 640px) {
+  .minicad-preset { min-width: 112px; }
+  .minicad-slider-label { width: 52px; }
+  .minicad-slider { flex-basis: 100px; }
+}

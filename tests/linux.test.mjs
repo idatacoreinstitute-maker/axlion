@@ -31,7 +31,7 @@ const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.u
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
 test('linux is the 10th AstraOS app, labelled Linux, searchable', () => {
-  assert.equal(ASTRAOS_APPS.length, 11);
+  assert.equal(ASTRAOS_APPS.length, 12);
   assert.equal(isAstraApp('linux'), true);
   assert.equal(ASTRAOS_APP_LABELS.linux, 'Linux');
   assert.deepEqual(filterApps('linux'), ['linux']);
@@ -87,7 +87,7 @@ test('serial log cleaning and cap', () => {
 });
 
 test('chat tool can open linux; prompt carries the Xubuntu verdict', () => {
-  assert.match(chat, /'terminal', 'linux', 'appstore', 'settings'/);
+  assert.match(chat, /'terminal', 'linux', 'appstore', 'minicad', 'settings'/);
   assert.match(chat, /NOT Xubuntu/);
   assert.match(chat, /No network inside Linux yet/);
 });
@@ -97,7 +97,7 @@ test('README documents distro, translator, sizes, and limits', () => {
   assert.match(readme, /Buildroot Linux/);
   assert.match(readme, /64-bit kernels/);
   assert.match(readme, /CheerpX/);
-  assert.match(readme, /all 11 apps/);
+  assert.match(readme, /all 12 apps/);
   assert.match(readme, /Alpine Linux 3\.25/);
   assert.match(readme, /hosting/);
 });
