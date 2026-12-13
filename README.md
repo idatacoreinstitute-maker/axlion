@@ -1,9 +1,51 @@
 # Axlion
 
 A white, minimalistic, peaceful AI app — like ChatGPT, but way more.
-Chat (COMMS) with tools, AstraOS workspace panels (Model Cluster Studio,
-Browser [Alta controlled login], Self-Heal Break Lab, Neois, Live Maker, Files, Terminal
-[simulated, labelled]), and Grolo video generation.
+Chat (COMMS) with tools, and **AstraOS** — one sidebar button that opens
+an actual OS desktop inside Axlion (app icons, dock, windows, its own
+cursor) holding every feature app: Model Cluster Studio, Animatus,
+Self-Heal Break Lab, Neois, Live Maker, Browser (Alta controlled login),
+Terminal (simulated, labelled), Files, and Settings. Plus Grolo video
+generation.
+
+## AstraOS desktop
+
+The sidebar is minimal: New chat, chats, and **one AstraOS button**
+(the Self-Heal pending badge sits on it). Clicking AstraOS opens the
+desktop full-area: white, minimal, peaceful — no dark sci-fi console,
+no Windows clone. Desktop icons open each app in a window; the dock
+shows open apps with running indicators, a COMMS button back to chat,
+and a clock. Windows drag by their title bar, focus with z-order,
+minimize to the dock (the app stays mounted, so Neois runs, Animatus
+projects, and the Browser session survive), maximize/restore, close
+(unmounts only that app; saved Files/projects are untouched), and
+resize from the bottom-right corner on desktop. Multiple windows can
+be open at once. Leaving to COMMS keeps the desktop mounted hidden,
+so window state survives the trip.
+
+**Its own cursor:** inside AstraOS the native cursor is hidden and
+AstraOS renders its own — a clean pointer that changes over clickable
+things, text fields (I-beam), title bars (grab/grabbing), and the
+Browser head / Animatus stage (crosshair), with a press state and a
+click ripple (skipped under `prefers-reduced-motion`). It never
+blocks clicks (`pointer-events: none`) and moves by transform, so it
+does not lag. On touch there is no floating cursor; a tap shows a
+ripple dot at the tap point. Inside embedded iframes (Live Maker
+preview, Self-Heal sandbox) the browser keeps the native cursor —
+that is a browser limit, labelled here rather than faked.
+
+**Mobile:** icons in a 4-column grid, dock along the bottom, windows
+open near-full-screen above the dock, title-bar drag still works,
+tap targets stay big, no horizontal overflow.
+
+**Deep links/tools:** `open_app`, `animatus_create`, `self_heal_run`,
+`neois_run`, `browse_page`, Grolo queueing, Files "Open in Animatus" /
+Live Maker preview, and Neois hand-offs all open AstraOS and
+focus/open the right app window instead of switching a sidebar view.
+
+**Honest limit:** AstraOS is an OS shell inside the web app — real
+apps, real windows, real cursor — not a bootable OS or a VM. The
+Computer VM backend is separate and still not connected.
 
 Muse builds the code; Vercel (or Netlify) only hosts. The backend handlers
 are host-agnostic: Netlify Functions in `netlify/functions/*.mjs`, with a
@@ -255,7 +297,7 @@ error exactly and change nothing.
 ## Neois (Phase 1)
 
 The **Neois** are an orchestra of models that work together — a Neoi,
-the Neois. Sidebar entry **Neois** (after Self-Heal), behind the same
+the Neois. The **Neois** app inside AstraOS (after Self-Heal), behind the same
 security gate, owner-scoped on this device. Starter team: **Lead**
 (Qwen3.8-27B), **Coder** (GPT-OSS-120B), **Scout** (GPT-OSS-20B),
 **Animator** (Animatus specialist), **Video** (Grolo specialist).

@@ -217,8 +217,8 @@ export const SELF_HEAL_TOOL_NAMES = [
 ] as const;
 
 const OPEN_APP_VIEWS = [
-  'comms', 'cluster', 'browser', 'animatus', 'selfheal', 'maker',
-  'files', 'terminal', 'settings',
+  'comms', 'astraos', 'cluster', 'browser', 'animatus', 'selfheal',
+  'neois', 'maker', 'files', 'terminal', 'settings',
 ];
 const BROWSE_ACTIONS = ['goto', 'click', 'type', 'scroll', 'key'];
 const BROWSE_KEYS = [

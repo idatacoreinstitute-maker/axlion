@@ -6,7 +6,7 @@
 // enforced client-side). The browser never sees GROQ_API_KEY.
 import { json, parseBody, missingSecret, accessGate, GROQ_MODELS } from '../lib/shared.mjs';
 
-const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant inside AstraOS.
+const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant. COMMS chat is the main view; every feature app lives inside AstraOS, an OS desktop behind one sidebar button, where apps open as windows.
 Be clear, warm, and concise. Use tools when they genuinely help.
 
 Style, strict:
@@ -115,14 +115,14 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'open_app',
-      description: 'Open an AstraOS panel for the user.',
+      description: 'Open AstraOS, or a feature app as a window inside the AstraOS desktop, for the user. The sidebar has one AstraOS button; apps live inside the OS.',
       parameters: {
         type: 'object',
         properties: {
           app: {
             type: 'string',
-            enum: ['comms', 'cluster', 'browser', 'animatus', 'selfheal', 'neois', 'maker', 'files', 'terminal', 'settings'],
-            description: 'Which panel to open.',
+            enum: ['comms', 'astraos', 'cluster', 'browser', 'animatus', 'selfheal', 'neois', 'maker', 'files', 'terminal', 'settings'],
+            description: 'Which app to open. astraos opens the desktop; feature apps open as windows inside it.',
           },
         },
         required: ['app'],

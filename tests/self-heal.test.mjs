@@ -286,7 +286,7 @@ test('chat tool parity: self_heal_run wired with Breaker/Pass-No rules', () => {
   assert.match(chat, /'selfheal'/);
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.match(app, /case 'self_heal_run'/);
-  assert.match(app, /view === 'selfheal'/);
+  assert.match(app, /case 'selfheal':/); // Self-Heal opens as an AstraOS window
 });
 
 test('guardrails: selfHeal engine has no fetch/eval/arbitrary execution', () => {

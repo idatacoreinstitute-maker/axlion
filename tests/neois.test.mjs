@@ -39,6 +39,7 @@ import {
   workerPrompt,
 } from '../src/neois.ts';
 import { SIDEBAR_VIEWS } from '../src/lib.ts';
+import { ASTRAOS_APPS } from '../src/astraos.ts';
 
 const OWNER = 'local:test-owner';
 
@@ -222,10 +223,12 @@ test('code extraction + draft/summary honesty text', () => {
   assert.match(emailDraftText('Say hi', 'Scout', 'hello'), /NOT sent/);
 });
 
-test('wiring: Neois in sidebar after Self-Heal, Alta still no sidebar entry', () => {
-  const views = [...SIDEBAR_VIEWS];
+test('wiring: Neois app inside AstraOS after Self-Heal, Alta still no entry', () => {
+  // One AstraOS sidebar button; Neois is an app inside the OS.
+  assert.deepEqual([...SIDEBAR_VIEWS], ['astraos']);
+  const views = [...ASTRAOS_APPS];
   assert.equal(views.indexOf('neois'), views.indexOf('selfheal') + 1);
-  assert.ok(!views.some((v) => /alta|email/i.test(v)), 'Alta must not get a sidebar entry');
+  assert.ok(!views.some((v) => /alta|email/i.test(v)), 'Alta must not get an OS app entry');
 
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.match(app, /neois: 'Neois'/);

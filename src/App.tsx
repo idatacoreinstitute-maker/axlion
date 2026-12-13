@@ -18,7 +18,6 @@ import {
   ALTA_WINDOW_NAME,
   altaPopupBlocked,
   altaTriggerSite,
-  SIDEBAR_VIEWS,
   BROWSER_VIEWPORT,
   GROQ_MODELS,
   GROLO_LENGTHS,
@@ -67,6 +66,14 @@ import {
   type SupabaseIdentity,
 } from './supabase';
 import Animatus from './Animatus';
+import AstraOS from './AstraOS';
+import {
+  EMPTY_OS_STATE,
+  isAstraApp,
+  openWindow,
+  type AstraAppId,
+  type OsState,
+} from './astraos';
 import SelfHeal from './SelfHeal';
 import Neois from './Neois';
 import {
@@ -94,6 +101,7 @@ const SHAPE_PRESETS: Record<string, [number, number][]> = {
 
 const VIEW_LABELS: Record<View, string> = {
   comms: 'COMMS',
+  astraos: 'AstraOS',
   cluster: 'Model Cluster',
   browser: 'Browser',
   animatus: 'Animatus',
@@ -112,6 +120,11 @@ interface ChatFunctionResponse {
 
 export default function App() {
   const [view, setView] = useState<View>('comms');
+  // AstraOS desktop: one sidebar button opens the OS; feature apps
+  // live in windows inside it. osOpened keeps the desktop mounted
+  // (hidden) when back in COMMS so window/app state survives.
+  const [osState, setOsState] = useState<OsState>(EMPTY_OS_STATE);
+  const [osOpened, setOsOpened] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [chats, setChats] = useState<Chat[]>(() => load('chats', []));
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -464,8 +477,22 @@ export default function App() {
   }, [activeChat?.messages.length, view]);
 
   function go(next: View) {
-    setView(next);
     setSidebarOpen(false);
+    if (next === 'comms' || next === 'astraos') {
+      if (next === 'astraos') setOsOpened(true);
+      setView(next);
+      return;
+    }
+    // Feature app: open/focus its window inside AstraOS instead of
+    // switching to a sidebar view. Tools and deep links land here.
+    setOsOpened(true);
+    setOsState((prev) =>
+      openWindow(prev, next as AstraAppId, {
+        width: Math.max(320, window.innerWidth - (window.innerWidth > 820 ? 264 : 0)),
+        height: window.innerHeight,
+      }),
+    );
+    setView('astraos');
   }
 
   function newChat() {
@@ -1444,7 +1471,10 @@ export default function App() {
         const app = String(args.app || 'comms') as View;
         if (!(app in VIEW_LABELS)) return JSON.stringify({ error: `Unknown app "${app}".` });
         go(app);
-        return JSON.stringify({ opened: app });
+        return JSON.stringify({
+          opened: app,
+          ...(isAstraApp(app) ? { astraosWindow: true, note: `Opened ${app} as a window inside AstraOS.` } : {}),
+        });
       }
       case 'browse_page': {
         // Alta controlled login browser: headless Chromium server-side
@@ -1933,243 +1963,13 @@ export default function App() {
     },
   ];
 
-  if (gate !== 'unlocked') {
-    return (
-      <div className="gate">
-        <form className="gate-card" onSubmit={unlock}>
-          <div className="brand gate-brand">Axlion</div>
-          <h1 className="gate-title">Enter security code</h1>
-          <p className="muted gate-sub">Authorized people only.</p>
-          {gate === 'checking' ? (
-            <p className="muted">Checking…</p>
-          ) : gateSetup ? (
-            <p className="error-note" role="alert">{gateSetup}</p>
-          ) : (
-            <>
-              <label className="field gate-field">
-                <span>Security code</span>
-                <input
-                  type="password"
-                  value={gateCode}
-                  onChange={(e) => setGateCode(e.target.value)}
-                  placeholder="Security code"
-                  autoComplete="current-password"
-                  autoFocus
-                />
-              </label>
-              {gateError && (
-                <p className="error-note" role="alert">{gateError}</p>
-              )}
-              <button
-                type="submit"
-                className="primary-button gate-unlock"
-                disabled={!gateCode.trim() || unlocking}
-              >
-                {unlocking ? 'Checking…' : 'Unlock'}
-              </button>
-            </>
-          )}
-        </form>
-      </div>
-    );
-  }
-
-  return (
-    <div className="shell">
-      <button
-        className="menu-button"
-        aria-label="Open sidebar"
-        onClick={() => setSidebarOpen((o) => !o)}
-      >
-        ☰
-      </button>
-      {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
-      {altaOpen && (
-        <div className="alta-overlay" role="dialog" aria-modal="true" aria-label="Alta — pick an alias">
-          <section className="panel alta-panel">{renderAltaPicker()}</section>
-        </div>
-      )}
-      {altaPrompt && !altaOpen && (
-        <div className="alta-prompt" role="dialog" aria-label="Open Alta">
-          <p>
-            <strong>{altaPromptKind === 'login' ? 'Log In' : 'Sign Up'} detected</strong> —
-            Open Alta to pick an alias and enter your password
-            {altaPrompt !== 'Axlion signup' ? ` for ${altaPrompt}` : ''}. Alta opens in a
-            real new about:blank window and keeps you logged in on this device.
-          </p>
-          <div className="alta-actions">
-            <button className="ghost-button" type="button" onClick={cancelAlta}>
-              Cancel
-            </button>
-            <button
-              className="primary-button"
-              type="button"
-              onClick={() => openAlta(altaPrompt, true, altaPromptKind)}
-            >
-              Open Alta
-            </button>
-          </div>
-        </div>
-      )}
-
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
-        <div className="brand">Axlion</div>
-        <button className="new-chat" onClick={newChat}>
-          + New chat
-        </button>
-
-        <div className="side-label">Chats</div>
-        <nav className="history">
-          {visibleChats.length === 0 && <p className="side-empty">No chats yet. Start one above.</p>}
-          {visibleChats.map((c) => (
-            <button
-              key={c.id}
-              className={`history-item ${c.id === activeChatId && view === 'comms' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveChatId(c.id);
-                go('comms');
-              }}
-            >
-              {c.title}
-            </button>
-          ))}
-        </nav>
-
-        <div className="side-label">AstraOS</div>
-        <nav className="side-nav">
-          {SIDEBAR_VIEWS.map((v) => (
-            <button
-              key={v}
-              className={`side-item ${view === v ? 'active' : ''}`}
-              onClick={() => go(v)}
-            >
-              {VIEW_LABELS[v]}
-              {v === 'selfheal' && selfHealPending > 0 && (
-                <span className="badge badge-failed">{selfHealPending}</span>
-              )}
-              {v === 'terminal' && <span className="sim-tag">simulated</span>}
-            </button>
-          ))}
-        </nav>
-        <p className="side-foot">
-          Owner: {profile.email ?? profile.label}
-          {supabaseIdentity ? ' · Supabase sync on' : ' · local-only'}
-        </p>
-        <p className="side-foot">Calm on the surface. Powerful underneath.</p>
-      </aside>
-
-      <main className="main">
-        <header className="topbar">
-          <span className="view-title">{VIEW_LABELS[view]}</span>
-          {view === 'comms' && (
-            <label className="model-picker">
-              <span className="sr-only">Model</span>
-              <select
-                value={prefs.model}
-                onChange={(e) => setPrefs({ ...prefs, model: e.target.value as GroqModel })}
-              >
-                {GROQ_MODELS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </header>
-
-        {notice && (
-          <div className="notice" role="status">
-            {notice}
-            <button className="notice-close" onClick={() => setNotice(null)} aria-label="Dismiss">
-              ×
-            </button>
-          </div>
-        )}
-
-        {view === 'comms' && (
-          <>
-            <div className="conversation" ref={scrollRef}>
-              {!activeChat || activeChat.messages.length === 0 ? (
-                <div className="empty">
-                  <h1>How can Axlion help?</h1>
-                  <p>Chat, build a small app, make a 3D shape, or queue a Grolo clip.</p>
-                  <div className="suggestions">
-                    {[
-                      'Inspect the system status',
-                      'Make a 3D star and save it to Files',
-                      'Build a tiny Pomodoro timer app',
-                      'Queue a 10 second Grolo clip of a cat walking through a garden',
-                    ].map((s) => (
-                      <button key={s} className="suggestion" onClick={() => void send(s)}>
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                  {statusError && <p className="honest-note">{statusError}</p>}
-                  {status && !status.secrets.GROQ_API_KEY && (
-                    <p className="honest-note">
-                      Chat needs the GROQ_API_KEY secret set in the host environment (Vercel/Netlify) before the model can reply.
-                    </p>
-                  )}
-                </div>
-              ) : (
-                activeChat.messages.map((m) => (
-                  <div key={m.id} className={`message ${m.role}`}>
-                    {m.role === 'tool' ? (
-                      <span className="tool-chip">{m.content}</span>
-                    ) : (
-                      <div className="bubble">{m.content}</div>
-                    )}
-                  </div>
-                ))
-              )}
-              {sending && <div className="thinking">Thinking…</div>}
-            </div>
-
-            <div className="composer-wrap">
-              <div className="composer">
-                <button
-                  className={`icon-button ${listening ? 'listening' : ''}`}
-                  onClick={dictate}
-                  aria-label="Dictate"
-                  title="Dictate (Web Speech API, if this browser supports it)"
-                >
-                  🎙
-                </button>
-                <textarea
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void send();
-                    }
-                  }}
-                  placeholder="Message Axlion…"
-                  rows={1}
-                />
-                <label className="speak-toggle" title="Speak replies aloud (ElevenLabs, Daniel)">
-                  <input
-                    type="checkbox"
-                    checked={prefs.spokenReplies}
-                    onChange={(e) => setPrefs({ ...prefs, spokenReplies: e.target.checked })}
-                  />
-                  Speak
-                </label>
-                <button className="send" onClick={() => void send()} disabled={sending || !input.trim()}>
-                  ↑
-                </button>
-              </div>
-              <p className="composer-foot">
-                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Neois team, AstraOS panels, and the
-                Alta controlled login browser. Terminal is simulated and labelled.
-              </p>
-            </div>
-          </>
-        )}
-
-        {view === 'cluster' && (
+  // AstraOS app windows: the existing feature panels, rendered
+  // inside OS windows. Minimized/hidden windows stay mounted so
+  // app state survives; closing a window unmounts only that app.
+  function renderAppContent(app: AstraAppId) {
+    switch (app) {
+      case 'cluster':
+        return (
           <div className="panel-scroll">
             <section className="panel">
               <div className="panel-head">
@@ -2289,9 +2089,9 @@ export default function App() {
               )}
             </section>
           </div>
-        )}
-
-        {view === 'animatus' && (
+        );
+      case 'animatus':
+        return (
           <Animatus
             ownerId={profile.ownerId}
             model={prefs.model}
@@ -2305,9 +2105,9 @@ export default function App() {
               setSelectedFileId(file.id);
             }}
           />
-        )}
-
-        {view === 'selfheal' && (
+        );
+      case 'selfheal':
+        return (
           <SelfHeal
             ownerId={profile.ownerId}
             status={status}
@@ -2329,9 +2129,9 @@ export default function App() {
               setNotice('Fixer prompt staged in COMMS — press send when ready. Proposal only; nothing auto-applies.');
             }}
           />
-        )}
-
-        {view === 'neois' && (
+        );
+      case 'neois':
+        return (
           <Neois
             ownerId={profile.ownerId}
             onNotice={setNotice}
@@ -2362,9 +2162,9 @@ export default function App() {
               resolve?.(result);
             }}
           />
-        )}
-
-        {view === 'maker' && (
+        );
+      case 'maker':
+        return (
           <div className="panel-scroll">
             <section className="panel">
               <h2>Live Maker</h2>
@@ -2456,9 +2256,9 @@ export default function App() {
               )}
             </section>
           </div>
-        )}
-
-        {view === 'browser' && (
+        );
+      case 'browser':
+        return (
           <div className="panel-scroll">
             <section className="panel browser-panel">
               <h2>Browser</h2>
@@ -2676,10 +2476,9 @@ export default function App() {
               )}
             </section>
           </div>
-        )}
-
-
-        {view === 'terminal' && (
+        );
+      case 'terminal':
+        return (
           <div className="panel-scroll">
             <section className="panel">
               <h2>Terminal <span className="sim-tag">simulated</span></h2>
@@ -2718,9 +2517,9 @@ export default function App() {
               </form>
             </section>
           </div>
-        )}
-
-        {view === 'files' && (
+        );
+      case 'files':
+        return (
           <div className="panel-scroll">
             <section className="panel">
               <h2>Files</h2>
@@ -2810,9 +2609,9 @@ export default function App() {
               )}
             </section>
           </div>
-        )}
-
-        {view === 'settings' && (
+        );
+      case 'settings':
+        return (
           <div className="panel-scroll">
             <section className="panel">
               <div className="panel-head">
@@ -2940,6 +2739,253 @@ export default function App() {
               </button>
             </section>
           </div>
+        );
+    }
+  }
+
+  if (gate !== 'unlocked') {
+    return (
+      <div className="gate">
+        <form className="gate-card" onSubmit={unlock}>
+          <div className="brand gate-brand">Axlion</div>
+          <h1 className="gate-title">Enter security code</h1>
+          <p className="muted gate-sub">Authorized people only.</p>
+          {gate === 'checking' ? (
+            <p className="muted">Checking…</p>
+          ) : gateSetup ? (
+            <p className="error-note" role="alert">{gateSetup}</p>
+          ) : (
+            <>
+              <label className="field gate-field">
+                <span>Security code</span>
+                <input
+                  type="password"
+                  value={gateCode}
+                  onChange={(e) => setGateCode(e.target.value)}
+                  placeholder="Security code"
+                  autoComplete="current-password"
+                  autoFocus
+                />
+              </label>
+              {gateError && (
+                <p className="error-note" role="alert">{gateError}</p>
+              )}
+              <button
+                type="submit"
+                className="primary-button gate-unlock"
+                disabled={!gateCode.trim() || unlocking}
+              >
+                {unlocking ? 'Checking…' : 'Unlock'}
+              </button>
+            </>
+          )}
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="shell">
+      <button
+        className="menu-button"
+        aria-label="Open sidebar"
+        onClick={() => setSidebarOpen((o) => !o)}
+      >
+        ☰
+      </button>
+      {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
+      {altaOpen && (
+        <div className="alta-overlay" role="dialog" aria-modal="true" aria-label="Alta — pick an alias">
+          <section className="panel alta-panel">{renderAltaPicker()}</section>
+        </div>
+      )}
+      {altaPrompt && !altaOpen && (
+        <div className="alta-prompt" role="dialog" aria-label="Open Alta">
+          <p>
+            <strong>{altaPromptKind === 'login' ? 'Log In' : 'Sign Up'} detected</strong> —
+            Open Alta to pick an alias and enter your password
+            {altaPrompt !== 'Axlion signup' ? ` for ${altaPrompt}` : ''}. Alta opens in a
+            real new about:blank window and keeps you logged in on this device.
+          </p>
+          <div className="alta-actions">
+            <button className="ghost-button" type="button" onClick={cancelAlta}>
+              Cancel
+            </button>
+            <button
+              className="primary-button"
+              type="button"
+              onClick={() => openAlta(altaPrompt, true, altaPromptKind)}
+            >
+              Open Alta
+            </button>
+          </div>
+        </div>
+      )}
+
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <div className="brand">Axlion</div>
+        <button className="new-chat" onClick={newChat}>
+          + New chat
+        </button>
+
+        <div className="side-label">Chats</div>
+        <nav className="history">
+          {visibleChats.length === 0 && <p className="side-empty">No chats yet. Start one above.</p>}
+          {visibleChats.map((c) => (
+            <button
+              key={c.id}
+              className={`history-item ${c.id === activeChatId && view === 'comms' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveChatId(c.id);
+                go('comms');
+              }}
+            >
+              {c.title}
+            </button>
+          ))}
+        </nav>
+
+        <nav className="side-nav" aria-label="AstraOS">
+          <button
+            className={`side-item astraos-button ${view === 'astraos' ? 'active' : ''}`}
+            onClick={() => go('astraos')}
+          >
+            <span className="astraos-button-glyph" aria-hidden="true">✦</span>
+            AstraOS
+            {selfHealPending > 0 && (
+              <span className="badge badge-failed">{selfHealPending}</span>
+            )}
+          </button>
+        </nav>
+        <p className="side-foot">
+          Owner: {profile.email ?? profile.label}
+          {supabaseIdentity ? ' · Supabase sync on' : ' · local-only'}
+        </p>
+        <p className="side-foot">Calm on the surface. Powerful underneath.</p>
+      </aside>
+
+      <main className="main">
+        {view !== 'astraos' && (
+        <header className="topbar">
+          <span className="view-title">{VIEW_LABELS[view]}</span>
+          {view === 'comms' && (
+            <label className="model-picker">
+              <span className="sr-only">Model</span>
+              <select
+                value={prefs.model}
+                onChange={(e) => setPrefs({ ...prefs, model: e.target.value as GroqModel })}
+              >
+                {GROQ_MODELS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </header>
+        )}
+
+        {notice && (
+          <div className="notice" role="status">
+            {notice}
+            <button className="notice-close" onClick={() => setNotice(null)} aria-label="Dismiss">
+              ×
+            </button>
+          </div>
+        )}
+
+        {view === 'comms' && (
+          <>
+            <div className="conversation" ref={scrollRef}>
+              {!activeChat || activeChat.messages.length === 0 ? (
+                <div className="empty">
+                  <h1>How can Axlion help?</h1>
+                  <p>Chat, build a small app, make a 3D shape, or queue a Grolo clip.</p>
+                  <div className="suggestions">
+                    {[
+                      'Inspect the system status',
+                      'Make a 3D star and save it to Files',
+                      'Build a tiny Pomodoro timer app',
+                      'Queue a 10 second Grolo clip of a cat walking through a garden',
+                    ].map((s) => (
+                      <button key={s} className="suggestion" onClick={() => void send(s)}>
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  {statusError && <p className="honest-note">{statusError}</p>}
+                  {status && !status.secrets.GROQ_API_KEY && (
+                    <p className="honest-note">
+                      Chat needs the GROQ_API_KEY secret set in the host environment (Vercel/Netlify) before the model can reply.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                activeChat.messages.map((m) => (
+                  <div key={m.id} className={`message ${m.role}`}>
+                    {m.role === 'tool' ? (
+                      <span className="tool-chip">{m.content}</span>
+                    ) : (
+                      <div className="bubble">{m.content}</div>
+                    )}
+                  </div>
+                ))
+              )}
+              {sending && <div className="thinking">Thinking…</div>}
+            </div>
+
+            <div className="composer-wrap">
+              <div className="composer">
+                <button
+                  className={`icon-button ${listening ? 'listening' : ''}`}
+                  onClick={dictate}
+                  aria-label="Dictate"
+                  title="Dictate (Web Speech API, if this browser supports it)"
+                >
+                  🎙
+                </button>
+                <textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void send();
+                    }
+                  }}
+                  placeholder="Message Axlion…"
+                  rows={1}
+                />
+                <label className="speak-toggle" title="Speak replies aloud (ElevenLabs, Daniel)">
+                  <input
+                    type="checkbox"
+                    checked={prefs.spokenReplies}
+                    onChange={(e) => setPrefs({ ...prefs, spokenReplies: e.target.checked })}
+                  />
+                  Speak
+                </label>
+                <button className="send" onClick={() => void send()} disabled={sending || !input.trim()}>
+                  ↑
+                </button>
+              </div>
+              <p className="composer-foot">
+                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Neois team, the AstraOS desktop, and the
+                Alta controlled login browser. Terminal is simulated and labelled.
+              </p>
+            </div>
+          </>
+        )}
+
+        {osOpened && (
+          <AstraOS
+            state={osState}
+            onState={setOsState}
+            renderApp={renderAppContent}
+            selfHealPending={selfHealPending}
+            onExitToComms={() => go('comms')}
+            hidden={view !== 'astraos'}
+          />
         )}
       </main>
     </div>

@@ -20,6 +20,7 @@ export const GROLO_OVER_LIMIT_MESSAGE =
 
 export type View =
   | 'comms'
+  | 'astraos'
   | 'cluster'
   | 'browser'
   | 'animatus'
@@ -526,9 +527,11 @@ export const ALTA_PASSWORD_SELECTOR =
 // alias and types the password himself in the Alta window, Axlion
 // enters both, and the session jar keeps him logged in. Ordinary pages
 // and typing an auth URL into the address bar do not summon Alta.
-export const SIDEBAR_VIEWS = [
-  'cluster', 'animatus', 'selfheal', 'neois', 'maker', 'browser', 'terminal', 'files', 'settings',
-] as const;
+// Afraz 2026-12-13: every AstraOS feature combines into ONE sidebar
+// button — "AstraOS". Clicking it opens the AstraOS desktop (app
+// icons, dock, windows, its own cursor); the feature apps themselves
+// (ASTRAOS_APPS in src/astraos.ts) live inside the OS, not the sidebar.
+export const SIDEBAR_VIEWS = ['astraos'] as const;
 
 export type BrowseOrigin = 'user' | 'ai' | 'internal';
 
