@@ -257,6 +257,48 @@ export function sendLinuxCommand(command: string): boolean {
   return true;
 }
 
+// Boot screen (Afraz 2026-12-13: "Hide allat and when loading let
+// the user play a game of Snake that said if you wanna see the
+// progress click Terminal and it shows"). Boot logs stay hidden
+// behind a clean AstraOS boot screen + Snake; the Terminal button
+// toggles the serial drawer. Stages come from real serial markers,
+// never a fake percentage: kernel -> OpenRC services -> login ->
+// GUI_READY (the guest prints GUI_READY to serial ~4s after
+// startxfce4; see axlion-linux-image configure.py). A manual
+// "Show desktop" button always exists in case detection misses.
+export const ASTRAOS_BOOT_STAGES = [
+  'Starting AstraOS…',
+  'Kernel booting…',
+  'Starting services (OpenRC)…',
+  'Logging in…',
+  'Desktop ready',
+] as const;
+
+export function bootStageIndex(log: string): number {
+  if (/GUI_READY/.test(log)) return 4;
+  if (/login:|Welcome to Buildroot|autologin/i.test(log)) return 3;
+  if (/OpenRC|Starting.*service|switch_root/i.test(log)) return 2;
+  if (/Linux version|Booting Linux|initramfs|kernel/i.test(log)) return 1;
+  return 0;
+}
+
+export function bootStageLabel(log: string): string {
+  return ASTRAOS_BOOT_STAGES[bootStageIndex(log)];
+}
+
+/** Alpine desktop is up when the guest prints its GUI_READY marker. */
+export function isGuiReady(log: string): boolean {
+  return /GUI_READY/.test(log);
+}
+
+/** Buildroot has no GUI: its login prompt is the ready state. */
+export function isTerminalReady(log: string): boolean {
+  return /login:|Welcome to Buildroot/.test(log);
+}
+
+export const ASTRAOS_BOOT_PROGRESS_HINT =
+  'Wanna see the progress? Click Terminal';
+
 export const LINUX_SERIAL_LOG_CAP = 20000;
 export function appendSerialLog(log: string, chunk: string): string {
   const next = log + cleanSerialChunk(chunk);

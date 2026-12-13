@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import SnakeGame from './SnakeGame';
 import {
   ALPINE_IMAGE,
+  ASTRAOS_BOOT_PROGRESS_HINT,
+  ASTRAOS_BOOT_STAGES,
   LINUX_IMAGE,
   LINUX_LOGIN_HINT,
   LINUX_NET_MODE_LABELS,
@@ -8,6 +11,10 @@ import {
   LINUX_XUBUNTU_NOTE,
   alpineHostingReady,
   appendSerialLog,
+  bootStageIndex,
+  bootStageLabel,
+  isGuiReady,
+  isTerminalReady,
   formatMb,
   linuxDownloadBytes,
   linuxNetDevice,
@@ -77,6 +84,12 @@ export default function LinuxApp({
   const [log, setLog] = useState('');
   const [input, setInput] = useState('');
   const [showSerial, setShowSerial] = useState(false);
+  // Boot logs hidden by default behind boot screen + Snake
+  // (Afraz 2026-12-13). Desktop shows on GUI_READY serial marker
+  // (Alpine) / login prompt (Buildroot), or manual Show desktop.
+  const [desktopReady, setDesktopReady] = useState(false);
+  const [manualShow, setManualShow] = useState(false);
+  const [bootCount, setBootCount] = useState(0);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
   const emuRef = useRef<V86Emulator | null>(null);
@@ -85,6 +98,12 @@ export default function LinuxApp({
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [log]);
+
+  useEffect(() => {
+    if (imageId === 'alpine-xfce' ? isGuiReady(log) : isTerminalReady(log)) {
+      setDesktopReady(true);
+    }
+  }, [log, imageId]);
 
   useEffect(() => () => {
     registerLinuxCommandSender(null);
@@ -120,6 +139,10 @@ export default function LinuxApp({
     }
     setError('');
     setLog('');
+    setDesktopReady(false);
+    setManualShow(false);
+    setShowSerial(false);
+    setBootCount((c) => c + 1);
     setState('loading-driver');
     try {
       await loadDriver();
@@ -163,6 +186,9 @@ export default function LinuxApp({
   function stop() {
     try { emuRef.current?.stop(); emuRef.current?.destroy?.(); } catch { /* already gone */ }
     emuRef.current = null;
+    setDesktopReady(false);
+    setManualShow(false);
+    setShowSerial(false);
     setState('stopped');
   }
 
@@ -176,6 +202,8 @@ export default function LinuxApp({
 
   const running = state === 'running' || state === 'booting' || state === 'loading-driver';
   const alpine = imageId === 'alpine-xfce';
+  const bootOverlay = running && !desktopReady && !manualShow;
+  const stage = bootStageIndex(log);
 
   return (
     <div
@@ -188,7 +216,7 @@ export default function LinuxApp({
         </button>
         <span className="astraos-overlay-title">✦ AstraOS</span>
         <span className="astraos-overlay-status" role="status">
-          {linuxStatusLine(state)}
+          {bootOverlay ? bootStageLabel(log) : linuxStatusLine(state)}
         </span>
         <label className="astraos-overlay-net">
           Internet
@@ -231,6 +259,46 @@ export default function LinuxApp({
         <div />
         <canvas />
       </div>
+
+      {bootOverlay && (
+        <div className="astraos-loading-screen" role="status" aria-label="AstraOS loading">
+          <div className="astraos-loading-card">
+            <h2>✦ AstraOS</h2>
+            <div className="astraos-boot-spinner" aria-hidden="true" />
+            <p className="astraos-boot-stage">{bootStageLabel(log)}</p>
+            <div
+              className="astraos-boot-progress"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={ASTRAOS_BOOT_STAGES.length - 1}
+              aria-valuenow={stage}
+              aria-label="Boot stage"
+            >
+              <div style={{ width: `${(stage / (ASTRAOS_BOOT_STAGES.length - 1)) * 100}%` }} />
+            </div>
+            <p className="muted small">
+              {alpine
+                ? `First boot is slow (lazy ${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs). Play Snake while it loads.`
+                : 'Play Snake while it loads.'}
+            </p>
+            <SnakeGame key={bootCount} active={bootOverlay && !hidden} />
+            <p className="astraos-boot-hint">{ASTRAOS_BOOT_PROGRESS_HINT}</p>
+            <div className="field-row">
+              <button
+                type="button"
+                className="primary-button"
+                aria-pressed={showSerial}
+                onClick={() => setShowSerial((v) => !v)}
+              >
+                ⌨ Terminal
+              </button>
+              <button type="button" className="ghost-button" onClick={() => setManualShow(true)}>
+                Show desktop
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {!running && (
         <div className="astraos-boot-screen" role="status">
