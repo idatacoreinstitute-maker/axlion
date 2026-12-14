@@ -21,6 +21,8 @@ import {
   ASTRAOS_DISPLAY_MODES,
   ASTRAOS_FS_JSON_FILE,
   ASTRAOS_PIXEL_GATE_MS,
+  ASTRAOS_SERIAL_FLUSH_MS,
+  shouldFlushSerial,
   ASTRAOS_SNAPSHOT_CACHE,
   ASTRAOS_SNAPSHOT_PART_URLS,
   astraosCmdline,
@@ -149,17 +151,23 @@ async function fetchSnapshot(): Promise<ArrayBuffer | null> {
       if (hit) return hit.arrayBuffer();
       const fetched = await fetch(url, { credentials: 'omit' });
       if (!fetched.ok) throw new Error(`snapshot part ${fetched.status}`);
-      if (cache) {
-        try { await cache.put(url, fetched.clone()); } catch { /* quota */ }
-      }
+      // Non-blocking: awaiting cache.put of a 27MB part delayed
+      // handing the bytes to gunzip. Cache write races behind.
+      if (cache) void cache.put(url, fetched.clone()).catch(() => undefined);
       return fetched.arrayBuffer();
     }));
     const gz = new Blob(parts);
     const stream = gz.stream().pipeThrough(new DecompressionStream('gzip'));
     const state = await new Response(stream).arrayBuffer();
-    // Store the decompressed answer for next boot (quota-safe:
-    // writePrecomputed never throws, failure just re-gunzips).
-    void writePrecomputed('snapshot-state', state);
+    // Store the decompressed answer for next boot, but AFTER
+    // boot: structured-cloning ~153MB into IndexedDB during
+    // emulator start steals CPU/IO from first paint. Idle-time
+    // write; quota-safe (never throws, failure just re-gunzips).
+    const storeSnapshot = () => { void writePrecomputed('snapshot-state', state); };
+    const ric = (window as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void })
+      .requestIdleCallback;
+    if (ric) ric(storeSnapshot, { timeout: 15000 });
+    else setTimeout(storeSnapshot, 5000);
     return state;
   } catch {
     return null;
@@ -272,8 +280,8 @@ export default function LinuxApp({
         try {
           const ctx = canvas?.getContext('2d', { willReadFrequently: true });
           if (canvas && ctx && canvas.width > 0 && canvas.height > 0) {
-            const w = Math.min(canvas.width, 160);
-            const h = Math.min(canvas.height, 90);
+            const w = Math.min(canvas.width, 96);
+            const h = Math.min(canvas.height, 54);
             const data = ctx.getImageData(0, 0, w, h).data;
             if (frameHasPaint(data)) {
               setDesktopReady(true);
@@ -382,12 +390,23 @@ export default function LinuxApp({
       // at once instead of waterfalling (WASM load speed).
       // Fast boot snapshot only in Speed display; any snapshot
       // failure falls through to a normal cold boot below.
+      // Warm wasm + BIOS in the same parallel wave: v86 fetches
+      // them itself after construction, so without this they
+      // waterfall AFTER the snapshot download. Consuming the
+      // bodies populates SW/HTTP cache for v86's own fetch.
+      const warm = (url: string) =>
+        fetch(url, { credentials: 'omit' })
+          .then((r) => r.arrayBuffer())
+          .catch(() => undefined);
       const [snapshot, basefs] = await Promise.all([
         alpine && fastBoot && display === 'speed'
           ? fetchSnapshot()
           : Promise.resolve(null),
         alpine ? resolveBaseFsUrl(hostedFs) : Promise.resolve(hostedFs),
         loadV86Driver(),
+        warm(LINUX_IMAGE.wasmUrl),
+        warm(LINUX_IMAGE.biosUrl),
+        warm(LINUX_IMAGE.vgaBiosUrl),
       ]).then(([snap, fs]) => [snap, fs] as const);
       if (snapshot) setSnapshotMode(true);
       setState('booting');
@@ -422,10 +441,31 @@ export default function LinuxApp({
         autostart: true,
       });
       emuRef.current = emu;
+      // Batched serial: v86 emits one byte at a time; React
+      // state per byte re-rendered thousands of times during
+      // boot, stealing main-thread CPU from the emulator.
+      // Buffer + flush <= every 120ms (immediate on ready
+      // markers). Neoi serial listeners get the same text,
+      // chunked; marker parsing is chunk-safe.
+      let serialBuffer = '';
+      let lastFlush = Date.now();
+      let flushTimer: ReturnType<typeof setTimeout> | null = null;
+      const flushSerial = () => {
+        if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+        if (!serialBuffer) return;
+        const chunk = serialBuffer;
+        serialBuffer = '';
+        lastFlush = Date.now();
+        setLog((prev) => appendSerialLog(prev, chunk));
+        emitLinuxSerial(chunk);
+      };
       emu.add_listener('serial0-output-byte', ((byte: number) => {
-        const ch = String.fromCharCode(byte);
-        setLog((prev) => appendSerialLog(prev, ch));
-        emitLinuxSerial(ch);
+        serialBuffer += String.fromCharCode(byte);
+        if (shouldFlushSerial(serialBuffer, Date.now() - lastFlush)) {
+          flushSerial();
+        } else if (!flushTimer) {
+          flushTimer = setTimeout(flushSerial, ASTRAOS_SERIAL_FLUSH_MS);
+        }
       }) as never);
       emu.add_listener('emulator-ready', (() => {
         setState('running');

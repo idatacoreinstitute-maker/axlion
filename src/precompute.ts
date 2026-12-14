@@ -396,8 +396,9 @@ export function cacheCompleteness(
 }
 
 // Idle priority prefetch with real progress. Injectable fetch +
-// cache probe + idle scheduler for tests. Sequential within a
-// priority so boot-critical assets never fight warm blobs.
+// cache probe + idle scheduler for tests. Parallel (x4) within
+// a priority; priorities run in order so boot-critical assets
+// never fight warm blobs.
 export interface PrefetchProgress extends CacheCompleteness { done: boolean }
 type IdleFn = (cb: () => void) => void;
 const defaultIdle: IdleFn = (cb) => {
@@ -421,17 +422,34 @@ export async function prefetchManifestIdle(
   const cached = new Set<string>();
   const emit = (done: boolean) =>
     opts.onProgress?.({ ...cacheCompleteness(manifest, cached), done });
-  for (const entry of manifest) {
+  // Parallel within a priority (concurrency 4): the two 27MB
+  // snapshot parts and warm blobs no longer waterfall one by
+  // one. Priority order still holds — boot-critical assets
+  // finish before warm blobs start, and warm blobs still wait
+  // for idle so they never fight interaction.
+  const priorities = [...new Set(manifest.map((e) => e.priority))].sort((a, b) => a - b);
+  for (const priority of priorities) {
     if (opts.cancelled?.()) break;
-    try {
-      if (opts.isCached && await opts.isCached(entry.url)) {
-        cached.add(entry.url); emit(false); continue;
+    const group = manifest.filter((e) => e.priority === priority);
+    if (priority >= 3) await new Promise<void>((r) => idle(r));
+    let next = 0;
+    const worker = async () => {
+      while (next < group.length) {
+        if (opts.cancelled?.()) return;
+        const entry = group[next++];
+        try {
+          if (opts.isCached && await opts.isCached(entry.url)) {
+            cached.add(entry.url); emit(false); continue;
+          }
+        } catch { /* probe is best-effort */ }
+        try { await fetchFn(entry.url); cached.add(entry.url); }
+        catch { /* offline: completeness stays honest */ }
+        emit(false);
       }
-    } catch { /* probe is best-effort */ }
-    if (entry.priority >= 3) await new Promise<void>((r) => idle(r));
-    try { await fetchFn(entry.url); cached.add(entry.url); }
-    catch { /* offline: completeness stays honest */ }
-    emit(false);
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(4, group.length) }, () => worker()),
+    );
   }
   emit(true);
   return cacheCompleteness(manifest, cached);

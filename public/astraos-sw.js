@@ -48,7 +48,11 @@ self.addEventListener('fetch', (event) => {
     if (hit) return hit;
     const res = await fetch(req);
     if (res && res.status === 200) {
-      try { await cache.put(req, res.clone()); } catch { /* quota: serve anyway */ }
+      // Non-blocking: awaiting cache.put of multi-MB blobs /
+      // 27MB snapshot parts delayed serving bytes to the guest.
+      // waitUntil keeps the SW alive for the write; response
+      // goes out immediately.
+      event.waitUntil(cache.put(req, res.clone()).catch(() => {}));
     }
     return res;
   })());

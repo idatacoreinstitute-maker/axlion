@@ -588,7 +588,28 @@ export function astraosCmdline(mode: AstraOSDisplayMode): string {
     (mode === 'speed' ? ' drm.edid_firmware=edid/astraos.bin' : '')
   );
 }
-export const ASTRAOS_PIXEL_GATE_MS = 400;
+// Pixel gate poll: 150ms (was 400) so a painted desktop swaps
+// in ~125ms sooner on average; sample is small (96x54) so the
+// readback stays cheap. Still requires real painted pixels.
+export const ASTRAOS_PIXEL_GATE_MS = 150;
+
+// Serial batching (boot speed): v86 emits serial output one byte
+// at a time. React state per byte = thousands of re-renders
+// stealing main-thread CPU from the emulator during boot.
+// Buffer bytes and flush at most every 120ms / 512 chars, with
+// an immediate flush when a ready marker lands so stage/desktop
+// detection never waits on the batch timer.
+export const ASTRAOS_SERIAL_FLUSH_MS = 120;
+export const ASTRAOS_SERIAL_FLUSH_CHARS = 512;
+export function shouldFlushSerial(
+  buffered: string,
+  msSinceFlush: number,
+): boolean {
+  if (!buffered) return false;
+  if (/GUI_READY|login:|Welcome to Buildroot/.test(buffered)) return true;
+  if (buffered.length >= ASTRAOS_SERIAL_FLUSH_CHARS) return true;
+  return msSinceFlush >= ASTRAOS_SERIAL_FLUSH_MS;
+}
 // Critical app blobs warmed into the service-worker cache after
 // the desktop paints (idle, sequential): Terminal/Files/Mousepad/
 // App Store + their big libs, so first launch does not stall on
