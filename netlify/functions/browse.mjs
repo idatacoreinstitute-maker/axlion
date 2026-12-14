@@ -27,6 +27,7 @@ import {
   isBlockedHost,
   jarCookiesFromCollected,
   normalizeBrowseRequest,
+  detectOAuthButtons,
 } from '../lib/browse.mjs';
 
 async function launchBrowser() {
@@ -56,6 +57,33 @@ async function launchBrowser() {
     executablePath,
     headless: 'shell',
   });
+}
+
+// No-refresh click flow (Afraz 2026-12-13): the old code awaited
+// waitForNavigation AFTER the click with a 5s timeout, so every
+// non-navigating click (menu, button, field) sat refreshing for 5s+.
+// Now: race navigation against a short settle; only if the URL
+// actually changed do we wait for the new page to load.
+async function waitAfterAction(page, beforeUrl, settleMs = 700) {
+  const nav = page
+    .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 8_000 })
+    .then(() => 'nav')
+    .catch(() => 'timeout');
+  const winner = await Promise.race([
+    nav,
+    new Promise((r) => setTimeout(() => r('settle'), settleMs)),
+  ]);
+  if (winner === 'settle' && page.url() !== beforeUrl) {
+    // Navigation happened; if the new document is still loading, wait
+    // for it — but never sit out a timeout on an already-loaded page.
+    const ready = await page
+      .evaluate(() => document.readyState)
+      .catch(() => 'loading');
+    if (ready === 'loading') {
+      await Promise.race([nav, new Promise((r) => setTimeout(r, 5_000))]);
+    }
+  }
+  await new Promise((r) => setTimeout(r, 250));
 }
 
 export async function handler(event) {
@@ -134,21 +162,17 @@ export async function handler(event) {
     }
     if (request.scrollY > 0) {
       await page.evaluate((y) => window.scrollTo(0, y), request.scrollY);
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 100));
     }
 
+    const beforeUrl = page.url();
     if (request.action === 'click') {
       if (request.selector) {
         await page.click(request.selector);
       } else {
         await page.mouse.click(request.x, request.y);
       }
-      // A click may navigate; wait briefly, but a non-navigating click
-      // (button, menu) is still a success.
-      await page
-        .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 5_000 })
-        .catch(() => null);
-      await new Promise((r) => setTimeout(r, 600));
+      await waitAfterAction(page, beforeUrl);
     } else if (request.action === 'type' && request.fields) {
       // Alta login: email + password in ONE action (each action reloads
       // the page). Field text — especially the password — is only typed
@@ -159,10 +183,7 @@ export async function handler(event) {
       }
       if (request.submit) {
         await page.keyboard.press('Enter');
-        await page
-          .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 8_000 })
-          .catch(() => null);
-        await new Promise((r) => setTimeout(r, 800));
+        await waitAfterAction(page, beforeUrl, 900);
       }
     } else if (request.action === 'type') {
       if (request.selector) {
@@ -174,10 +195,7 @@ export async function handler(event) {
       }
       if (request.submit) {
         await page.keyboard.press('Enter');
-        await page
-          .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 8_000 })
-          .catch(() => null);
-        await new Promise((r) => setTimeout(r, 800));
+        await waitAfterAction(page, beforeUrl, 900);
       }
     } else if (request.action === 'key') {
       // Direct keystroke (Enter/Backspace/Tab/arrows…): focus the tapped
@@ -190,16 +208,11 @@ export async function handler(event) {
         await page.mouse.click(request.x, request.y);
       }
       await page.keyboard.press(request.key);
-      if (request.key === 'Enter') {
-        await page
-          .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 8_000 })
-          .catch(() => null);
-      }
-      await new Promise((r) => setTimeout(r, 600));
+      await waitAfterAction(page, beforeUrl, request.key === 'Enter' ? 900 : 400);
     }
     // action 'scroll' / 'goto': the scroll restore above is the action.
 
-    const [title, text, links, scrollY, screenshot] = await Promise.all([
+    const [title, text, links, oauthButtons, scrollY, screenshot] = await Promise.all([
       page.title(),
       page.evaluate(() => (document.body?.innerText || '').slice(0, 6000)),
       page.evaluate(() => {
@@ -211,6 +224,16 @@ export async function handler(event) {
           seen.add(href);
           out.push({ text: (a.innerText || a.textContent || '').trim().slice(0, 120), href });
           if (out.length >= 50) break;
+        }
+        return out;
+      }),
+      page.evaluate(() => {
+        const out = [];
+        for (const el of document.querySelectorAll('a[href], button, [role="button"]')) {
+          const text = (el.innerText || el.textContent || '').trim().slice(0, 120);
+          if (!text) continue;
+          out.push({ text, href: el.href || '' });
+          if (out.length >= 200) break;
         }
         return out;
       }),
@@ -267,6 +290,7 @@ export async function handler(event) {
       screenshotContentType: 'image/jpeg',
       text,
       links,
+      oauthProviders: detectOAuthButtons(oauthButtons),
       scrollY,
       viewport: BROWSER_VIEWPORT,
       session,

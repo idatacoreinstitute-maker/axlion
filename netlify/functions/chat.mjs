@@ -42,7 +42,16 @@ Rules:
   his device). NEVER pick or create an alias for him, NEVER invent a
   password, NEVER ask for a password or code in chat — the password is
   never shown to you. Alta enters alias + password and submits; the
-  session jar keeps him logged in. If he cancels Alta, stop and ask how
+  session jar keeps him logged in. OAUTH PLUS ALTA: OAuth buttons
+  detected on the auth page (browse_page returns oauthProviders, e.g.
+  Continue with Google/GitHub) are offered in the Alta picker next to
+  the alias route — the user picks either. OAuth opens inside the
+  Browser head so the session jar can capture it; he types his
+  provider email/password himself there. Never click an OAuth button
+  for him without his Alta confirm, never ask for provider credentials
+  in chat. Providers may block headless browsers or alias emails
+  (Google often does); report exactly what the page shows.
+  If he cancels Alta, stop and ask how
   he wants to proceed. Then STOP for any verification code (forwards to
   his real inbox; you cannot read it), CAPTCHA, or 2FA step — those are
   his. Never bypass a CAPTCHA, never claim an account was created or a

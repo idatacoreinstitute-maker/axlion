@@ -92,7 +92,9 @@ export function normalizeBrowseRequest(body) {
     action,
     session: sessionChecked.session,
     scrollY: clamp(Math.round(Number(body.scrollY) || 0), 0, 100_000),
-    waitMs: clamp(Math.round(Number(body.waitMs ?? 800) || 0), 0, 5_000),
+    // No-refresh feel: goto settles 800ms; click/type/key/scroll reload
+    // only to act, so settle less before acting (300ms).
+    waitMs: clamp(Math.round(Number(body.waitMs ?? (action === 'goto' ? 800 : 300)) || 0), 0, 5_000),
     submit: body.submit === true,
   };
 
@@ -316,6 +318,46 @@ export function jarCookiesFromCollected(collected) {
     // Reuse the same validation; drop (don't fail the browse) bad ones.
     const { session, error } = normalizeSession({ cookies: [candidate], localStorage: {} });
     if (!error && session.cookies.length) out.push(session.cookies[0]);
+  }
+  return out;
+}
+
+
+// ---------- OAuth provider detection (OAuth PLUS Alta) ----------
+// Buttons/links collected in the page: {text, href}. Pure + testable.
+// Page content is untrusted: labels are click text only, hrefs must be
+// http/https, providers allowlisted, capped at 8.
+export const OAUTH_PROVIDER_NAMES = [
+  'Google', 'GitHub', 'Apple', 'Microsoft', 'Facebook', 'Discord',
+  'GitLab', 'X', 'Twitter', 'LinkedIn', 'Spotify', 'Twitch', 'Steam',
+  'Amazon', 'Yahoo', 'Slack', 'Notion', 'Figma',
+];
+const OAUTH_BUTTON_RE = new RegExp(
+  `\\b(?:continue|sign\\s*(?:in|up)|log\\s*in|login|register|join)(?:\\s+with)?\\s+(${OAUTH_PROVIDER_NAMES.join('|')})\\b`,
+  'i',
+);
+
+export function detectOAuthButtons(buttons) {
+  const out = [];
+  const seen = new Set();
+  for (const b of buttons || []) {
+    if (out.length >= 8) break;
+    const text = String(b?.text || '').trim().slice(0, 120);
+    const m = text.match(OAUTH_BUTTON_RE);
+    if (!m) continue;
+    const provider = OAUTH_PROVIDER_NAMES.find(
+      (p) => p.toLowerCase() === m[1].toLowerCase(),
+    );
+    if (!provider || seen.has(provider)) continue;
+    seen.add(provider);
+    const href = String(b?.href || '');
+    out.push({
+      provider,
+      label: text,
+      ...(href && /^https?:\/\//.test(href) && !isBlockedHost(new URL(href).hostname)
+        ? { href }
+        : {}),
+    });
   }
   return out;
 }

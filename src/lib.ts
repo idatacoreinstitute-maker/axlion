@@ -164,6 +164,8 @@ export interface BrowseResponse {
   viewport: { width: number; height: number };
   /** Updated session jar to save on this device. Never show to the model. */
   session?: BrowseSession;
+  /** OAuth buttons detected on the page (Continue with Google/GitHub…). */
+  oauthProviders?: OAuthProviderOption[];
 }
 
 export interface BrowseRequest {
@@ -178,6 +180,7 @@ export interface BrowseRequest {
   key?: string;
   submit?: boolean;
   scrollY?: number;
+  waitMs?: number;
   session?: BrowseSession;
 }
 
@@ -199,7 +202,7 @@ export function mergeSessionJar(
     if (items && Object.keys(items).length) localStorage[origin] = items;
     else delete localStorage[origin];
   }
-  return { cookies: returned.cookies ?? existing.cookies, localStorage };
+  return { cookies: (returned.cookies ?? existing.cookies).slice(0, 200), localStorage };
 }
 
 function cookieDomainMatches(cookieDomain: string, hostname: string): boolean {
@@ -445,7 +448,8 @@ export function altaTabBlocked(tab: { closed?: boolean } | null | undefined): bo
 }
 export type AltaChoice =
   | { kind: 'existing'; email: string }
-  | { kind: 'new' };
+  | { kind: 'new' }
+  | { kind: 'oauth'; provider: string; label: string; href?: string };
 
 export const ALTA_NEW_ALIAS_WARNING =
   'Creating a new alias takes space on your addy plan ' +
@@ -460,15 +464,35 @@ export const ALTA_SESSION_WARNING =
   'Axlion security code. The password itself is never stored or shown ' +
   'to the AI. Clearing the saved session logs you out.';
 
+export const ALTA_OAUTH_WARNING =
+  'OAuth PLUS Alta: the provider sign-in opens inside the Axlion Browser ' +
+  'head (not your own browser tab) so the login session can be saved on ' +
+  'this device — cookies from your own tab cannot be captured. You type ' +
+  'your provider email/password yourself in the head; Axlion never stores ' +
+  'or sees the password. Providers may block headless browsers or alias ' +
+  'emails (Google often does), and any CAPTCHA/2FA step is yours and stops ' +
+  'the flow. No alias is created and no addy space is used.';
+
 export function altaConfirmWarning(choice: AltaChoice | null): string | null {
   if (!choice) return null;
+  if (choice.kind === 'oauth') return ALTA_OAUTH_WARNING;
   const aliasWarning =
     choice.kind === 'new' ? ALTA_NEW_ALIAS_WARNING : ALTA_EXISTING_ALIAS_WARNING;
   return `${aliasWarning} ${ALTA_SESSION_WARNING}`;
 }
 
 export function canConfirmAlta(choice: AltaChoice | null): boolean {
-  return choice !== null && (choice.kind === 'new' || choice.email.includes('@'));
+  if (!choice) return false;
+  if (choice.kind === 'new') return true;
+  if (choice.kind === 'oauth') return Boolean(choice.provider && choice.label);
+  return choice.email.includes('@');
+}
+
+export function altaChoiceLabel(choice: AltaChoice | null): string {
+  if (!choice) return '';
+  if (choice.kind === 'new') return 'Create a new alias';
+  if (choice.kind === 'oauth') return choice.label;
+  return choice.email;
 }
 
 /** Does the open Browser page look like a Sign Up page with an email field? */
@@ -588,6 +612,111 @@ export function altaTriggerSite(input: AltaTriggerInput): string | null {
     return null;
   }
   return altaSiteLabel(input.page);
+}
+
+
+// ---------- OAuth PLUS Alta + no-refresh browser helpers ----------
+// Afraz 2026-12-13: "make browser NOT refresh every click and use
+// oauth PLUS alta". OAuth buttons detected on Sign Up/Log In pages are
+// offered in the Alta picker next to the alias route.
+
+export interface OAuthProviderOption {
+  provider: string;
+  label: string;
+  href?: string;
+}
+
+export const OAUTH_PROVIDERS = [
+  'Google', 'GitHub', 'Apple', 'Microsoft', 'Facebook', 'Discord',
+  'GitLab', 'X', 'Twitter', 'LinkedIn', 'Spotify', 'Twitch', 'Steam',
+  'Amazon', 'Yahoo', 'Slack', 'Notion', 'Figma',
+] as const;
+
+const OAUTH_LABEL_RE = new RegExp(
+  `\\b(?:continue|sign\\s*(?:in|up)|log\\s*in|login|register|join)(?:\\s+with)?\\s+(${OAUTH_PROVIDERS.join('|')})\\b`,
+  'gi',
+);
+
+/**
+ * Detect OAuth options from server-collected buttons, page links, or
+ * plain page text (fallback). Deduped by provider, capped at 8.
+ * Page content is untrusted: labels are display/click text only.
+ */
+export function detectOAuthProviders(page: {
+  text?: string;
+  links?: { text: string; href: string }[];
+  oauthProviders?: OAuthProviderOption[];
+} | null): OAuthProviderOption[] {
+  if (!page) return [];
+  const out: OAuthProviderOption[] = [];
+  const seen = new Set<string>();
+  const add = (providerRaw: string, labelRaw?: string, href?: string) => {
+    const provider = OAUTH_PROVIDERS.find(
+      (p) => p.toLowerCase() === providerRaw.trim().toLowerCase(),
+    );
+    if (!provider || seen.has(provider) || out.length >= 8) return;
+    seen.add(provider);
+    const label = (labelRaw || `Continue with ${provider}`).trim().slice(0, 80);
+    out.push({ provider, label, ...(href && /^https?:\/\//.test(href) ? { href } : {}) });
+  };
+  for (const o of page.oauthProviders ?? []) add(o.provider, o.label, o.href);
+  for (const link of page.links ?? []) {
+    for (const m of String(link.text || '').matchAll(OAUTH_LABEL_RE)) {
+      add(m[1], link.text, link.href);
+    }
+  }
+  if (!out.length) {
+    for (const m of String(page.text || '').matchAll(OAUTH_LABEL_RE)) {
+      add(m[1], `Continue with ${m[1]}`);
+    }
+  }
+  return out;
+}
+
+/** Puppeteer text selector for clicking an OAuth button by its label. */
+export function oauthClickSelector(label: string): string {
+  return `::-p-text(${label.replace(/[()]/g, '').trim().slice(0, 80)})`;
+}
+
+// No-refresh click flow: rapid duplicate taps on the same point are one
+// click, wheel deltas coalesce, and the screenshot swaps in place
+// (previous frame stays under the new one until it decodes).
+export interface BrowseClickMark { x: number; y: number; url: string; at: number }
+
+export function isDuplicateBrowseClick(
+  last: BrowseClickMark | null,
+  next: BrowseClickMark,
+  windowMs = 450,
+): boolean {
+  if (!last || last.url !== next.url) return false;
+  return next.at - last.at < windowMs &&
+    Math.abs(next.x - last.x) <= 8 && Math.abs(next.y - last.y) <= 8;
+}
+
+export function coalesceScrollY(currentScrollY: number, pendingDelta: number): number {
+  return Math.max(0, Math.round(currentScrollY + pendingDelta));
+}
+
+/** Keep the old screenshot visible until the new one has decoded. */
+export function screenshotSwap(
+  previousSrc: string | null,
+  nextSrc: string,
+  nextDecoded: boolean,
+): { underSrc: string | null; topSrc: string; topOpacity: number } {
+  return {
+    underSrc: previousSrc && previousSrc !== nextSrc ? previousSrc : null,
+    topSrc: nextSrc,
+    topOpacity: nextDecoded || !previousSrc ? 1 : 0,
+  };
+}
+
+/** Address bar: never clobber what Afraz is typing with a result URL. */
+export function nextAddressBarValue(
+  currentValue: string,
+  resultUrl: string,
+  userEditing: boolean,
+): string {
+  return userEditing ? currentValue : resultUrl;
 }
 
 // ---------- Axlion identity: whose chats are whose ----------

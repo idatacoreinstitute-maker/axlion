@@ -157,6 +157,23 @@ session jar captures the login. The password is **never stored, logged,
 returned, or shown to the model**; verification code / CAPTCHA / 2FA
 steps stop for Afraz.
 
+**No refresh every click:** clicks swap the screenshot in place
+(previous frame stays under the new one until it decodes, panel scroll
+and address-bar typing survive swaps, duplicate taps and wheel ticks
+coalesce). Server-side, a click no longer waits out a 5s navigation
+timeout when it does not navigate.
+
+**OAuth PLUS Alta:** OAuth buttons detected on a Sign Up/Log In page
+(Continue with Google/GitHub/Apple/…) appear in the Alta picker next
+to the alias route. Picking one opens the provider sign-in inside the
+Browser head — not Afraz's own tab, because cookies there cannot be
+captured cross-origin — so the session jar can save the login. Afraz
+types his provider email/password himself in the head (never stored
+or shown to the AI); a staged Alta alias is prefilled only where the
+provider shows an email field. No alias is created, no addy space is
+used. Providers may block headless browsers or alias emails (Google
+often does); CAPTCHA/2FA stops the flow.
+
 Honest limits:
 
 - Each action reloads the page in a new server browser (a few seconds),
