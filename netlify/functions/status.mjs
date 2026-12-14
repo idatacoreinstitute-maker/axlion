@@ -1,11 +1,17 @@
 // GET /.netlify/functions/status
 // Names-only secret status: present/missing. Values are never returned.
-import { json, secretStatus, GROQ_MODELS, GROLO_MAX_DURATION_SECONDS } from '../lib/shared.mjs';
+// Behind the same security-code gate as chat/voice/Grolo (2026-12-14
+// sweep): even yes/no secret presence is not public information. The
+// frontend only fetches status after unlock and callFunction already
+// sends the x-axlion-access-code header, so nothing changes for Afraz.
+import { json, secretStatus, accessGate, GROQ_MODELS, GROLO_MAX_DURATION_SECONDS } from '../lib/shared.mjs';
 
 export async function handler(event) {
   if (event.httpMethod !== 'GET') {
     return json(405, { error: 'Method not allowed. Use GET.' });
   }
+  const blocked = await accessGate(event);
+  if (blocked) return blocked;
   return json(200, {
     app: 'Axlion',
     secrets: secretStatus(),

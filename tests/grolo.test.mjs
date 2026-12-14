@@ -243,7 +243,12 @@ test('status handler: bad job id and wired flag', async () => {
   setEnv({ KAGGLE_API_TOKEN: 'test-token' });
   const bad = await status({ httpMethod: 'GET', headers: { 'x-axlion-access-code': 'test-code' }, queryStringParameters: { jobId: 'nope' } });
   assert.equal(bad.statusCode, 400);
-  const app = await appStatus({ httpMethod: 'GET', headers: {} });
+  // Status is behind the security-code gate: no code, no secret presence.
+  const locked = await appStatus({ httpMethod: 'GET', headers: {} });
+  assert.equal(locked.statusCode, 401);
+  assert.ok(!locked.body.includes('secrets'), 'locked status must not leak secret presence');
+  const app = await appStatus({ httpMethod: 'GET', headers: { 'x-axlion-access-code': 'test-code' } });
+  assert.equal(app.statusCode, 200);
   assert.equal(JSON.parse(app.body).grolo.kaggleSubmissionWired, true);
 });
 
