@@ -5,6 +5,7 @@
 // frontend only fetches status after unlock and callFunction already
 // sends the x-axlion-access-code header, so nothing changes for Afraz.
 import { json, secretStatus, accessGate, GROQ_MODELS, GROLO_MAX_DURATION_SECONDS } from '../lib/shared.mjs';
+import { configuredProviders } from '../lib/providers.mjs';
 
 export async function handler(event) {
   if (event.httpMethod !== 'GET') {
@@ -16,6 +17,7 @@ export async function handler(event) {
     app: 'Axlion',
     secrets: secretStatus(),
     groqModels: GROQ_MODELS,
+    aiProviders: configuredProviders(),
     grolo: {
       notebook: 'idatacore/grolov2-ipynb',
       maxDurationSeconds: GROLO_MAX_DURATION_SECONDS,

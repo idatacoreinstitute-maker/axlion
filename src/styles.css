@@ -846,3 +846,5 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .precomputed-app-body { padding: 18px; font-size: 14px; }
 .precomputed-app-body p { margin: 0 0 10px; }
 .precomputed-app-body small { color: #4a6a86; }
+
+.provider-label { margin-top: 6px; font-size: 11px; opacity: 0.55; }

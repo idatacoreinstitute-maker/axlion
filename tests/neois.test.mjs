@@ -183,7 +183,9 @@ test('capability honesty labels: real vs gated vs pairing vs not connected', () 
   assert.equal(byKey.body.state, 'pairing-only');
   assert.match(byKey.body.detail, /does not drive motors/);
   assert.equal(byKey.computer.state, 'approval-gated');
-  assert.match(byKey.computer.detail, /own headless virtual computer/);
+  assert.match(byKey.computer.detail, /own personal headless virtual machine/);
+  assert.match(byKey.computer.detail, /4GB RAM profile, no graphics, display invisible/);
+  assert.match(byKey.computer.detail, /Only one Neoi VM is powered at a time/);
   assert.match(byKey.computer.detail, /approval/);
 });
 
@@ -239,7 +241,8 @@ test('wiring: Neois deep link after Self-Heal, Alta still no entry', () => {
   assert.match(chat, /name: 'neois_run'/);
   assert.match(chat, /a Neoi, the\n {2}Neois/);
   assert.match(chat, /never auto-created/);
-  assert.match(chat, /own headless virtual computer/);
+  assert.match(chat, /own personal headless VM/);
+  assert.match(chat, /first\n {2}Neoi created is Webi/);
   assert.match(chat, /'selfheal', 'neois', 'maker'/);
 
   const view = readFileSync(new URL('../src/Neois.tsx', import.meta.url), 'utf8');

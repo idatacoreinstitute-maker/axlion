@@ -3,8 +3,15 @@
 // function. Two things DO live on Afraz's device by design, behind the
 // security gate: the Alta session jar (site cookies/localStorage so
 // logins persist) and the Axlion identity profile that scopes
-// chats/files/jobs to an owner. The Supabase anon key (when configured)
+// chats/files/jobs to an owner. Neither can bypass the gate: gate-always
+// (src/gate.ts) asks for the security code on every fresh load and
+// keeps it in memory only. The Supabase anon key (when configured)
 // is browser-safe with RLS; the service-role key never ships.
+
+import {
+  createGateSession,
+  purgeBrowserPersistedUnlock,
+} from './gate.ts';
 
 export const GROQ_MODELS = [
   'qwen/qwen3.8-27b',
@@ -38,6 +45,8 @@ export interface DisplayMessage {
   id: string;
   role: 'user' | 'assistant' | 'tool';
   content: string;
+  /** Honest provider label when a fallback provider answered. */
+  providerLabel?: string;
 }
 
 export interface ApiMessage {
@@ -289,19 +298,23 @@ export const BACKEND_UNREACHABLE_MESSAGE =
   'ELEVENLABS_API_KEY, KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY). ' +
   'No reply was faked.';
 
-/** Fired when the stored security code stops working: App shows the lock screen. */
+/** Fired when the in-memory security code stops working: App shows the lock screen. */
 export const LOCK_EVENT = 'axlion:lock';
 
-export function getStoredAccessCode(): string {
-  return load<string>('accessCode', '');
+// Gate-always: one memory-only session per page load. Legacy persisted
+// unlock keys are purged immediately so an old saved code, cookie, or
+// device profile can never silently unlock Axlion again.
+const gateSession = createGateSession();
+purgeBrowserPersistedUnlock();
+
+/** The code for this page session only. Empty until Afraz unlocks. */
+export function getMemoryAccessCode(): string {
+  return gateSession.code();
 }
 
 export function clearAccessCode(): void {
-  try {
-    localStorage.removeItem(PREFIX + 'accessCode');
-  } catch {
-    // ignore
-  }
+  gateSession.lock();
+  purgeBrowserPersistedUnlock();
 }
 
 export interface VerifyResult {
@@ -311,9 +324,10 @@ export interface VerifyResult {
 }
 
 /**
- * Check a security code against the server. Stores it in this browser
- * only after the server says ok. Wrong code / not-configured / unreachable
- * all return ok:false with an exact error — Axlion stays locked.
+ * Check a security code against the server. On ok it is kept in memory
+ * for this page session only — never localStorage/sessionStorage/
+ * cookies/IndexedDB — so reload or tab close asks again. Wrong code /
+ * not-configured / unreachable all return ok:false — Axlion stays locked.
  */
 export async function verifyAccessCode(code: string): Promise<VerifyResult> {
   let res: Response;
@@ -328,8 +342,9 @@ export async function verifyAccessCode(code: string): Promise<VerifyResult> {
   } catch {
     return { ok: false, codeConfigured: true, error: BACKEND_UNREACHABLE_MESSAGE };
   }
-  if (res.ok && data.ok) {
-    save('accessCode', code);
+  if (res.ok && data.ok && code) {
+    gateSession.unlock(code);
+    purgeBrowserPersistedUnlock();
     return { ok: true, codeConfigured: true };
   }
   return {
@@ -342,17 +357,21 @@ export async function verifyAccessCode(code: string): Promise<VerifyResult> {
 /** POST/GET a backend function (/api/* on Vercel or Netlify) and return parsed JSON, or throw an exact error. */
 export async function callFunction<T>(
   name: string,
-  options: { method?: string; body?: unknown; query?: string } = {},
+  options: {
+    method?: string; body?: unknown; query?: string;
+    headers?: Record<string, string>;
+  } = {},
 ): Promise<T> {
   const attempt = async (): Promise<{ res: Response; data: unknown }> => {
     let res: Response;
     try {
-      const code = load<string>('accessCode', '');
+      const code = gateSession.code();
       res = await fetch(`/api/${name}${options.query ?? ''}`, {
         method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
         headers: {
           ...(options.body !== undefined ? { 'content-type': 'application/json' } : {}),
           ...(code ? { 'x-axlion-access-code': code } : {}),
+          ...(options.headers ?? {}),
         },
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       });
@@ -372,8 +391,8 @@ export async function callFunction<T>(
     (res.status === 401 || res.status === 503) &&
     (data as { codeRequired?: boolean })?.codeRequired
   ) {
-    // Stored code no longer works (or server code not set): clear it and
-    // send the app back to the lock screen. No window.prompt anymore.
+    // In-memory code no longer works (or server code not set): clear it
+    // and send the app back to the lock screen. No window.prompt anymore.
     clearAccessCode();
     window.dispatchEvent(new CustomEvent(LOCK_EVENT));
   }

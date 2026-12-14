@@ -40,6 +40,14 @@ export function secretStatus(env = process.env) {
   const kagglePair = Boolean(env.KAGGLE_USERNAME && env.KAGGLE_KEY);
   return {
     GROQ_API_KEY: Boolean(env.GROQ_API_KEY),
+    // Free fallback providers (names only; see lib/providers.mjs).
+    GEMINI_API_KEY: Boolean(env.GEMINI_API_KEY),
+    CLOUDFLARE_API_TOKEN: Boolean(env.CLOUDFLARE_API_TOKEN),
+    CLOUDFLARE_ACCOUNT_ID: Boolean(env.CLOUDFLARE_ACCOUNT_ID),
+    OPENROUTER_API_KEY: Boolean(env.OPENROUTER_API_KEY),
+    SAMBANOVA_API_KEY: Boolean(env.SAMBANOVA_API_KEY),
+    MISTRAL_API_KEY: Boolean(env.MISTRAL_API_KEY),
+    CEREBRAS_API_KEY: Boolean(env.CEREBRAS_API_KEY),
     ELEVENLABS_API_KEY: Boolean(env.ELEVENLABS_API_KEY),
     KAGGLE_API_TOKEN: kaggleToken,
     KAGGLE_USERNAME: Boolean(env.KAGGLE_USERNAME),

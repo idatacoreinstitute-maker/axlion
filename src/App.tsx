@@ -34,9 +34,7 @@ import {
   altaSubmitSafe,
   callFunction,
   canConfirmAlta,
-  clearAccessCode,
   extrudePolygon,
-  getStoredAccessCode,
   looksLikeSignupPage,
   verifyAccessCode,
   load,
@@ -123,6 +121,8 @@ const VIEW_LABELS: Record<View, string> = {
 
 interface ChatFunctionResponse {
   model: string;
+  provider?: string;
+  providerLabel?: string;
   message: { role: string; content: string | null; tool_calls?: ToolCall[] };
 }
 
@@ -170,9 +170,10 @@ export default function App() {
   // MiniCAD model staged from COMMS via the minicad_create tool.
   const [minicadExternal, setMinicadExternal] = useState<MiniCadExternal | null>(null);
 
-  // Security-code gate: lock screen before the first message, authorized
-  // people only. 'checking' while a stored code is verified silently.
-  const [gate, setGate] = useState<'checking' | 'locked' | 'unlocked'>('checking');
+  // Gate-always (Afraz 2026-12-14): lock screen on EVERY fresh load.
+  // No stored code, cookie, device/hardware profile, Alta jar, or
+  // Supabase session skips it; the code lives in memory only.
+  const [gate, setGate] = useState<'locked' | 'unlocked'>('locked');
   const [gateCode, setGateCode] = useState('');
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateSetup, setGateSetup] = useState<string | null>(null);
@@ -350,26 +351,20 @@ export default function App() {
     if (gate === 'unlocked') void refreshStatus();
   }, [refreshStatus, gate]);
 
-  // On load: verify stored code silently; no stored code still probes the
-  // server so a not-configured server shows the exact setup message and
-  // stays locked instead of silently opening.
+  // On load: always locked. Probe with an empty code only so a
+  // not-configured server shows the exact setup message; an empty
+  // probe can never unlock. Afraz types the code every fresh load.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const stored = getStoredAccessCode();
-      const result = await verifyAccessCode(stored);
+      const result = await verifyAccessCode('');
       if (cancelled) return;
-      if (result.ok) {
-        setGate('unlocked');
-      } else {
-        if (stored) clearAccessCode();
-        setGate('locked');
-        if (!result.codeConfigured) setGateSetup(result.error ?? null);
-        else if (stored) setGateError('Wrong security code.');
-      }
+      setGate('locked');
+      if (!result.codeConfigured) setGateSetup(result.error ?? null);
     })();
     const onLock = () => {
       setGate('locked');
+      setGateCode('');
       setGateError('Wrong security code.');
     };
     window.addEventListener(LOCK_EVENT, onLock);
@@ -2036,7 +2031,7 @@ export default function App() {
           const reply = (message.content ?? '').trim() || '(The model returned an empty reply.)';
           persist({
             ...chat,
-            messages: [...chat.messages, { id: uid(), role: 'assistant', content: reply }],
+            messages: [...chat.messages, { id: uid(), role: 'assistant', content: reply, providerLabel: data.provider && data.provider !== 'groq' ? `${data.providerLabel ?? data.provider} · ${data.model}` : undefined }],
             api: [...chat.api, { role: 'assistant', content: reply }],
           });
           if (prefsRef.current.spokenReplies) void speak(reply);
@@ -2375,6 +2370,24 @@ export default function App() {
               setNotice(`${name} saved to Files and open in Live Maker.`);
             }}
             onOpenView={go}
+            onWebiYouTubeLogin={() => {
+              // Webi first mission: YouTube sign-in in the Alta
+              // controlled browser. Origin 'ai' so Alta picker
+              // (OAuth Google + alias email) triggers on the login
+              // page; Afraz types credentials himself, CAPTCHA/2FA
+              // stops, session jar captures any login on-device.
+              go('browser');
+              setNotice(
+                'Webi mission: trying YouTube login via Alta. Pick Continue ' +
+                'with Google or the alias route in Alta and type your ' +
+                'credentials yourself. Google may block headless sign-in — ' +
+                'that exact page will show, nothing faked.',
+              );
+              void runBrowse(
+                { url: 'https://accounts.google.com/ServiceLogin?service=youtube', action: 'goto', scrollY: 0 },
+                'ai',
+              ).catch(() => null);
+            }}
             externalRun={neoisExternalRun}
             onExternalResult={(_id, result) => {
               const resolve = neoisResolverRef.current;
@@ -3054,10 +3067,10 @@ export default function App() {
         <form className="gate-card" onSubmit={unlock}>
           <div className="brand gate-brand">Axlion</div>
           <h1 className="gate-title">Enter security code</h1>
-          <p className="muted gate-sub">Authorized people only.</p>
-          {gate === 'checking' ? (
-            <p className="muted">Checking…</p>
-          ) : gateSetup ? (
+          <p className="muted gate-sub">
+            Authorized people only. Asked every time Axlion loads.
+          </p>
+          {gateSetup ? (
             <p className="error-note" role="alert">{gateSetup}</p>
           ) : (
             <>
@@ -3233,7 +3246,7 @@ export default function App() {
                   {statusError && <p className="honest-note">{statusError}</p>}
                   {status && !status.secrets.GROQ_API_KEY && (
                     <p className="honest-note">
-                      Chat needs the GROQ_API_KEY secret set in the host environment (Vercel/Netlify) before the model can reply.
+                      Chat needs an AI provider key (GROQ_API_KEY or a free fallback key) set in the host environment (Vercel/Netlify) before the model can reply.
                     </p>
                   )}
                 </div>
@@ -3243,7 +3256,10 @@ export default function App() {
                     {m.role === 'tool' ? (
                       <span className="tool-chip">{m.content}</span>
                     ) : (
-                      <div className="bubble">{m.content}</div>
+                      <div className="bubble">
+                        {m.content}
+                        {m.providerLabel && <div className="provider-label">via {m.providerLabel} (Groq fallback)</div>}
+                      </div>
                     )}
                   </div>
                 ))

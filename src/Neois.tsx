@@ -6,8 +6,9 @@
 // Capabilities are labelled honestly: code is real, email is draft +
 // Alta only, checkouts need Afraz approval + payment setup, USB is
 // real pairing with device info only, a body is pairing + status
-// only, and each Neoi has its own virtual computer workspace in
-// the shared AstraOS guest (approval per command, queued offline).
+// only, and each Neoi has its own personal headless VM
+// (approval per command, queued while off). Roster starts empty:
+// only Create, maximum 12, first Neoi is Webi.
 // No fake desktop, no faked sends, purchases, device control, or movement.
 // "Make your own Neoi": Afraz describes a specialty, the code model
 // codes it, preview/test/save, and the custom Neoi runs its specialty
@@ -18,14 +19,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { callFunction, load, save, uid, type FileKind, type View } from './lib';
 import NeoiComputers, { neoiComputersKey } from './NeoiComputer';
+import NeoiFamilyComputer from './NeoiCloud';
+import { detectVmDevice } from './neoiVm';
 import {
   createNeoiComputer,
+  defaultNeoiVmRamMb,
   enqueueNeoiCommand,
   extractComputerRequests,
   parseNeoiComputers,
 } from './neoiComputer';
 import {
+  MAX_NEOS,
   MAX_NEOS_PER_RUN,
+  NEOIS_EMPTY_NOTE,
+  NEOIS_MAX_NOTE,
+  WEBI_TEMPLATE,
+  WEBI_YOUTUBE_TASK,
+  canCreateNeoi,
+  migrateNeoiRoster,
+  webiNeoi,
   NEOI_WORKER_STAGGER_MS,
   NEOI_CAPABILITIES,
   NEOI_CODE_MODEL,
@@ -50,7 +62,6 @@ import {
   parseNeoiBlueprint,
   parseNeois,
   planTeamRun,
-  starterNeois,
   synthesisPrompt,
   usbSupport,
   validateNeoi,
@@ -76,6 +87,8 @@ interface NeoisProps {
   onOpenView: (view: View) => void;
   externalRun: { id: string; task: string; names?: string[] } | null;
   onExternalResult: (id: string, result: string) => void;
+  /** Webi starter task: open YouTube sign-in in Alta browser. */
+  onWebiYouTubeLogin?: () => void;
 }
 
 interface ChatResponse {
@@ -225,7 +238,7 @@ async function runNeoisTeam(
     };
   }
   const teamTask = rawTask.trim();
-  const roster = parseNeois(load(`neois:${ownerId}`, null), ownerId) ?? starterNeois(ownerId);
+  const roster = migrateNeoiRoster(load(`neois:${ownerId}`, null), ownerId).active;
   const plan = planTeamRun(teamTask, roster, onlyNames);
   if ('error' in plan) {
     store.setState({ runError: plan.error });
@@ -295,7 +308,7 @@ async function runNeoisTeam(
               const computers = parseNeoiComputers(
                 load(key, null), ownerId, roster.map((n) => n.id),
               );
-              let comp = computers[worker.id] ?? createNeoiComputer(worker.id, ownerId);
+              let comp = computers[worker.id] ?? createNeoiComputer(worker.id, ownerId, { ramMb: defaultNeoiVmRamMb(detectVmDevice()) });
               const notes: string[] = [];
               for (const req of requests) {
                 const enq = enqueueNeoiCommand(comp, {
@@ -365,7 +378,7 @@ async function runNeoisTeam(
         'Neois team run finished: one Lead plan, parallel workers, one synthesis, hard stop. ' +
         'Custom Neois ran sandboxed specialty code on text only. ' +
         'No email was sent, no checkout was completed, and no USB device or body was controlled. ' +
-        'Any computer commands Neois requested are queued in their own AstraOS workspaces for Afraz approval — none ran. ' +
+        'Any computer commands Neois requested are queued in their own personal VMs for Afraz approval — none ran. ' +
         'Results are showing in the Neois window.',
     };
   } catch (err) {
@@ -400,12 +413,21 @@ export default function Neois({
   onOpenView,
   externalRun,
   onExternalResult,
+  onWebiYouTubeLogin,
 }: NeoisProps) {
   const storageKey = `neois:${ownerId}`;
-  const [neois, setNeois] = useState<Neoi[]>(() => {
-    const stored = parseNeois(load(storageKey, null), ownerId);
-    return stored ?? starterNeois(ownerId);
+  const archiveKey = `neois-archived:${ownerId}`;
+  // Empty at first: no starter seeding. Stored starters archive.
+  const [neois, setNeois] = useState<Neoi[]>(() =>
+    migrateNeoiRoster(load(storageKey, null), ownerId).active,
+  );
+  const [archived, setArchived] = useState<Neoi[]>(() => {
+    const prior = parseNeois(load(archiveKey, null), ownerId) ?? [];
+    const migrated = migrateNeoiRoster(load(storageKey, null), ownerId).archived;
+    const seen = new Set(prior.map((n) => n.id));
+    return [...prior, ...migrated.filter((n) => !seen.has(n.id))];
   });
+  const [showCreate, setShowCreate] = useState(false);
   const neoisRef = useRef(neois);
   neoisRef.current = neois;
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -456,15 +478,26 @@ export default function Neois({
     [storageKey],
   );
 
-  // Owner switch: load that owner's Neois only; first time gets the starter team.
+  // Owner switch: load that owner's Neois only. Starters found in
+  // storage are archived (kept, restorable), never deleted and
+  // never re-seeded; user-created Neois stay active (max 12).
   useEffect(() => {
-    const stored = parseNeois(load(storageKey, null), ownerId);
-    const team = stored ?? starterNeois(ownerId);
-    neoisRef.current = team;
-    setNeois(team);
-    if (!stored) save(storageKey, team);
+    const migrated = migrateNeoiRoster(load(storageKey, null), ownerId);
+    const prior = parseNeois(load(archiveKey, null), ownerId) ?? [];
+    const seen = new Set(prior.map((n) => n.id));
+    const nextArchived = [
+      ...prior,
+      ...migrated.archived.filter((n) => !seen.has(n.id)),
+    ];
+    neoisRef.current = migrated.active;
+    setNeois(migrated.active);
+    setArchived(nextArchived);
+    save(storageKey, migrated.active);
+    save(archiveKey, nextArchived);
     setEditingId(null);
     setDraft(null);
+    setShowCreate(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey, ownerId]);
 
   const runTeam = useCallback(
@@ -500,7 +533,42 @@ export default function Neois({
     setFormError(null);
   }
 
+  /** First Create tap prefills Webi; later creates are blank. */
+  function startCreate() {
+    if (!canCreateNeoi(neoisRef.current)) {
+      onNotice(NEOIS_MAX_NOTE);
+      return;
+    }
+    setShowCreate(true);
+    if (neoisRef.current.length === 0) {
+      setCustomName(WEBI_TEMPLATE.name);
+      setCustomSpecialty(WEBI_TEMPLATE.specialty);
+      onNotice(
+        'First Neoi: Webi — web search + Alta for emails. ' +
+        'Code it, preview, then Save Neoi. Nothing is created until you save.',
+      );
+    }
+  }
+
+  function createWebiDirect() {
+    if (!canCreateNeoi(neoisRef.current)) {
+      onNotice(NEOIS_MAX_NOTE);
+      return;
+    }
+    const webi = webiNeoi(ownerId, uid());
+    persist([...neoisRef.current, webi]);
+    setShowCreate(false);
+    onNotice(
+      'Webi created: web search + Alta for emails, with its own personal ' +
+      'headless VM below. First mission: try logging into YouTube.',
+    );
+  }
+
   function startNew() {
+    if (!canCreateNeoi(neoisRef.current)) {
+      onNotice(NEOIS_MAX_NOTE);
+      return;
+    }
     const fresh: Neoi = {
       id: uid(), ownerId, name: '', role: 'Helper',
       model: 'openai/gpt-oss-20b', instructions: '',
@@ -523,6 +591,10 @@ export default function Neois({
       return;
     }
     const exists = neoisRef.current.some((n) => n.id === checked.neoi.id);
+    if (!exists && !canCreateNeoi(neoisRef.current)) {
+      setFormError(NEOIS_MAX_NOTE);
+      return;
+    }
     persist(
       exists
         ? neoisRef.current.map((n) => (n.id === checked.neoi.id ? checked.neoi : n))
@@ -543,6 +615,10 @@ export default function Neois({
   }
 
   async function codeMyNeoi() {
+    if (!canCreateNeoi(neoisRef.current)) {
+      setCustomError(NEOIS_MAX_NOTE);
+      return;
+    }
     const name = customName.trim();
     const specialty = customSpecialty.trim();
     if (!name) {
@@ -591,7 +667,12 @@ export default function Neois({
       setCustomError(checked.error);
       return;
     }
+    if (!canCreateNeoi(neoisRef.current)) {
+      setCustomError(NEOIS_MAX_NOTE);
+      return;
+    }
     persist([...neoisRef.current, checked.neoi]);
+    setShowCreate(false);
     setBlueprint(null);
     setCustomName('');
     setCustomSpecialty('');
@@ -733,9 +814,40 @@ export default function Neois({
   }
 
   const enabledCount = neois.filter((n) => n.enabled).length;
+  const isEmpty = neois.length === 0;
 
   return (
     <div className="panel-scroll">
+      {isEmpty && !showCreate && (
+        <section className="panel">
+          <h2>Neois</h2>
+          <p className="muted">{NEOIS_EMPTY_NOTE}</p>
+          <button className="primary-button" onClick={startCreate}>
+            Create
+          </button>
+          {archived.length > 0 && (
+            <p className="muted small">
+              {archived.length} starter Neoi{archived.length === 1 ? '' : 's'} archived
+              (not deleted).{' '}
+              <button
+                className="ghost-button"
+                onClick={() => {
+                  const room = Math.max(0, MAX_NEOS - neoisRef.current.length);
+                  const restore = archived.slice(0, room);
+                  persist([...neoisRef.current, ...restore]);
+                  const rest = archived.slice(room);
+                  setArchived(rest);
+                  save(archiveKey, rest);
+                  onNotice(`Restored ${restore.length} archived Neoi(s).`);
+                }}
+              >
+                Restore archived
+              </button>
+            </p>
+          )}
+        </section>
+      )}
+      {(!isEmpty || showCreate) && (
       <section className="panel">
         <div className="panel-head">
           <div>
@@ -910,7 +1022,9 @@ export default function Neois({
           </div>
         )}
       </section>
+      )}
 
+      {(showCreate || !isEmpty) && (
       <section className="panel">
         <h2>Make your own Neoi</h2>
         <p className="muted">
@@ -938,8 +1052,13 @@ export default function Neois({
           </label>
         </div>
         <div className="export-actions">
+          {isEmpty && customName.trim() === WEBI_TEMPLATE.name && (
+            <button className="primary-button" onClick={createWebiDirect}>
+              Create Webi
+            </button>
+          )}
           <button
-            className="primary-button"
+            className={isEmpty && customName.trim() === WEBI_TEMPLATE.name ? 'ghost-button' : 'primary-button'}
             disabled={coding || !customName.trim() || !customSpecialty.trim()}
             onClick={() => void codeMyNeoi()}
           >
@@ -1007,32 +1126,55 @@ export default function Neois({
           </div>
         )}
       </section>
+      )}
 
+      {!isEmpty && (
+      <>
       <section className="panel">
         <div className="panel-head">
           <div>
             <h2>Your Neois</h2>
             <p className="muted">
-              Stored on this device for your owner profile. Starter team:
-              Lead, Coder, Scout, Animator, Video.
+              Stored on this device for your owner profile. {neois.length} of {MAX_NEOS} Neois.
+              {archived.length > 0
+                ? ` ${archived.length} starter Neoi(s) archived, not deleted.`
+                : ''}
             </p>
           </div>
           <div className="export-actions">
-            <button className="ghost-button" onClick={startNew}>+ New Neoi</button>
             <button
               className="ghost-button"
-              onClick={() => {
-                persist(starterNeois(ownerId));
-                onNotice('Starter team restored: Lead, Coder, Scout, Animator, Video.');
-              }}
+              disabled={!canCreateNeoi(neois)}
+              onClick={startCreate}
             >
-              Restore starter team
+              Create
             </button>
+            <button
+              className="ghost-button"
+              disabled={!canCreateNeoi(neois)}
+              onClick={startNew}
+            >
+              + New Neoi
+            </button>
+            {archived.length > 0 && (
+              <button
+                className="ghost-button"
+                onClick={() => {
+                  const room = Math.max(0, MAX_NEOS - neoisRef.current.length);
+                  const restore = archived.slice(0, room);
+                  persist([...neoisRef.current, ...restore]);
+                  const rest = archived.slice(room);
+                  setArchived(rest);
+                  save(archiveKey, rest);
+                  onNotice(`Restored ${restore.length} archived Neoi(s).`);
+                }}
+              >
+                Restore archived
+              </button>
+            )}
           </div>
         </div>
-        {neois.length === 0 && (
-          <p className="muted">No Neois yet. Add one or restore the starter team.</p>
-        )}
+        {!canCreateNeoi(neois) && <p className="muted">{NEOIS_MAX_NOTE}</p>}
         <div className="node-grid">
           {neois.map((neoi) => (
             <article key={neoi.id} className="node-card">
@@ -1076,6 +1218,21 @@ export default function Neois({
                   Delete
                 </button>
               </div>
+              {neoi.name === WEBI_TEMPLATE.name && (
+                <>
+                  <button
+                    className="primary-button"
+                    onClick={() => {
+                      setTask(WEBI_YOUTUBE_TASK.teamTask);
+                      if (onWebiYouTubeLogin) onWebiYouTubeLogin();
+                      else onNotice(WEBI_YOUTUBE_TASK.note);
+                    }}
+                  >
+                    {WEBI_YOUTUBE_TASK.label}
+                  </button>
+                  <p className="muted small">{WEBI_YOUTUBE_TASK.note}</p>
+                </>
+              )}
             </article>
           ))}
         </div>
@@ -1316,12 +1473,20 @@ export default function Neois({
         )}
       </section>
 
+      <NeoiFamilyComputer
+        ownerId={ownerId}
+        neois={neois}
+        onNotice={onNotice}
+      />
+
       <NeoiComputers
         ownerId={ownerId}
         neois={neois}
         onNotice={onNotice}
         onOpenView={onOpenView}
       />
+      </>
+      )}
     </div>
   );
 }

@@ -4,7 +4,8 @@
 // assistant message (which may contain tool_calls). The client executes
 // local tools and sends results back for the next round (max ~5 rounds,
 // enforced client-side). The browser never sees GROQ_API_KEY.
-import { json, parseBody, missingSecret, accessGate, GROQ_MODELS } from '../lib/shared.mjs';
+import { json, parseBody, accessGate, GROQ_MODELS } from '../lib/shared.mjs';
+import { runProviderChain } from '../lib/providers.mjs';
 
 const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant. COMMS chat is the main view. AstraOS IS the real Linux desktop (Alpine 3.25, Windows 11-feel Xfce shell inside the guest) behind one sidebar button; it boots fullscreen. Axlion feature apps are desktop icons inside AstraOS and fullscreen deep links (?app=animatus, ?app=minicad, ?app=neois, ?app=selfheal, ?app=appstore, ?app=browser, ?app=terminal, ?app=files, ?app=settings, ?app=cluster, ?app=livemaker). There is no web OS shell.
 Be clear, warm, and concise. Use tools when they genuinely help.
@@ -111,10 +112,16 @@ Rules:
   real payment route — nothing is charged or bought; USB is real
   WebUSB/WebSerial pairing with device info only, no commands sent;
   a body is pairing and status only, no motors driven; each Neoi has
-  its own headless virtual computer inside the shared AstraOS guest
-  (text/serial only, no screen/screenshots/pixel data; isolated home/terminal/files/queue) and computer commands it
-  requests queue for the user approval — they never auto-run and
-  queue honestly while AstraOS is offline. Never claim an email was
+  its own personal headless VM (low-rank CPU, 4GB RAM profile with
+  honest browser cap/fallback, no graphics, display invisible,
+  text/serial only, no screen/screenshots/pixel data; own
+  home/files/queue/saved state, one VM powered at a time) and
+  computer commands it requests queue for the user approval — they
+  never auto-run and queue honestly while its VM is off. The Neois
+  roster starts empty (only a Create button, maximum 12); the first
+  Neoi created is Webi (web search + Alta for emails) and its first
+  mission is trying a YouTube login through Alta/OAuth, with the
+  user typing credentials himself and CAPTCHA/2FA stopping. Never claim an email was
   sent, a checkout completed, a device controlled, a body moved, or
   a computer command ran unless a tool result proves it.
   Report each Neoi status and failure exactly. Custom-coded Neois
@@ -656,65 +663,47 @@ async function handleNeois(event, body, model) {
   }
   const blocked = await accessGate(event);
   if (blocked) return blocked;
-  if (!process.env.GROQ_API_KEY) return missingSecret('GROQ_API_KEY');
 
-  // Requested model first, then the rest in Axlion's fixed order.
-  // 413: retry once on the same model with a halved prompt, then fall
-  // back. 429/400/404/503: fall back to the next model. 401 is a key
-  // problem and is reported exactly, not masked.
-  const candidates = [model, ...GROQ_MODELS.filter((m) => m !== model)];
-  const attempts = [];
-  for (const candidate of candidates) {
-    const caps = [undefined, Math.floor(NEOIS_CALL_TYPES[callType].maxPromptChars / 2)];
-    for (let attempt = 0; attempt < caps.length; attempt++) {
-      let res;
-      try {
-        res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify(
-            buildNeoisRequest({
-              model: candidate,
-              prompt: body.prompt,
-              callType,
-              trimToChars: caps[attempt],
-            }),
-          ),
-        });
-      } catch (err) {
-        attempts.push(`${candidate}: could not reach Groq (${err.message})`);
-        break;
-      }
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        const detail = data?.error?.message || `Groq request failed with status ${res.status}.`;
-        attempts.push(plainGroqError(res.status, detail, candidate));
-        if (res.status === 413 && attempt === 0) continue; // trimmed retry, same model
-        if ([400, 404, 413, 429, 503].includes(res.status)) break; // next model
-        return json(res.status === 401 ? 502 : res.status, {
-          error: plainGroqError(res.status, detail, candidate),
-          attempts,
-        });
-      }
-      const message = data?.choices?.[0]?.message;
-      if (!message) {
-        attempts.push(`${candidate}: Groq returned no message.`);
-        break;
-      }
-      if (typeof message.content === 'string') {
-        // Blueprint JSON must survive untouched; other Neoi text is cleaned.
-        if (callType !== 'blueprint' && callType !== 'spec') message.content = cleanAssistantText(message.content);
-      }
-      return json(200, { model: candidate, message, attempts, mode: 'neois', callType });
+  // Groq first in fixed order; on quota/down/auth failure the chain
+  // falls to free providers (Gemini, Cloudflare, OpenRouter, ...).
+  // 413 on Groq: halve the prompt and retry the same model once.
+  let trimToChars;
+  try {
+    const out = await runProviderChain({
+      requestedModel: model,
+      timeoutMs: 40_000,
+      buildBody: (providerModel) =>
+        buildNeoisRequest({ model: providerModel, prompt: body.prompt, callType, trimToChars }),
+      formatAttempt: (providerId, m, status, detail) =>
+        providerId === 'groq' ? plainGroqError(status, detail, m) : undefined,
+      shouldRetrySameModel: (providerId, _model, status) => {
+        if (providerId === 'groq' && status === 413 && trimToChars === undefined) {
+          trimToChars = Math.floor(NEOIS_CALL_TYPES[callType].maxPromptChars / 2);
+          return true;
+        }
+        return false;
+      },
+    });
+    const message = out.message;
+    if (typeof message.content === 'string') {
+      // Blueprint JSON must survive untouched; other Neoi text is cleaned.
+      if (callType !== 'blueprint' && callType !== 'spec') message.content = cleanAssistantText(message.content);
     }
+    return json(200, {
+      model: out.model,
+      provider: out.provider,
+      providerLabel: out.providerLabel,
+      message,
+      attempts: out.attempts,
+      mode: 'neois',
+      callType,
+    });
+  } catch (err) {
+    return json(err.noProvider ? 503 : 502, {
+      error: err.message,
+      attempts: err.attempts ?? [],
+    });
   }
-  return json(502, {
-    error: attempts[attempts.length - 1] || 'All Groq models failed for this Neoi call.',
-    attempts,
-  });
 }
 
 export async function handler(event) {
@@ -758,57 +747,36 @@ export async function handler(event) {
 
   const blocked = await accessGate(event);
   if (blocked) return blocked;
-  if (!process.env.GROQ_API_KEY) return missingSecret('GROQ_API_KEY');
 
-  // Try the requested model first, then the rest in Axlion's fixed order.
-  // Fall back only on model/availability errors (400/404/429/503) — an auth
-  // failure (401) is a key problem and is reported exactly, not masked.
-  const candidates = [model, ...GROQ_MODELS.filter((m) => m !== model)];
-  const attempts = [];
-  for (const candidate of candidates) {
-    let res;
-    try {
-      res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: candidate,
-          messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
-          tools: TOOLS,
-          tool_choice: 'auto',
-          temperature: 0.6,
-        }),
-      });
-    } catch (err) {
-      attempts.push(`${candidate}: could not reach Groq (${err.message})`);
-      continue;
-    }
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      const detail =
-        data?.error?.message || `Groq request failed with status ${res.status}.`;
-      attempts.push(plainGroqError(res.status, detail, candidate));
-      if ([400, 404, 413, 429, 503].includes(res.status)) continue;
-      return json(res.status === 401 ? 502 : res.status, {
-        error: plainGroqError(res.status, detail, candidate),
-        attempts,
-      });
-    }
-    const message = data?.choices?.[0]?.message;
-    if (!message) {
-      attempts.push(`${candidate}: Groq returned no message.`);
-      continue;
-    }
+  // Groq primary in fixed order; quota/down/auth failures fall through
+  // free providers in ranked order. Response labels the real provider.
+  try {
+    const out = await runProviderChain({
+      requestedModel: model,
+      formatAttempt: (providerId, m, status, detail) =>
+        providerId === 'groq' ? plainGroqError(status, detail, m) : undefined,
+      buildBody: (providerModel, { withTools }) => ({
+        model: providerModel,
+        messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
+        ...(withTools ? { tools: TOOLS, tool_choice: 'auto' } : {}),
+        temperature: 0.6,
+      }),
+    });
+    const message = out.message;
     if (typeof message.content === 'string') {
       message.content = cleanAssistantText(message.content);
     }
-    return json(200, { model: candidate, message, attempts });
+    return json(200, {
+      model: out.model,
+      provider: out.provider,
+      providerLabel: out.providerLabel,
+      message,
+      attempts: out.attempts,
+    });
+  } catch (err) {
+    return json(err.noProvider ? 503 : 502, {
+      error: err.message,
+      attempts: err.attempts ?? [],
+    });
   }
-  return json(502, {
-    error: `All Groq models failed. ${attempts.join(' | ')}`,
-    attempts,
-  });
 }

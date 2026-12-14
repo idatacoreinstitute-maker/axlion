@@ -162,6 +162,45 @@ export const LINUX_IMAGE: LinuxImageConfig = {
   vgaMemoryMb: 8,
 };
 
+/** Minimal v86 emulator surface Axlion uses (AstraOS + Neoi VMs). */
+export interface V86Emulator {
+  add_listener: (event: string, fn: (...args: never[]) => void) => void;
+  serial0_send: (text: string) => void;
+  stop: () => void;
+  destroy?: () => void;
+  restart?: () => void;
+  save_state?: () => Promise<ArrayBuffer>;
+}
+
+declare global {
+  interface Window {
+    V86?: new (options: Record<string, unknown>) => V86Emulator;
+  }
+}
+
+let v86DriverPromise: Promise<void> | null = null;
+/** Load the pinned v86 driver script once (shared by all VMs). */
+export function loadV86Driver(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('v86 driver needs a browser window'));
+  }
+  if (window.V86) return Promise.resolve();
+  if (!v86DriverPromise) {
+    v86DriverPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = LINUX_IMAGE.libUrl;
+      script.onload = () =>
+        window.V86 ? resolve() : reject(new Error('v86 driver loaded but V86 is missing'));
+      script.onerror = () => {
+        v86DriverPromise = null;
+        reject(new Error(`Could not load the translator driver from ${LINUX_IMAGE.libUrl}`));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return v86DriverPromise;
+}
+
 export function linuxDownloadBytes(config: LinuxImageConfig = LINUX_IMAGE): number {
   const s = config.sizes;
   return s.lib + s.wasm + s.bios + s.vgaBios + s.cdrom;

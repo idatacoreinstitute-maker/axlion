@@ -47,6 +47,8 @@ import {
   formatMb,
   linuxDownloadBytes,
   linuxNetDevice,
+  loadV86Driver,
+  type V86Emulator,
   linuxStatusLine,
   emitLinuxSerial,
   registerLinuxCommandSender,
@@ -70,38 +72,6 @@ import { TERMINAL_FIXER_MODEL, TERMINAL_FIXER_MAX_STEPS, blockedFixerCommand, pa
 // the boot screen states the download size / first-boot cost
 // honestly. Axlion apps are desktop icons inside the guest that
 // open ?app=<name> deep links in Epiphany (code gate applies).
-
-interface V86Emulator {
-  add_listener: (event: string, fn: (...args: never[]) => void) => void;
-  serial0_send: (text: string) => void;
-  stop: () => void;
-  destroy?: () => void;
-  restart?: () => void;
-}
-
-declare global {
-  interface Window {
-    V86?: new (options: Record<string, unknown>) => V86Emulator;
-  }
-}
-
-let driverPromise: Promise<void> | null = null;
-function loadDriver(): Promise<void> {
-  if (window.V86) return Promise.resolve();
-  if (!driverPromise) {
-    driverPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = LINUX_IMAGE.libUrl;
-      script.onload = () => (window.V86 ? resolve() : reject(new Error('v86 driver loaded but V86 is missing')));
-      script.onerror = () => {
-        driverPromise = null;
-        reject(new Error(`Could not load the translator driver from ${LINUX_IMAGE.libUrl}`));
-      };
-      document.head.appendChild(script);
-    });
-  }
-  return driverPromise;
-}
 
 let swPromise: Promise<void> | null = null;
 export function registerAstraOSServiceWorker(): Promise<void> {
@@ -417,7 +387,7 @@ export default function LinuxApp({
           ? fetchSnapshot()
           : Promise.resolve(null),
         alpine ? resolveBaseFsUrl(hostedFs) : Promise.resolve(hostedFs),
-        loadDriver(),
+        loadV86Driver(),
       ]).then(([snap, fs]) => [snap, fs] as const);
       if (snapshot) setSnapshotMode(true);
       setState('booting');

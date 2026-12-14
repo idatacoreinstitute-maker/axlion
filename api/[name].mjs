@@ -13,6 +13,7 @@ import { handler as aliases } from '../netlify/functions/aliases.mjs';
 import { handler as appstore } from '../netlify/functions/appstore.mjs';
 import { handler as netproxy } from '../netlify/functions/netproxy.mjs';
 import { handler as mcp } from '../netlify/functions/mcp.mjs';
+import { handler as neoiCloud } from '../netlify/functions/neoi-cloud.mjs';
 
 const HANDLERS = {
   status,
@@ -24,6 +25,7 @@ const HANDLERS = {
   appstore,
   netproxy,
   mcp,
+  'neoi-cloud': neoiCloud,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
 };

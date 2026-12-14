@@ -52,6 +52,18 @@ export async function currentSupabaseIdentity(): Promise<SupabaseIdentity | null
   return identityFromUser(data.user);
 }
 
+/**
+ * Session JWT for server functions that forward it to PostgREST
+ * (RLS scopes rows to this user). Sent as a header to Axlion's
+ * own gated /api/* only; never logged or stored elsewhere.
+ */
+export async function supabaseAccessToken(): Promise<string> {
+  const sb = getSupabase();
+  if (!sb) return '';
+  const { data } = await sb.auth.getSession();
+  return data.session?.access_token ?? '';
+}
+
 /** Magic-link sign-in to the Alta alias email (forwards to Afraz's inbox). */
 export async function supabaseMagicLink(email: string): Promise<{ error?: string }> {
   const sb = getSupabase();

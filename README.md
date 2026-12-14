@@ -92,10 +92,15 @@ variables**, then redeploy.
    | Name | Use |
    |---|---|
    | `GROQ_API_KEY` | Chat/tool models |
+   | `GEMINI_API_KEY` | Optional free fallback 1 (AI Studio, no card; free prompts may improve Google products) |
+   | `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | Optional free fallback 2 (Workers AI, 10k Neurons/day) |
+   | `OPENROUTER_API_KEY` | Optional free fallback 3 (:free models, 50 req/day) |
+   | `SAMBANOVA_API_KEY` | Optional free fallback 4 (20 req/day/model) |
+   | `MISTRAL_API_KEY` / `CEREBRAS_API_KEY` | Optional fallback 5/6, only if a key exists (Mistral phone-gated, Cerebras trial needs payment method) |
    | `ELEVENLABS_API_KEY` | Character voice, spoken replies |
    | `KAGGLE_API_TOKEN` | Grolo notebook runs (or `KAGGLE_USERNAME` + `KAGGLE_KEY` instead) |
    | `ADDY_API_KEY` | Alta signup aliases (addy.io API token) |
-   | `AXLION_ACCESS_CODE` | **Required.** Security code only authorized people know. Axlion shows a lock screen before the first message; chat/voice/Grolo require the code. If it is not set, Axlion stays locked with a setup message — it never opens silently. Set it in Vercel env vars and redeploy. Never put the code in the repo or chat |
+   | `AXLION_ACCESS_CODE` | **Required.** Security code only authorized people know. Axlion shows a lock screen on every fresh load (gate-always: no remembered unlock in cookies/localStorage/sessionStorage/IndexedDB or device profile; the code is held in memory only, so reload/tab close asks again); chat/voice/Grolo require the code. If it is not set, Axlion stays locked with a setup message — it never opens silently. Set it in Vercel env vars and redeploy. Never put the code in the repo or chat |
 
 Then open **Settings** or **Model Cluster** in Axlion — the names-only
 status panel shows present/missing for each secret. Live-test order:
@@ -103,6 +108,11 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 
 ## Chat and tools
 
+- Multi-provider fallback: Groq primary; on 429/quota/5xx/auth failure
+  the chain falls to Gemini, Cloudflare Workers AI, OpenRouter free,
+  SambaNova, Mistral, Cerebras (only providers with env keys set).
+  Replies label the real provider in the UI. Model override per
+  provider: `AXLION_<PROVIDER>_MODEL` env var.
 - Groq models, exact order: `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`,
   with automatic fallback down that order on model/availability errors
   (400/404/429/503); auth errors are reported exactly, never masked. Order:
@@ -359,21 +369,70 @@ that stays Afraz's call.
   device or a body endpoint URL (validated; no secrets may ride in a
   stored URL). Movement needs compatible hardware/firmware — Phase 1
   only pairs and shows status, it does not drive motors.
-- **Headless Neoi computer — isolated text workspace in AstraOS.**
-  Each Neoi gets its own home folder, terminal session, files, and
-  command queue inside the shared AstraOS Alpine guest. Headless:
-  no VGA canvas, screenshots, or pixel frames reach the Neoi or
-  the UI — it sees structured capped text state only (terminal
-  tail, file list, processes, command results JSON; image/base64
-  payloads stripped, truncation marked) (a separate
-  ~1GB VM per Neoi is not feasible in browser RAM; records are
-  ready for separate instances). Every command — typed, requested
-  by a Neoi in a team run, file sync, headless checks — needs Afraz
-  approval, runs over guest serial when AstraOS is booted, queues
-  honestly when offline, and output is captured back per Neoi.
-  Destructive/secret/non-allowlist-network commands are blocked;
-  fetch is netproxy-allowlist http only. Guest files do not persist
-  between boots; the on-device file mirror does.
+- **Personal Neoi VM — own headless virtual machine.** Each Neoi
+  powers its own separate v86 VM on demand (light Buildroot Linux,
+  BusyBox, terminal-only; measured login prompt ~9.2s headless
+  local at 512MB): low-rank x86 CPU, 4GB RAM profile, no graphics,
+  display invisible (no screen is attached; keyboard/mouse/speaker
+  disabled), own home/files/command queue, state snapshot saved
+  per Neoi in IndexedDB (versioned, RAM-keyed). Only one Neoi VM
+  is powered at a time. 4GB may exceed browser tab limits,
+  especially on phones: default RAM is device-aware (laptop 4GB,
+  phone/low-memory lower) and allocation failure falls back down
+  the RAM ladder with a visible warning and real guest RAM shown.
+  Headless: no VGA canvas, screenshots, or pixel frames reach the
+  Neoi or the UI — capped text state only (terminal tail, file
+  list, processes, command results JSON; image/base64 stripped).
+  Every command needs Afraz approval, runs over VM serial when
+  powered on, queues honestly when off. Destructive/secret/
+  non-allowlist-network commands are blocked. Buildroot is
+  BusyBox-only and may have no network driver; internet mode is
+  passed to the VM but not promised.
+- **Shared family computer (cloud) — one computer for all Neois.**
+  Route 1 (Vercel + Supabase, $0, no new signup): home/files/queue/
+  audit in Supabase tables `neois`, `neoi_files`, `neoi_jobs`,
+  `neoi_drafts`, `neoi_audit` (RLS owner-only, max-12 trigger;
+  re-run `supabase/schema.sql` in the SQL editor to add them).
+  Each Neoi has its own home folder (`neois/<slug>/`) plus a
+  `shared/` folder inside the one workspace. Headless text only,
+  4GB profile / low CPU / no graphics / display none, runs on
+  demand — honestly not a resident VM. Jobs are allowlisted tool
+  calls only (`files.list/read/write/delete` jailed to home or
+  shared, `web.search`, `web.fetch` SSRF-guarded with redirect
+  re-validation, `email.draft` Alta draft-only, `text.transform`,
+  `computer.status`) — **no raw shell, ever** — and every job waits
+  for Afraz Approve/Reject, with an audit log. Signed out or
+  Supabase env missing = honest local fallback on this device
+  (same executor; web tools via the gated server route). Server
+  env names: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (server copies;
+  the browser JWT is forwarded so RLS scopes rows to the owner).
+  Longer web/text jobs can take the **Render free runner** lane
+  (`render.yaml` blueprint, `runner/neoi-runner/`): 0.1 CPU /
+  512MB reality, sleeps after 15 min idle, ~1 min wake (Axlion
+  pings `/healthz` on approve), no persistent disk, state stays
+  in Supabase. The runner holds only `NEOI_RUNNER_TOKEN` (+
+  `AXLION_BASE_URL`); claim/complete additionally need
+  `SUPABASE_SERVICE_ROLE_KEY` + `NEOI_OWNER_USER_ID` +
+  `NEOI_RUNNER_TOKEN` + `NEOI_RUNNER_URL` in **Vercel** env
+  (service-role is server-only — never `VITE_`, frontend, repo,
+  or the runner). Without them the runner lane stays
+  approved-queued and the UI says so. Manual steps: (1) re-run
+  `supabase/schema.sql`; (2) add the env names above in Vercel
+  and redeploy; (3) sign in under Settings so cloud mode turns
+  on; (4) optional Render blueprint deploy + set its two env
+  values in the Render dashboard. No card, no payment.
+- **Empty roster, max 12, Webi first.** The Neois section starts
+  empty with only a Create button (no starter bots seeded; stored
+  starters from older builds are archived, not deleted, and can
+  be restored). Maximum 12 Neois. First Create prefills **Webi**
+  (web search + Alta for emails; nothing created until Afraz
+  saves). Webi's first mission button, **Try logging into
+  YouTube**, opens YouTube sign-in in the Alta controlled
+  browser: Alta offers Continue with Google (OAuth) plus the
+  alias email route, Afraz types credentials himself, CAPTCHA/2FA
+  stops, any login is captured in the on-device session jar.
+  Google often blocks headless/alias sign-ins — that exact page
+  shows, nothing is faked. Email sends only with Afraz approval.
 
 **Make your own Neoi (custom-coded):** name it, describe the
 specialty, press **Code my Neoi** — the code model (Coder,

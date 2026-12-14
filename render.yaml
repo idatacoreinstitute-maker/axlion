@@ -1,0 +1,23 @@
+# Render blueprint for the Neoi family-computer runner (free).
+# Deploy: Render dashboard -> New -> Blueprint -> this repo.
+# No card for the free web service. It sleeps after 15 min idle
+# (~1 min wake); Axlion pings /healthz when a runner job is
+# approved. State lives in Supabase — no disk needed here.
+# Set env VALUES in the Render dashboard, never in this file.
+services:
+  - type: web
+    name: neoi-runner
+    runtime: node
+    plan: free
+    # Repo root so the runner can import shared/neoiCloud.mjs
+    # (the one allowlist executor). No build step, no deps.
+    buildCommand: "true"
+    startCommand: "node runner/neoi-runner/server.mjs"
+    healthCheckPath: /healthz
+    envVars:
+      - key: AXLION_BASE_URL
+        sync: false # e.g. https://axlion.vercel.app
+      - key: NEOI_RUNNER_TOKEN
+        sync: false # same value as NEOI_RUNNER_TOKEN in Vercel env
+      - key: NEOI_RUNNER_ID
+        value: render-runner

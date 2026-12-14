@@ -91,7 +91,9 @@ test('honesty labels: translator driver, not Xubuntu, honest internet modes', ()
   assert.match(linuxApp, /LINUX_NET_MODE_NOTES\[netMode\]/);
   assert.match(linuxApp, /serial0_send/);
   // Driver loads only from the pinned config, on Boot tap.
-  assert.match(linuxApp, /LINUX_IMAGE\.libUrl/);
+  assert.match(linuxApp, /loadV86Driver/);
+  const linuxTs = readFileSync(new URL('../src/linux.ts', import.meta.url), 'utf8');
+  assert.match(linuxTs, /script\.src = LINUX_IMAGE\.libUrl/);
   assert.doesNotMatch(linuxApp, /eval\(/);
 });
 
