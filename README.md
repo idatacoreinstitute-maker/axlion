@@ -624,7 +624,16 @@ it is labelled that way in the app and never called Xubuntu.
   AstraOS boots from that base (`fs-astraos2.json`); Buildroot
   remains the small terminal fallback on the boot screen. Cold
   boot lazily downloads touched files, so first boot takes
-  minutes. The guest image carries an AstraOS-themed Xfce
+  minutes. **Fast boot** (2026-12-13, Afraz: "load WAYYYY
+  faster"): boot restores a saved v86 desktop snapshot
+  (`astraos-state-v2.bin.gz`, guest RAM only — no codes/keys
+  inside; Epiphany/App Store closed) instead of emulating the
+  whole startup, a service worker (`public/astraos-sw.js`)
+  cache-first caches immutable rootfs blobs/fs json/driver so
+  repeat boots fetch ~nothing, and hovering/touching the
+  AstraOS button preloads driver + fs json + snapshot (chat-only
+  users download nothing). Snapshot failure falls back to cold
+  boot; fast boot can be toggled off on the boot screen. The guest image carries an AstraOS-themed Xfce
   desktop with Browser (Epiphany, multi-tab) and a graphical
   App Store (apk) inside; guest networking is the internet-mode
   selector above. Inside Alpine the package store is `apk` —

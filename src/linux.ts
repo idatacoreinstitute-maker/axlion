@@ -263,8 +263,11 @@ export function sendLinuxCommand(command: string): boolean {
 // behind a clean AstraOS boot screen + Snake; the Terminal button
 // toggles the serial drawer. Stages come from real serial markers,
 // never a fake percentage: kernel -> OpenRC services -> login ->
-// GUI_READY (the guest prints GUI_READY to serial ~4s after
-// startxfce4; see axlion-linux-image configure.py). A manual
+// GUI_READY (guest prints it once xfdesktop+panel are alive;
+// older images printed it on a fixed 4s timer, which fired
+// before/without paint in the browser — black void bug
+// 2026-12-13). Overlay therefore ALSO requires graphical VGA
+// mode with actual non-black canvas pixels before hiding. A manual
 // "Show desktop" button always exists in case detection misses.
 export const ASTRAOS_BOOT_STAGES = [
   'Starting AstraOS…',
@@ -387,3 +390,96 @@ export function appendSerialLog(log: string, chunk: string): string {
     ? next.slice(next.length - LINUX_SERIAL_LOG_CAP)
     : next;
 }
+
+// Fast boot (Afraz 2026-12-13: "load WAYYYY faster"). Cold boot
+// lazily fetches hundreds of MB of 9p blobs and emulates the whole
+// kernel/OpenRC/Xfce startup (~148s headless local, 10+min first
+// browser boot). Three stacked speedups, all honest:
+//  1. Snapshot restore: a saved v86 state of the themed desktop at
+//     GUI_READY (Epiphany/App Store closed), gzip-compressed and
+//     hosted beside the rootfs. Boot downloads the snapshot
+//     (tens of MB) instead of emulating startup; 9p filesystem
+//     still attaches for files the snapshot hasn't touched.
+//     Snapshot is guest RAM/device state only — no Axlion access
+//     code or API keys exist inside the guest. Versioned filename:
+//     bump when the guest image changes, stale snapshots are never
+//     restored against a new rootfs. Any snapshot failure falls
+//     back to a normal cold boot.
+//  2. Blob caching: a service worker cache-first caches immutable
+//     hash-named rootfs blobs + fs json + v86 driver assets, so
+//     repeat boots fetch ~nothing. Versioned cache, old versions
+//     deleted on activate.
+//  3. Intent preload: hovering/focusing/touching the AstraOS
+//     button registers the service worker and prefetches the
+//     driver + fs json + snapshot into cache. Chat-only users
+//     download nothing.
+export const ASTRAOS_SNAPSHOT_VERSION = 'v2';
+export const ASTRAOS_SNAPSHOT_FILE = `astraos-state-${ASTRAOS_SNAPSHOT_VERSION}.bin.gz`;
+export const ASTRAOS_SNAPSHOT_URL =
+  `${ALPINE_ASSET_BASE_URL}/${ASTRAOS_SNAPSHOT_FILE}`;
+export const ASTRAOS_FS_JSON_FILE = 'fs-astraos2.json';
+export const ASTRAOS_BLOB_CACHE = `astraos-blobs-${ASTRAOS_SNAPSHOT_VERSION}`;
+export const ASTRAOS_SNAPSHOT_CACHE = `astraos-snapshot-${ASTRAOS_SNAPSHOT_VERSION}`;
+export const ASTRAOS_SW_URL = '/astraos-sw.js';
+export const ASTRAOS_FAST_BOOT_NOTE =
+  'Fast boot restores a saved desktop snapshot (guest RAM only, ' +
+  'no codes or keys inside) instead of emulating the whole ' +
+  'startup. Repeat boots reuse cached files on this device. ' +
+  'If the snapshot cannot load, AstraOS cold-boots normally.';
+
+/** URLs the service worker may cache-first (immutable assets). */
+export function isCacheableAstraOSUrl(rawUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  if (
+    url.hostname === 'rkltuinjsjfhrkdcxtrh.supabase.co' &&
+    url.pathname.startsWith('/storage/v1/object/public/axlion-linux/')
+  ) {
+    return true;
+  }
+  if (
+    url.hostname === 'cdn.jsdelivr.net' &&
+    (url.pathname.startsWith('/npm/v86@0.5.494/') ||
+      url.pathname.startsWith('/gh/copy/v86@master/bios/'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Small critical assets prefetched on AstraOS intent (hover/tap). */
+export function astraosPreloadUrls(): string[] {
+  return [
+    LINUX_IMAGE.libUrl,
+    LINUX_IMAGE.wasmUrl,
+    LINUX_IMAGE.biosUrl,
+    LINUX_IMAGE.vgaBiosUrl,
+    `${ALPINE_ASSET_BASE_URL}/${ASTRAOS_FS_JSON_FILE}`,
+    ASTRAOS_SNAPSHOT_URL,
+  ];
+}
+
+/** True when sampled RGBA pixels contain real painted content
+ * (not an all-black / all-transparent frame). Pure + testable. */
+export function frameHasPaint(data: ArrayLike<number>): boolean {
+  let lit = 0;
+  const pixels = Math.floor(data.length / 4);
+  if (!pixels) return false;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] > 24 || data[i + 1] > 24 || data[i + 2] > 24) lit += 1;
+  }
+  // >0.5% lit pixels = desktop/wallpaper, not a stray cursor dot.
+  return lit > Math.max(4, pixels * 0.005);
+}
+
+export const ASTRAOS_BLACK_WATCHDOG_MS = 20000;
+export const ASTRAOS_BLACK_WATCHDOG_NOTE =
+  'Desktop marker received but the screen is still black. ' +
+  'Xfce may still be painting (slow first fetch) — give it a ' +
+  'minute, or click Terminal to see progress / startx errors. ' +
+  'Show desktop forces the guest screen anyway.';

@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import SnakeGame from './SnakeGame';
 import {
   ALPINE_IMAGE,
+  ASTRAOS_BLACK_WATCHDOG_MS,
+  ASTRAOS_BLACK_WATCHDOG_NOTE,
+  ASTRAOS_FAST_BOOT_NOTE,
+  ASTRAOS_SNAPSHOT_CACHE,
+  ASTRAOS_SNAPSHOT_URL,
+  ASTRAOS_SW_URL,
+  astraosPreloadUrls,
   ASTRAOS_BOOT_PROGRESS_HINT,
   ASTRAOS_BOOT_STAGES,
   LINUX_IMAGE,
@@ -15,6 +22,7 @@ import {
   bootStageIndex,
   bootStageLabel,
   containFit,
+  frameHasPaint,
   guestScreenPixels,
   isGuiReady,
   isTerminalReady,
@@ -30,6 +38,8 @@ import {
   type LinuxNetMode,
 } from './linux';
 import { ASTRAOS_IS_LINUX_LABEL } from './deeplink';
+import { callFunction } from './lib';
+import { TERMINAL_FIXER_MODEL, TERMINAL_FIXER_MAX_STEPS, blockedFixerCommand, parseFixerReply, fixerPrompt } from './terminalFixer';
 
 // AstraOS IS the real Linux desktop (Afraz 2026-12-13: "MAKE LINUX
 // THE REAL OS NOT THE OS IN THE APP" + "Linux with win11 shell").
@@ -74,6 +84,69 @@ function loadDriver(): Promise<void> {
   return driverPromise;
 }
 
+let swPromise: Promise<void> | null = null;
+export function registerAstraOSServiceWorker(): Promise<void> {
+  if (!('serviceWorker' in navigator)) return Promise.resolve();
+  if (!swPromise) {
+    swPromise = navigator.serviceWorker
+      .register(ASTRAOS_SW_URL)
+      .then(() => undefined)
+      .catch(() => undefined); // cache is a speedup, never a blocker
+  }
+  return swPromise;
+}
+
+let preloadDone = false;
+/** Intent preload (hover/focus/touch on AstraOS button): register
+ * the blob-cache service worker and warm driver + fs json +
+ * snapshot into cache. Chat-only users download nothing. */
+export function preloadAstraOS(): void {
+  if (preloadDone) return;
+  preloadDone = true;
+  void registerAstraOSServiceWorker();
+  // Preconnect to the asset hosts so boot skips DNS/TLS setup.
+  for (const href of [
+    'https://rkltuinjsjfhrkdcxtrh.supabase.co',
+    'https://cdn.jsdelivr.net',
+  ]) {
+    const link = document.createElement('link');
+    link.rel = 'preconnect';
+    link.href = href;
+    document.head.appendChild(link);
+  }
+  for (const url of astraosPreloadUrls()) {
+    // fetch() through the service worker fills the blob cache;
+    // snapshot also lands in its dedicated cache via boot path.
+    void fetch(url, { credentials: 'omit' }).catch(() => undefined);
+  }
+}
+
+/** Fetch + gunzip the desktop snapshot, Cache Storage first.
+ * Returns null on any failure (caller cold-boots). */
+async function fetchSnapshot(): Promise<ArrayBuffer | null> {
+  try {
+    let res: Response | undefined;
+    if ('caches' in window) {
+      const cache = await caches.open(ASTRAOS_SNAPSHOT_CACHE);
+      res = await cache.match(ASTRAOS_SNAPSHOT_URL);
+      if (!res) {
+        const fetched = await fetch(ASTRAOS_SNAPSHOT_URL, { credentials: 'omit' });
+        if (!fetched.ok) return null;
+        try { await cache.put(ASTRAOS_SNAPSHOT_URL, fetched.clone()); } catch { /* quota */ }
+        res = fetched;
+      }
+    } else {
+      res = await fetch(ASTRAOS_SNAPSHOT_URL, { credentials: 'omit' });
+      if (!res.ok) return null;
+    }
+    if (!res.body || typeof DecompressionStream === 'undefined') return null;
+    const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(stream).arrayBuffer();
+  } catch {
+    return null;
+  }
+}
+
 export default function LinuxApp({
   onExit,
   hidden = false,
@@ -94,6 +167,14 @@ export default function LinuxApp({
   const [desktopReady, setDesktopReady] = useState(false);
   const [manualShow, setManualShow] = useState(false);
   const [bootCount, setBootCount] = useState(0);
+  const [fastBoot, setFastBoot] = useState(true);
+  const [snapshotMode, setSnapshotMode] = useState(false);
+  const [blackWatchdog, setBlackWatchdog] = useState(false);
+  const [fixerBusy, setFixerBusy] = useState(false);
+  const [fixerNote, setFixerNote] = useState('');
+  const [fixerCmd, setFixerCmd] = useState<string | null>(null);
+  const fixerHistoryRef = useRef<string[]>([]);
+  const markerAtRef = useRef(0);
   // VGA scaling: guest resolution from v86 screen-set-size, stage
   // size from ResizeObserver; the screen container is sized to
   // the contain-fit box so it fills the viewport (letterboxed on
@@ -122,11 +203,48 @@ export default function LinuxApp({
     return () => observer.disconnect();
   }, []);
 
+  // Black-void fix: GUI_READY marker alone must NOT hide the
+  // overlay (old guest printed it on a 4s timer before paint).
+  // Alpine desktop shows only when VGA is graphical AND canvas
+  // pixels are actually painted. Buildroot: login prompt.
   useEffect(() => {
-    if (imageId === 'alpine-xfce' ? isGuiReady(log) : isTerminalReady(log)) {
+    if (imageId !== 'alpine-xfce' && isTerminalReady(log)) {
       setDesktopReady(true);
     }
+    if (imageId === 'alpine-xfce' && isGuiReady(log) && !markerAtRef.current) {
+      markerAtRef.current = Date.now();
+    }
   }, [log, imageId]);
+
+  useEffect(() => {
+    if (desktopReady || state !== 'running') return;
+    const timer = setInterval(() => {
+      const marker = markerAtRef.current > 0 || snapshotMode;
+      if (marker && guestScreen.graphical) {
+        const canvas = screenRef.current?.querySelector('canvas');
+        try {
+          const ctx = canvas?.getContext('2d', { willReadFrequently: true });
+          if (canvas && ctx && canvas.width > 0 && canvas.height > 0) {
+            const w = Math.min(canvas.width, 160);
+            const h = Math.min(canvas.height, 90);
+            const data = ctx.getImageData(0, 0, w, h).data;
+            if (frameHasPaint(data)) {
+              setDesktopReady(true);
+              setBlackWatchdog(false);
+              return;
+            }
+          }
+        } catch { /* canvas not readable yet */ }
+      }
+      if (
+        markerAtRef.current &&
+        Date.now() - markerAtRef.current > ASTRAOS_BLACK_WATCHDOG_MS
+      ) {
+        setBlackWatchdog(true);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [desktopReady, state, guestScreen.graphical, snapshotMode]);
 
   useEffect(() => () => {
     registerLinuxCommandSender(null);
@@ -153,6 +271,26 @@ export default function LinuxApp({
     return () => registerLinuxCommandSender(null);
   }, [state]);
 
+  async function askFixer() {
+    if (fixerBusy || fixerHistoryRef.current.length >= TERMINAL_FIXER_MAX_STEPS) return;
+    setFixerBusy(true); setFixerCmd(null);
+    try {
+      const data = await callFunction<{ message?: { content?: string }; text?: string; error?: string }>('chat', {
+        body: { mode: 'neois', callType: 'worker', model: TERMINAL_FIXER_MODEL,
+          prompt: fixerPrompt('', log, fixerHistoryRef.current) },
+      });
+      const reply = parseFixerReply(data.message?.content ?? data.text ?? '');
+      setFixerNote(reply.diagnosis || data.error || 'No diagnosis returned.');
+      if (reply.command && !reply.done) {
+        const blocked = blockedFixerCommand(reply.command);
+        if (blocked) setFixerNote(`Blocked (${blocked}): ${reply.command}`);
+        else setFixerCmd(reply.command);
+      }
+    } catch (e) {
+      setFixerNote(e instanceof Error ? e.message : 'Fixer failed.');
+    } finally { setFixerBusy(false); }
+  }
+
   async function boot(image: LinuxImageId = imageId, mode: LinuxNetMode = netMode) {
     const problems = validateLinuxConfig(LINUX_IMAGE);
     if (problems.length) {
@@ -168,9 +306,20 @@ export default function LinuxApp({
     setGuestScreen(GUEST_SCREEN_DEFAULT);
     setBootCount((c) => c + 1);
     setState('loading-driver');
+    setSnapshotMode(false);
+    setBlackWatchdog(false);
+    markerAtRef.current = 0;
     try {
+      void registerAstraOSServiceWorker();
       await loadDriver();
       setState('booting');
+      // Fast boot: restore saved desktop snapshot when available.
+      // Any failure falls through to a normal cold boot below.
+      let snapshot: ArrayBuffer | null = null;
+      if (image === 'alpine-xfce' && fastBoot) {
+        snapshot = await fetchSnapshot();
+        if (snapshot) setSnapshotMode(true);
+      }
       const alpine = image === 'alpine-xfce';
       const netDevice = alpine ? linuxNetDevice(mode) : undefined;
       const emu = new window.V86!({
@@ -180,7 +329,17 @@ export default function LinuxApp({
         screen_container: screenRef.current,
         bios: { url: LINUX_IMAGE.biosUrl },
         vga_bios: { url: LINUX_IMAGE.vgaBiosUrl },
-        ...(alpine
+        ...(alpine && snapshot
+          ? {
+              // Snapshot restore: guest already booted to desktop.
+              // 9p filesystem still attaches for untouched files.
+              initial_state: { buffer: snapshot },
+              filesystem: {
+                baseurl: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/rootfs-flat`,
+                basefs: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs-astraos2.json`,
+              },
+            }
+          : alpine
           ? {
               bzimage_initrd_from_filesystem: true,
               cmdline:
@@ -200,7 +359,10 @@ export default function LinuxApp({
       emu.add_listener('serial0-output-byte', ((byte: number) => {
         setLog((prev) => appendSerialLog(prev, String.fromCharCode(byte)));
       }) as never);
-      emu.add_listener('emulator-ready', (() => setState('running')) as never);
+      emu.add_listener('emulator-ready', (() => {
+        setState('running');
+        if (snapshot) markerAtRef.current = Date.now(); // pixel gate hides overlay
+      }) as never);
       // [width, height, bpp]; bpp 0 = text cols/rows. Drives the
       // contain-fit scaling of the screen container.
       emu.add_listener('screen-set-size', ((size: [number, number, number]) => {
@@ -333,7 +495,8 @@ export default function LinuxApp({
           <div className="astraos-loading-card">
             <h2>✦ AstraOS</h2>
             <div className="astraos-boot-spinner" aria-hidden="true" />
-            <p className="astraos-boot-stage">{bootStageLabel(log)}</p>
+            <p className="astraos-boot-stage">{blackWatchdog ? 'Desktop painting…' : snapshotMode ? 'Restoring desktop snapshot…' : bootStageLabel(log)}</p>
+            {blackWatchdog && <p className="honest-note">{ASTRAOS_BLACK_WATCHDOG_NOTE}</p>}
             <div
               className="astraos-boot-progress"
               role="progressbar"
@@ -382,6 +545,15 @@ export default function LinuxApp({
                 : `Buildroot fallback downloads ${formatMb(linuxDownloadBytes())}, ` +
                   `${LINUX_IMAGE.memoryMb} MB guest RAM. ${LINUX_LOGIN_HINT}.`}
             </p>
+            <p className="honest-note">{ASTRAOS_FAST_BOOT_NOTE}</p>
+            <label className="field-row">
+              <input
+                type="checkbox"
+                checked={fastBoot}
+                onChange={(e) => setFastBoot(e.target.checked)}
+              />
+              Fast boot (desktop snapshot + cached files)
+            </label>
             <p className="honest-note">{LINUX_NET_MODE_NOTES[netMode]}</p>
             <p className="honest-note">{LINUX_XUBUNTU_NOTE}</p>
             {error && <p className="error-note">{error}</p>}
@@ -419,6 +591,24 @@ export default function LinuxApp({
           <pre ref={logRef} className="linux-serial" aria-label="Linux serial terminal output">
             {log || 'Serial terminal output appears here after boot.'}
           </pre>
+          <div className="field-row">
+            <button type="button" className="ghost-button" disabled={fixerBusy || state !== 'running'} onClick={() => void askFixer()}>
+              {fixerBusy ? 'GPT-OSS-20B thinking…' : '🤖 Fix with GPT-OSS-20B'}
+            </button>
+            {fixerNote && <span className="muted small">{fixerNote}</span>}
+          </div>
+          {fixerCmd && (
+            <div className="field-row">
+              <code className="grow mono">{fixerCmd}</code>
+              <button type="button" className="primary-button" onClick={() => {
+                send(`${fixerCmd}\n`);
+                fixerHistoryRef.current.push(fixerCmd);
+                setFixerCmd(null);
+                setTimeout(() => void askFixer(), 4000);
+              }}>Run it</button>
+              <button type="button" className="ghost-button" onClick={() => setFixerCmd(null)}>Skip</button>
+            </div>
+          )}
           <form
             className="field-row"
             onSubmit={(e) => {

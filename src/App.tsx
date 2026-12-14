@@ -68,7 +68,7 @@ import Animatus from './Animatus';
 import { isDeepLinkApp, searchForView, viewFromSearch } from './deeplink';
 import SelfHeal from './SelfHeal';
 import Neois from './Neois';
-import LinuxApp from './LinuxApp';
+import LinuxApp, { preloadAstraOS } from './LinuxApp';
 import AppStore from './AppStore';
 import MiniCad, { type MiniCadExternal } from './MiniCad';
 import { modelToJson, validateMiniCadModel } from './minicad';
@@ -2961,6 +2961,9 @@ export default function App() {
           <button
             className={`side-item astraos-button ${view === 'astraos' ? 'active' : ''}`}
             onClick={() => go('astraos')}
+            onMouseEnter={preloadAstraOS}
+            onFocus={preloadAstraOS}
+            onTouchStart={preloadAstraOS}
           >
             <span className="astraos-button-glyph" aria-hidden="true">✦</span>
             AstraOS

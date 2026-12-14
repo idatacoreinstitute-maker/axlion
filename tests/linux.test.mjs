@@ -241,3 +241,43 @@ test('VGA scaling: pointer fraction maps fitted box edges to guest edges', () =>
   assert.deepEqual(guestPointerFraction(0, 0, rect), { x: 0, y: 0 });
   assert.deepEqual(guestPointerFraction(1600, 900, rect), { x: 1, y: 1 });
 });
+
+// Fast boot: snapshot restore + blob cache + intent preload.
+test('snapshot config is versioned and hosted beside rootfs', async () => {
+  const linux = await import('../src/linux.ts').catch(() => null);
+  const src = readFileSync(new URL('../src/linux.ts', import.meta.url), 'utf8');
+  assert.match(src, /astraos-state-\$\{ASTRAOS_SNAPSHOT_VERSION\}\.bin\.gz/);
+  assert.match(src, /ASTRAOS_BLOB_CACHE/);
+  assert.match(src, /no codes or keys inside/);
+});
+
+test('service worker caches only immutable AstraOS assets', () => {
+  const sw = readFileSync(new URL('../public/astraos-sw.js', import.meta.url), 'utf8');
+  assert.match(sw, /astraos-blobs-v2/);
+  assert.match(sw, /axlion-linux\//);
+  assert.match(sw, /cache-first|Cache-first/);
+  assert.match(sw, /clients\.claim/);
+  // never intercepts APIs/pages: cacheable() gate present
+  assert.match(sw, /if \(!cacheable\(url\)\) return;/);
+});
+
+test('LinuxApp fast boot falls back to cold boot', () => {
+  const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
+  assert.match(app, /fetchSnapshot/);
+  assert.match(app, /initial_state: \{ buffer: snapshot \}/);
+  assert.match(app, /DecompressionStream\('gzip'\)/);
+  assert.match(app, /Restoring desktop snapshot/);
+  assert.match(app, /export function preloadAstraOS/);
+});
+
+test('black void: overlay needs painted pixels, not just GUI_READY', async () => {
+  const { frameHasPaint } = await import('../src/linux.ts');
+  assert.equal(frameHasPaint(new Uint8ClampedArray(160 * 90 * 4)), false);
+  const painted = new Uint8ClampedArray(160 * 90 * 4);
+  for (let i = 0; i < painted.length; i += 4) { painted[i] = 120; painted[i + 1] = 180; painted[i + 2] = 220; painted[i + 3] = 255; }
+  assert.equal(frameHasPaint(painted), true);
+  const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
+  assert.match(app, /frameHasPaint\(data\)/);
+  assert.match(app, /Desktop painting/);
+  assert.match(app, /ASTRAOS_BLACK_WATCHDOG/);
+});
