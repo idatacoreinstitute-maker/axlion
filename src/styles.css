@@ -741,3 +741,88 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   .minicad-slider-label { width: 52px; }
   .minicad-slider { flex-basis: 100px; }
 }
+
+/* Precomputed desktop frame: instant pre-drawn AstraOS picture
+   while the real guest boots (swap on pixel gate). Procedural
+   bloom + icons + Win11-feel centered taskbar, no assets. */
+.precomputed-desktop {
+  position: absolute; inset: 0; z-index: 4; overflow: hidden;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  user-select: none; -webkit-user-select: none;
+}
+.precomputed-bloom { position: absolute; inset: 0; width: 100%; height: 100%; }
+.precomputed-icons {
+  position: absolute; top: 3.6rem; left: 0.9rem;
+  display: grid; grid-template-columns: repeat(2, 84px); gap: 0.9rem 0.4rem;
+}
+.precomputed-icon {
+  display: flex; flex-direction: column; align-items: center; gap: 0.3rem;
+  background: none; border: 0; cursor: pointer; font: inherit; padding: 0.3rem 0;
+  border-radius: 10px;
+}
+.precomputed-icon:hover { background: rgba(255,255,255,0.25); }
+.precomputed-icon-tile {
+  width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center;
+  font-size: 24px; color: #fff; box-shadow: 0 4px 14px rgba(20,60,110,0.35);
+}
+.precomputed-icon-label {
+  font-size: 0.78rem; font-weight: 600; color: #10365c;
+  text-shadow: 0 1px 6px rgba(255,255,255,0.8);
+}
+.precomputed-starting {
+  position: absolute; top: 3.6rem; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 0.7rem; max-width: min(92vw, 560px);
+  background: rgba(255,255,255,0.82); backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,0.7); border-radius: 999px;
+  padding: 0.55rem 1.1rem 0.55rem 0.8rem; box-shadow: 0 10px 32px rgba(20,60,110,0.25);
+  color: #10365c;
+}
+.precomputed-starting small { display: block; color: #3c648c; font-size: 0.75rem; }
+.precomputed-spinner { width: 22px; height: 22px; margin: 0; flex: none; }
+.precomputed-toast {
+  position: absolute; left: 50%; bottom: 6.2rem; transform: translateX(-50%);
+  background: rgba(16,42,72,0.9); color: #fff; border-radius: 999px;
+  padding: 0.55rem 1rem; font-size: 0.88rem; box-shadow: 0 10px 28px rgba(0,0,0,0.3);
+  max-width: 92vw; text-align: center;
+}
+.precomputed-controls {
+  position: absolute; right: 0.9rem; bottom: 5.6rem;
+  display: flex; flex-direction: column; gap: 0.5rem;
+}
+.precomputed-control {
+  min-height: 42px; padding: 0.45rem 0.95rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.75); background: rgba(255,255,255,0.85);
+  backdrop-filter: blur(12px); font: inherit; font-weight: 600; color: #10365c;
+  box-shadow: 0 6px 20px rgba(20,60,110,0.22);
+}
+.precomputed-taskbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 58px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(240,247,253,0.72); backdrop-filter: blur(18px);
+  border-top: 1px solid rgba(255,255,255,0.65);
+}
+.precomputed-taskbar-apps { display: flex; gap: 0.45rem; }
+.precomputed-taskbar-app {
+  background: none; border: 0; cursor: pointer; padding: 0.3rem; border-radius: 12px;
+}
+.precomputed-taskbar-app:hover { background: rgba(255,255,255,0.55); }
+.precomputed-taskbar-tile {
+  width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center;
+  font-size: 20px; color: #fff; box-shadow: 0 3px 10px rgba(20,60,110,0.3);
+}
+.precomputed-clock {
+  position: absolute; right: 1rem; display: flex; flex-direction: column;
+  align-items: flex-end; font-size: 0.78rem; color: #10365c; line-height: 1.25;
+}
+.astraos-snake-panel {
+  position: absolute; z-index: 5; left: 50%; top: 54%;
+  transform: translate(-50%, -50%); width: min(480px, calc(100vw - 2rem));
+  max-height: calc(100dvh - 8rem); overflow-y: auto; text-align: center;
+  background: rgba(255,255,255,0.94); border-radius: 20px;
+  padding: 1rem 1.1rem 1.2rem; box-shadow: var(--shadow);
+}
+@media (max-width: 640px) {
+  .precomputed-icons { grid-template-columns: repeat(2, 72px); top: 7.5rem; }
+  .precomputed-starting { top: 3.4rem; width: max-content; }
+  .precomputed-clock { display: none; }
+}

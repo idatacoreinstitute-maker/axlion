@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import SnakeGame from './SnakeGame';
+import PrecomputedDesktop from './PrecomputedDesktop';
+import {
+  prefetchManifest,
+  readPrecomputed,
+  shouldShowPrecomputedFrame,
+  writePrecomputed,
+} from './precompute';
 import {
   ALPINE_IMAGE,
   ASTRAOS_BLACK_WATCHDOG_MS,
@@ -114,6 +121,7 @@ export function preloadAstraOS(): void {
     link.href = href;
     document.head.appendChild(link);
   }
+  void writePrecomputed('prefetch-manifest', prefetchManifest());
   for (const url of astraosPreloadUrls()) {
     // fetch() through the service worker fills the blob cache;
     // snapshot also lands in its dedicated cache via boot path.
@@ -124,6 +132,10 @@ export function preloadAstraOS(): void {
 /** Fetch + gunzip the desktop snapshot, Cache Storage first.
  * Returns null on any failure (caller cold-boots). */
 async function fetchSnapshot(): Promise<ArrayBuffer | null> {
+  // Precomputed answer first: decompressed snapshot in IndexedDB
+  // (version-keyed) skips download AND gunzip on repeat boots.
+  const cachedState = await readPrecomputed<ArrayBuffer>('snapshot-state');
+  if (cachedState && cachedState.byteLength > 1024 * 1024) return cachedState;
   try {
     let res: Response | undefined;
     if ('caches' in window) {
@@ -141,9 +153,32 @@ async function fetchSnapshot(): Promise<ArrayBuffer | null> {
     }
     if (!res.body || typeof DecompressionStream === 'undefined') return null;
     const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
-    return await new Response(stream).arrayBuffer();
+    const state = await new Response(stream).arrayBuffer();
+    // Store the decompressed answer for next boot (quota-safe:
+    // writePrecomputed never throws, failure just re-gunzips).
+    void writePrecomputed('snapshot-state', state);
+    return state;
   } catch {
     return null;
+  }
+}
+
+/** fs metadata from IndexedDB as a blob URL v86 can fetch, so
+ * repeat boots skip the fs json network fetch too. Falls back to
+ * the hosted URL on any failure. */
+async function resolveBaseFsUrl(hostedUrl: string): Promise<string> {
+  try {
+    let text = await readPrecomputed<string>('fs-json');
+    if (!text) {
+      const res = await fetch(hostedUrl, { credentials: 'omit' });
+      if (!res.ok) return hostedUrl;
+      text = await res.text();
+      void writePrecomputed('fs-json', text);
+    }
+    JSON.parse(text); // never hand v86 a corrupt fs
+    return URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  } catch {
+    return hostedUrl;
   }
 }
 
@@ -170,6 +205,7 @@ export default function LinuxApp({
   const [fastBoot, setFastBoot] = useState(true);
   const [snapshotMode, setSnapshotMode] = useState(false);
   const [blackWatchdog, setBlackWatchdog] = useState(false);
+  const [showSnake, setShowSnake] = useState(false);
   const [fixerBusy, setFixerBusy] = useState(false);
   const [fixerNote, setFixerNote] = useState('');
   const [fixerCmd, setFixerCmd] = useState<string | null>(null);
@@ -308,6 +344,7 @@ export default function LinuxApp({
     setState('loading-driver');
     setSnapshotMode(false);
     setBlackWatchdog(false);
+    setShowSnake(false);
     markerAtRef.current = 0;
     try {
       void registerAstraOSServiceWorker();
@@ -322,6 +359,8 @@ export default function LinuxApp({
       }
       const alpine = image === 'alpine-xfce';
       const netDevice = alpine ? linuxNetDevice(mode) : undefined;
+      const hostedFs = `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs-astraos2.json`;
+      const basefs = alpine ? await resolveBaseFsUrl(hostedFs) : hostedFs;
       const emu = new window.V86!({
         wasm_path: LINUX_IMAGE.wasmUrl,
         memory_size: (alpine ? ALPINE_IMAGE.memoryMb : LINUX_IMAGE.memoryMb) * 1024 * 1024,
@@ -336,7 +375,7 @@ export default function LinuxApp({
               initial_state: { buffer: snapshot },
               filesystem: {
                 baseurl: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/rootfs-flat`,
-                basefs: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs-astraos2.json`,
+                basefs,
               },
             }
           : alpine
@@ -348,7 +387,7 @@ export default function LinuxApp({
                 'console=tty0 console=ttyS0,115200 modules=virtio_pci tsc=reliable',
               filesystem: {
                 baseurl: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/rootfs-flat`,
-                basefs: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs-astraos2.json`,
+                basefs,
               },
             }
           : { cdrom: { url: LINUX_IMAGE.cdromUrl } }),
@@ -490,37 +529,49 @@ export default function LinuxApp({
         </div>
       </div>
 
-      {bootOverlay && (
+      {bootOverlay && shouldShowPrecomputedFrame({ running, desktopReady, manualShow, alpine }) && (
+        <>
+          <PrecomputedDesktop
+            stageLabel={blackWatchdog ? 'Desktop painting…' : snapshotMode ? 'Restoring desktop snapshot…' : bootStageLabel(log)}
+            snakeOpen={showSnake}
+            onToggleSnake={() => setShowSnake((v) => !v)}
+            onTerminal={() => setShowSerial((v) => !v)}
+            onShowDesktop={() => setManualShow(true)}
+          />
+          {showSnake && (
+            <div className="astraos-snake-panel" role="status" aria-label="Snake while AstraOS loads">
+              <p className="astraos-boot-stage">{blackWatchdog ? 'Desktop painting…' : snapshotMode ? 'Restoring desktop snapshot…' : bootStageLabel(log)}</p>
+              {blackWatchdog && <p className="honest-note">{ASTRAOS_BLACK_WATCHDOG_NOTE}</p>}
+              <div
+                className="astraos-boot-progress"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={ASTRAOS_BOOT_STAGES.length - 1}
+                aria-valuenow={stage}
+                aria-label="Boot stage"
+              >
+                <div style={{ width: `${(stage / (ASTRAOS_BOOT_STAGES.length - 1)) * 100}%` }} />
+              </div>
+              <p className="muted small">
+                {`First boot is slow (lazy ${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs). Play Snake while it loads.`}
+              </p>
+              <SnakeGame key={bootCount} active={bootOverlay && showSnake && !hidden} />
+              <p className="astraos-boot-hint">{ASTRAOS_BOOT_PROGRESS_HINT}</p>
+            </div>
+          )}
+        </>
+      )}
+
+      {bootOverlay && !alpine && (
         <div className="astraos-loading-screen" role="status" aria-label="AstraOS loading">
           <div className="astraos-loading-card">
             <h2>✦ AstraOS</h2>
             <div className="astraos-boot-spinner" aria-hidden="true" />
-            <p className="astraos-boot-stage">{blackWatchdog ? 'Desktop painting…' : snapshotMode ? 'Restoring desktop snapshot…' : bootStageLabel(log)}</p>
-            {blackWatchdog && <p className="honest-note">{ASTRAOS_BLACK_WATCHDOG_NOTE}</p>}
-            <div
-              className="astraos-boot-progress"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={ASTRAOS_BOOT_STAGES.length - 1}
-              aria-valuenow={stage}
-              aria-label="Boot stage"
-            >
-              <div style={{ width: `${(stage / (ASTRAOS_BOOT_STAGES.length - 1)) * 100}%` }} />
-            </div>
-            <p className="muted small">
-              {alpine
-                ? `First boot is slow (lazy ${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs). Play Snake while it loads.`
-                : 'Play Snake while it loads.'}
-            </p>
+            <p className="astraos-boot-stage">{bootStageLabel(log)}</p>
             <SnakeGame key={bootCount} active={bootOverlay && !hidden} />
             <p className="astraos-boot-hint">{ASTRAOS_BOOT_PROGRESS_HINT}</p>
             <div className="field-row">
-              <button
-                type="button"
-                className="primary-button"
-                aria-pressed={showSerial}
-                onClick={() => setShowSerial((v) => !v)}
-              >
+              <button type="button" className="primary-button" aria-pressed={showSerial} onClick={() => setShowSerial((v) => !v)}>
                 ⌨ Terminal
               </button>
               <button type="button" className="ghost-button" onClick={() => setManualShow(true)}>

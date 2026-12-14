@@ -633,7 +633,19 @@ it is labelled that way in the app and never called Xubuntu.
   repeat boots fetch ~nothing, and hovering/touching the
   AstraOS button preloads driver + fs json + snapshot (chat-only
   users download nothing). Snapshot failure falls back to cold
-  boot; fast boot can be toggled off on the boot screen. The guest image carries an AstraOS-themed Xfce
+  boot; fast boot can be toggled off on the boot screen.
+  **Precomputation** (2026-12-13, Afraz: "answers already
+  written"): opening AstraOS instantly shows a pre-drawn desktop
+  picture (procedural bloom/taskbar/icons, honest "Starting
+  AstraOS…" pill, clicks never fake-launch, Snake/Terminal one
+  tap away) that swaps to the real guest only when the pixel
+  gate confirms paint. Repeat boots also reuse an IndexedDB
+  cache of the decompressed snapshot + fs metadata + prefetch
+  manifest (version-keyed, stale images pruned), skipping
+  download and gunzip. v86 exposes no persistent JIT translation
+  cache API, so translated code blocks cannot be cached across
+  boots without forking v86 — the snapshot is the precomputed
+  boot. The guest image carries an AstraOS-themed Xfce
   desktop with Browser (Epiphany, multi-tab) and a graphical
   App Store (apk) inside; guest networking is the internet-mode
   selector above. Inside Alpine the package store is `apk` —
