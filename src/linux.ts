@@ -413,11 +413,17 @@ export function appendSerialLog(log: string, chunk: string): string {
 //     button registers the service worker and prefetches the
 //     driver + fs json + snapshot into cache. Chat-only users
 //     download nothing.
-export const ASTRAOS_SNAPSHOT_VERSION = 'v2';
+export const ASTRAOS_SNAPSHOT_VERSION = 'v3';
 export const ASTRAOS_SNAPSHOT_FILE = `astraos-state-${ASTRAOS_SNAPSHOT_VERSION}.bin.gz`;
 export const ASTRAOS_SNAPSHOT_URL =
   `${ALPINE_ASSET_BASE_URL}/${ASTRAOS_SNAPSHOT_FILE}`;
-export const ASTRAOS_FS_JSON_FILE = 'fs-astraos2.json';
+// Snapshot gz exceeds the 50MB host file limit, so it ships as
+// two parts fetched in parallel and concatenated before gunzip.
+export const ASTRAOS_SNAPSHOT_PART_URLS = [
+  `${ASTRAOS_SNAPSHOT_URL}.part00`,
+  `${ASTRAOS_SNAPSHOT_URL}.part01`,
+];
+export const ASTRAOS_FS_JSON_FILE = 'fs-astraos3.json';
 export const ASTRAOS_BLOB_CACHE = `astraos-blobs-${ASTRAOS_SNAPSHOT_VERSION}`;
 export const ASTRAOS_SNAPSHOT_CACHE = `astraos-snapshot-${ASTRAOS_SNAPSHOT_VERSION}`;
 export const ASTRAOS_SW_URL = '/astraos-sw.js';
@@ -460,7 +466,7 @@ export function astraosPreloadUrls(): string[] {
     LINUX_IMAGE.biosUrl,
     LINUX_IMAGE.vgaBiosUrl,
     `${ALPINE_ASSET_BASE_URL}/${ASTRAOS_FS_JSON_FILE}`,
-    ASTRAOS_SNAPSHOT_URL,
+    ...ASTRAOS_SNAPSHOT_PART_URLS,
   ];
 }
 
@@ -483,3 +489,68 @@ export const ASTRAOS_BLACK_WATCHDOG_NOTE =
   'Xfce may still be painting (slow first fetch) — give it a ' +
   'minute, or click Terminal to see progress / startx errors. ' +
   'Show desktop forces the guest screen anyway.';
+
+// Interactive speed (Afraz 2026-12-13: instant frame works,
+// interactive painting still slow). Measured guest graphical
+// mode was 1024x768 = 786,432 pixels painted by emulated CPU on
+// fbdev ShadowFB. Speed mode is 1024x600 = 614,400 pixels
+// (-22% paint work, same width so taskbar/icons keep Win11
+// layout, text renders larger). Quality keeps 1024x768.
+// Resolution is set before X starts (kernel cmdline astraos_res
+// -> guest fbset in .bash_profile), so switching needs a guest
+// restart; the fast-boot snapshot is baked at Speed resolution,
+// Quality therefore cold-boots honestly.
+export type AstraOSDisplayMode = 'speed' | 'quality';
+export const ASTRAOS_DISPLAY_MODES: Record<
+  AstraOSDisplayMode,
+  { label: string; width: number; height: number; note: string }
+> = {
+  speed: {
+    label: 'Speed (snapshot)',
+    width: 1024,
+    height: 600,
+    note: 'Speed: fast-boot snapshot + light desktop. Guest mode is 1024×768 (bochs VGA resets lower modes; fbset/modesetting/EDID tried 2026-12-13).',
+  },
+  quality: {
+    label: 'Quality (cold boot)',
+    width: 1024,
+    height: 768,
+    note: 'Quality: cold boot at 1024×768, no snapshot, slower start.',
+  },
+};
+export function astraosDisplayPixels(mode: AstraOSDisplayMode): number {
+  const d = ASTRAOS_DISPLAY_MODES[mode];
+  return d.width * d.height;
+}
+export function astraosCmdline(mode: AstraOSDisplayMode): string {
+  const d = ASTRAOS_DISPLAY_MODES[mode];
+  return (
+    'rw root=host9p rootfstype=9p ' +
+    'rootflags=trans=virtio,version=9p2000.L,cache=loose ' +
+    'console=tty0 console=ttyS0,115200 modules=virtio_pci tsc=reliable ' +
+    `video=Virtual-1:${d.width}x${d.height} astraos_res=${d.width}x${d.height}` +
+    (mode === 'speed' ? ' drm.edid_firmware=edid/astraos.bin' : '')
+  );
+}
+export const ASTRAOS_PIXEL_GATE_MS = 400;
+// Critical app blobs warmed into the service-worker cache after
+// the desktop paints (idle, sequential): Terminal/Files/Mousepad/
+// App Store + their big libs, so first launch does not stall on
+// 9p blob fetches. WebKit parts (~96MB) deliberately excluded.
+// GENERATED from fs-astraos3 export; regenerate on guest change.
+export const ASTRAOS_WARM_BLOB_FILES: string[] = [
+  'ed9b8169d4.bin',
+  '7dcc5155d5.bin',
+  'e021f138d5.bin',
+  '38792677e5.bin',
+  '0f7c906423.bin',
+  'e921364d45.bin',
+  '9fa4b5d8c1.bin',
+  '2ff58b6380.bin',
+  '1906fa8a47.bin',
+];
+export function astraosWarmBlobUrls(): string[] {
+  return ASTRAOS_WARM_BLOB_FILES.map(
+    (f) => `${ALPINE_ASSET_BASE_URL}/rootfs-flat/${f}`,
+  );
+}

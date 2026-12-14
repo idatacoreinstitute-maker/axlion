@@ -4,7 +4,7 @@
 // pinned v86 driver/bios on jsDelivr. Everything else passes
 // through untouched (chat, APIs, pages are never cached here).
 // Versioned cache name; old astraos-* caches deleted on activate.
-const CACHE = 'astraos-blobs-v2';
+const CACHE = 'astraos-blobs-v3';
 
 function cacheable(url) {
   if (url.protocol !== 'https:') return false;
@@ -29,7 +29,7 @@ self.addEventListener('activate', (event) => {
     const names = await caches.keys();
     await Promise.all(
       names
-        .filter((n) => n.startsWith('astraos-') && n !== CACHE && n !== 'astraos-snapshot-v2')
+        .filter((n) => n.startsWith('astraos-') && n !== CACHE && n !== 'astraos-snapshot-v3')
         .map((n) => caches.delete(n)),
     );
     await self.clients.claim();

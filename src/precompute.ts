@@ -163,7 +163,7 @@ export function prefetchManifest(): PrefetchManifestEntry[] {
         ? 'bios'
         : url.endsWith(ASTRAOS_FS_JSON_FILE)
           ? 'fs-json'
-          : url.endsWith(ASTRAOS_SNAPSHOT_FILE)
+          : url.includes(ASTRAOS_SNAPSHOT_FILE)
             ? 'snapshot'
             : url.endsWith('.js')
               ? 'driver'

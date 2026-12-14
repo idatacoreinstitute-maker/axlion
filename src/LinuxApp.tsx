@@ -12,8 +12,14 @@ import {
   ASTRAOS_BLACK_WATCHDOG_MS,
   ASTRAOS_BLACK_WATCHDOG_NOTE,
   ASTRAOS_FAST_BOOT_NOTE,
+  ASTRAOS_DISPLAY_MODES,
+  ASTRAOS_FS_JSON_FILE,
+  ASTRAOS_PIXEL_GATE_MS,
   ASTRAOS_SNAPSHOT_CACHE,
-  ASTRAOS_SNAPSHOT_URL,
+  ASTRAOS_SNAPSHOT_PART_URLS,
+  astraosCmdline,
+  astraosWarmBlobUrls,
+  type AstraOSDisplayMode,
   ASTRAOS_SW_URL,
   astraosPreloadUrls,
   ASTRAOS_BOOT_PROGRESS_HINT,
@@ -127,6 +133,17 @@ export function preloadAstraOS(): void {
     // snapshot also lands in its dedicated cache via boot path.
     void fetch(url, { credentials: 'omit' }).catch(() => undefined);
   }
+  // WASM load (Afraz: "SUPER fast even on WASM"): v86 0.5.494
+  // fetches v86.wasm (1,994,187 B; ~266 KB brotli on the wire
+  // from jsDelivr) as a buffer and WebAssembly.instantiate()s it
+  // — no streaming API / no precompiled-module option. Warming
+  // compileStreaming on intent fills HTTP + browser code caches
+  // so boot's instantiate skips download and most compile.
+  try {
+    void WebAssembly.compileStreaming(
+      fetch(LINUX_IMAGE.wasmUrl, { credentials: 'omit' }),
+    ).catch(() => undefined);
+  } catch { /* older browser: cache warm above still helps */ }
 }
 
 /** Fetch + gunzip the desktop snapshot, Cache Storage first.
@@ -137,22 +154,24 @@ async function fetchSnapshot(): Promise<ArrayBuffer | null> {
   const cachedState = await readPrecomputed<ArrayBuffer>('snapshot-state');
   if (cachedState && cachedState.byteLength > 1024 * 1024) return cachedState;
   try {
-    let res: Response | undefined;
-    if ('caches' in window) {
-      const cache = await caches.open(ASTRAOS_SNAPSHOT_CACHE);
-      res = await cache.match(ASTRAOS_SNAPSHOT_URL);
-      if (!res) {
-        const fetched = await fetch(ASTRAOS_SNAPSHOT_URL, { credentials: 'omit' });
-        if (!fetched.ok) return null;
-        try { await cache.put(ASTRAOS_SNAPSHOT_URL, fetched.clone()); } catch { /* quota */ }
-        res = fetched;
+    if (typeof DecompressionStream === 'undefined') return null;
+    // Two snapshot parts in parallel (host 50MB file limit),
+    // Cache Storage first per part.
+    const cache = 'caches' in window
+      ? await caches.open(ASTRAOS_SNAPSHOT_CACHE).catch(() => null)
+      : null;
+    const parts = await Promise.all(ASTRAOS_SNAPSHOT_PART_URLS.map(async (url) => {
+      const hit = cache ? await cache.match(url).catch(() => undefined) : undefined;
+      if (hit) return hit.arrayBuffer();
+      const fetched = await fetch(url, { credentials: 'omit' });
+      if (!fetched.ok) throw new Error(`snapshot part ${fetched.status}`);
+      if (cache) {
+        try { await cache.put(url, fetched.clone()); } catch { /* quota */ }
       }
-    } else {
-      res = await fetch(ASTRAOS_SNAPSHOT_URL, { credentials: 'omit' });
-      if (!res.ok) return null;
-    }
-    if (!res.body || typeof DecompressionStream === 'undefined') return null;
-    const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
+      return fetched.arrayBuffer();
+    }));
+    const gz = new Blob(parts);
+    const stream = gz.stream().pipeThrough(new DecompressionStream('gzip'));
     const state = await new Response(stream).arrayBuffer();
     // Store the decompressed answer for next boot (quota-safe:
     // writePrecomputed never throws, failure just re-gunzips).
@@ -203,6 +222,12 @@ export default function LinuxApp({
   const [manualShow, setManualShow] = useState(false);
   const [bootCount, setBootCount] = useState(0);
   const [fastBoot, setFastBoot] = useState(true);
+  const [displayMode, setDisplayMode] = useState<AstraOSDisplayMode>(() => {
+    try {
+      return localStorage.getItem('axlion-astraos-display') === 'quality'
+        ? 'quality' : 'speed';
+    } catch { return 'speed'; }
+  });
   const [snapshotMode, setSnapshotMode] = useState(false);
   const [blackWatchdog, setBlackWatchdog] = useState(false);
   const [showSnake, setShowSnake] = useState(false);
@@ -278,9 +303,25 @@ export default function LinuxApp({
       ) {
         setBlackWatchdog(true);
       }
-    }, 1000);
+    }, ASTRAOS_PIXEL_GATE_MS);
     return () => clearInterval(timer);
   }, [desktopReady, state, guestScreen.graphical, snapshotMode]);
+
+  // Warm critical app blobs into SW cache once desktop paints,
+  // idle + sequential so it never competes with interaction.
+  useEffect(() => {
+    if (!desktopReady) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        for (const url of astraosWarmBlobUrls()) {
+          if (cancelled) return;
+          try { await fetch(url, { credentials: 'omit' }); } catch { /* warm only */ }
+        }
+      })();
+    }, 3000);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [desktopReady]);
 
   useEffect(() => () => {
     registerLinuxCommandSender(null);
@@ -292,7 +333,7 @@ export default function LinuxApp({
   useEffect(() => {
     if (bootedOnceRef.current) return;
     bootedOnceRef.current = true;
-    void boot('alpine-xfce', 'relay');
+    void boot('alpine-xfce', 'relay', displayMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -327,7 +368,7 @@ export default function LinuxApp({
     } finally { setFixerBusy(false); }
   }
 
-  async function boot(image: LinuxImageId = imageId, mode: LinuxNetMode = netMode) {
+  async function boot(image: LinuxImageId = imageId, mode: LinuxNetMode = netMode, display: AstraOSDisplayMode = displayMode) {
     const problems = validateLinuxConfig(LINUX_IMAGE);
     if (problems.length) {
       setState('error');
@@ -348,19 +389,22 @@ export default function LinuxApp({
     markerAtRef.current = 0;
     try {
       void registerAstraOSServiceWorker();
-      await loadDriver();
-      setState('booting');
-      // Fast boot: restore saved desktop snapshot when available.
-      // Any failure falls through to a normal cold boot below.
-      let snapshot: ArrayBuffer | null = null;
-      if (image === 'alpine-xfce' && fastBoot) {
-        snapshot = await fetchSnapshot();
-        if (snapshot) setSnapshotMode(true);
-      }
       const alpine = image === 'alpine-xfce';
       const netDevice = alpine ? linuxNetDevice(mode) : undefined;
-      const hostedFs = `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/fs-astraos2.json`;
-      const basefs = alpine ? await resolveBaseFsUrl(hostedFs) : hostedFs;
+      const hostedFs = `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/${ASTRAOS_FS_JSON_FILE}`;
+      // Parallel: driver script, snapshot, and fs metadata fetch
+      // at once instead of waterfalling (WASM load speed).
+      // Fast boot snapshot only in Speed display; any snapshot
+      // failure falls through to a normal cold boot below.
+      const [snapshot, basefs] = await Promise.all([
+        alpine && fastBoot && display === 'speed'
+          ? fetchSnapshot()
+          : Promise.resolve(null),
+        alpine ? resolveBaseFsUrl(hostedFs) : Promise.resolve(hostedFs),
+        loadDriver(),
+      ]).then(([snap, fs]) => [snap, fs] as const);
+      if (snapshot) setSnapshotMode(true);
+      setState('booting');
       const emu = new window.V86!({
         wasm_path: LINUX_IMAGE.wasmUrl,
         memory_size: (alpine ? ALPINE_IMAGE.memoryMb : LINUX_IMAGE.memoryMb) * 1024 * 1024,
@@ -381,10 +425,7 @@ export default function LinuxApp({
           : alpine
           ? {
               bzimage_initrd_from_filesystem: true,
-              cmdline:
-                'rw root=host9p rootfstype=9p ' +
-                'rootflags=trans=virtio,version=9p2000.L,cache=loose ' +
-                'console=tty0 console=ttyS0,115200 modules=virtio_pci tsc=reliable',
+              cmdline: astraosCmdline(display),
               filesystem: {
                 baseurl: `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/rootfs-flat`,
                 basefs,
@@ -474,6 +515,23 @@ export default function LinuxApp({
           >
             {(Object.keys(LINUX_NET_MODE_LABELS) as LinuxNetMode[]).map((mode) => (
               <option key={mode} value={mode}>{LINUX_NET_MODE_LABELS[mode]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="astraos-overlay-net" title={ASTRAOS_DISPLAY_MODES[displayMode].note}>
+          Display
+          <select
+            value={displayMode}
+            disabled={running || !alpine}
+            aria-label="AstraOS display mode (applies on next boot)"
+            onChange={(e) => {
+              const next = e.target.value as AstraOSDisplayMode;
+              setDisplayMode(next);
+              try { localStorage.setItem('axlion-astraos-display', next); } catch { /* private mode */ }
+            }}
+          >
+            {(Object.keys(ASTRAOS_DISPLAY_MODES) as AstraOSDisplayMode[]).map((mode) => (
+              <option key={mode} value={mode}>{ASTRAOS_DISPLAY_MODES[mode].label}</option>
             ))}
           </select>
         </label>
@@ -603,7 +661,7 @@ export default function LinuxApp({
                 checked={fastBoot}
                 onChange={(e) => setFastBoot(e.target.checked)}
               />
-              Fast boot (desktop snapshot + cached files)
+              Fast boot (desktop snapshot + cached files; Speed display only)
             </label>
             <p className="honest-note">{LINUX_NET_MODE_NOTES[netMode]}</p>
             <p className="honest-note">{LINUX_XUBUNTU_NOTE}</p>

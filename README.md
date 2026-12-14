@@ -638,12 +638,12 @@ it is labelled that way in the app and never called Xubuntu.
   (204,162,260 bytes uploaded, 0 failures), CORS open,
   `ALPINE_ASSET_BASE_URL` in `src/linux.ts` points at
   `https://rkltuinjsjfhrkdcxtrh.supabase.co/storage/v1/object/public/axlion-linux`.
-  AstraOS boots from that base (`fs-astraos2.json`); Buildroot
+  AstraOS boots from that base (`fs-astraos3.json`); Buildroot
   remains the small terminal fallback on the boot screen. Cold
   boot lazily downloads touched files, so first boot takes
   minutes. **Fast boot** (2026-12-13, Afraz: "load WAYYYY
   faster"): boot restores a saved v86 desktop snapshot
-  (`astraos-state-v2.bin.gz`, guest RAM only — no codes/keys
+  (`astraos-state-v3.bin.gz`, guest RAM only — no codes/keys
   inside; Epiphany/App Store closed) instead of emulating the
   whole startup, a service worker (`public/astraos-sw.js`)
   cache-first caches immutable rootfs blobs/fs json/driver so
@@ -651,6 +651,18 @@ it is labelled that way in the app and never called Xubuntu.
   AstraOS button preloads driver + fs json + snapshot (chat-only
   users download nothing). Snapshot failure falls back to cold
   boot; fast boot can be toggled off on the boot screen.
+  **Interactive speed** (2026-12-13): Display toggle in the
+  AstraOS overlay — Speed (default, snapshot restore) or Quality (cold boot).
+  Guest mode measured 1024×768; lower-mode attempts (fbset,
+  modesetting PreferredMode, EDID firmware) all reset by the
+  bochs VGA, so no resolution claim is made. Guest desktop lightened
+  (no compositing/shadows/animations, opaque panel, smaller
+  wallpaper/icons/cursor, at-spi/gnome-keyring autostart off);
+  critical app blobs warm into cache after desktop paints;
+  v86.wasm (1,994,187 B, ~266 KB brotli from jsDelivr) compile
+  warms on AstraOS intent and driver/snapshot/fs fetch in
+  parallel. v86 has no streaming/precompiled-module API, so
+  boot still instantiates its own copy from cache.
   **Precomputation** (2026-12-13, Afraz: "answers already
   written"): opening AstraOS instantly shows a pre-drawn desktop
   picture (procedural bloom/taskbar/icons, honest "Starting

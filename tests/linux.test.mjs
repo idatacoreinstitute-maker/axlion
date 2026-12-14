@@ -144,7 +144,7 @@ test('alpine xfce image: built, selector present, hosted on Supabase', () => {
   assert.equal(alpineHostingReady(ALPINE_ASSET_BASE_URL), ALPINE_ASSET_BASE_URL.startsWith('https://'));
   // Selector + disabled-until-hosted boot wiring.
   assert.match(linuxApp, /Buildroot terminal fallback/);
-  assert.match(linuxApp, /fs-astraos2\.json/);
+  assert.match(linuxApp, /ASTRAOS_FS_JSON_FILE/);
   assert.match(linuxApp, /Boot AstraOS/);
   assert.match(linuxApp, /bzimage_initrd_from_filesystem/);
   assert.match(linuxApp, /rootfs-flat/);
@@ -225,7 +225,7 @@ test('VGA scaling: screen-set-size text cols/rows vs graphical px', () => {
   const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   assert.match(styles, /\.astraos-linux-stage \{[^}]*background: #000/);
   assert.match(styles, /guest-text canvas \{ image-rendering: pixelated; \}/);
-  assert.match(styles, /guest-graphical canvas \{ image-rendering: auto; \}/);
+  assert.match(styles, /guest-graphical canvas \{ image-rendering: pixelated; \}/);
   assert.doesNotMatch(styles, /\.astraos-linux-screen canvas \{ max-width: 100%; max-height: 100%; width: auto/);
 });
 
@@ -253,7 +253,7 @@ test('snapshot config is versioned and hosted beside rootfs', async () => {
 
 test('service worker caches only immutable AstraOS assets', () => {
   const sw = readFileSync(new URL('../public/astraos-sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /astraos-blobs-v2/);
+  assert.match(sw, /astraos-blobs-v3/);
   assert.match(sw, /axlion-linux\//);
   assert.match(sw, /cache-first|Cache-first/);
   assert.match(sw, /clients\.claim/);
@@ -280,4 +280,35 @@ test('black void: overlay needs painted pixels, not just GUI_READY', async () =>
   assert.match(app, /frameHasPaint\(data\)/);
   assert.match(app, /Desktop painting/);
   assert.match(app, /ASTRAOS_BLACK_WATCHDOG/);
+});
+
+// Interactive speed: Speed/Quality display modes.
+test('display modes: speed paints 22% fewer pixels than quality', async () => {
+  const { ASTRAOS_DISPLAY_MODES, astraosDisplayPixels, astraosCmdline,
+    ASTRAOS_SNAPSHOT_VERSION, ASTRAOS_FS_JSON_FILE, astraosWarmBlobUrls } =
+    await import('../src/linux.ts');
+  assert.deepEqual(
+    [ASTRAOS_DISPLAY_MODES.speed.width, ASTRAOS_DISPLAY_MODES.speed.height],
+    [1024, 600]);
+  assert.deepEqual(
+    [ASTRAOS_DISPLAY_MODES.quality.width, ASTRAOS_DISPLAY_MODES.quality.height],
+    [1024, 768]);
+  const ratio = astraosDisplayPixels('speed') / astraosDisplayPixels('quality');
+  assert.ok(ratio > 0.77 && ratio < 0.79, String(ratio));
+  assert.match(astraosCmdline('speed'), /astraos_res=1024x600/);
+  assert.match(astraosCmdline('quality'), /astraos_res=1024x768/);
+  assert.equal(ASTRAOS_SNAPSHOT_VERSION, 'v3');
+  assert.equal(ASTRAOS_FS_JSON_FILE, 'fs-astraos3.json');
+  const warm = astraosWarmBlobUrls();
+  assert.ok(warm.length >= 5 && warm.every((u) => u.includes('/rootfs-flat/') && u.endsWith('.bin')));
+  const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
+  assert.match(app, /display === 'speed'/);
+  assert.match(app, /astraosWarmBlobUrls/);
+});
+
+test('wasm load: intent compile warm + parallel boot fetches', () => {
+  const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
+  assert.match(app, /WebAssembly\.compileStreaming/);
+  assert.match(app, /Promise\.all\(\[/);
+  assert.match(app, /fetchSnapshot\(\)/);
 });

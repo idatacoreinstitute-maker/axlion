@@ -532,7 +532,7 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   max-width: none; max-height: none;
 }
 .astraos-linux-stage .astraos-linux-screen.guest-text canvas { image-rendering: pixelated; }
-.astraos-linux-stage .astraos-linux-screen.guest-graphical canvas { image-rendering: auto; }
+.astraos-linux-stage .astraos-linux-screen.guest-graphical canvas { image-rendering: pixelated; }
 /* v86 text mode renders rows into a div; scale its font with the
    fitted box (80 cols x 25 rows) instead of fixed 12px. */
 .astraos-linux-stage .astraos-linux-screen > div {
