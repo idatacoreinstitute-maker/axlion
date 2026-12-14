@@ -155,20 +155,70 @@ export function jobToRow(job: GroloJob, ownerId: string) {
   };
 }
 
+/** Minimal structural client shape, so tests can mock the delete chain. */
+export interface SupabaseDeleteClient {
+  from(table: string): {
+    delete(): {
+      eq(column: string, value: string): {
+        eq(
+          column: string,
+          value: string,
+        ): PromiseLike<{ error: { message: string } | null }>;
+      };
+    };
+    upsert(
+      rows: Record<string, unknown>[],
+    ): PromiseLike<{ error: { message: string } | null }>;
+  };
+}
+
+/**
+ * Delete one chat row from Supabase, scoped to its owner (RLS also
+ * enforces auth.uid() = user_id). Its messages go with it: the
+ * messages.chat_id foreign key is ON DELETE CASCADE in schema.sql.
+ * A chat that only ever existed locally deletes as a no-op success.
+ * Returns exact error text, never fakes a delete.
+ */
+export async function deleteChatFromSupabase(
+  ownerId: string,
+  chatId: string,
+  clientOverride?: SupabaseDeleteClient,
+): Promise<{ error?: string }> {
+  if (!ownerId || !chatId) return { error: 'Supabase delete needs an owner and a chat id.' };
+  const sb = clientOverride ?? (getSupabase() as unknown as SupabaseDeleteClient | null);
+  if (!sb) return { error: 'Supabase is not configured.' };
+  const { error } = await sb
+    .from('chats')
+    .delete()
+    .eq('id', chatId)
+    .eq('user_id', ownerId);
+  return error ? { error: `Supabase delete failed on chats: ${error.message}` } : {};
+}
+
 /**
  * Push the current owner's chats/files/jobs up. Upserts by id; RLS
- * rejects anything not owned by the signed-in user. Returns exact
- * error text, never fakes a sync.
+ * rejects anything not owned by the signed-in user. Tombstoned
+ * (deleted) chat ids are deleted remotely FIRST and never upserted,
+ * so a deletion made while signed out — or one whose first delete
+ * failed — propagates on the next sync instead of resurrecting from
+ * a stale local snapshot. Returns exact error text, never fakes a sync.
  */
 export async function syncToSupabase(input: {
   ownerId: string;
   chats: Chat[];
   files: AxlionFile[];
   jobs: GroloJob[];
-}): Promise<{ error?: string }> {
-  const sb = getSupabase();
+  deletedChatIds?: string[];
+}, clientOverride?: SupabaseDeleteClient): Promise<{ error?: string }> {
+  const sb = clientOverride ?? (getSupabase() as unknown as SupabaseDeleteClient | null);
   if (!sb) return { error: 'Supabase is not configured.' };
-  const { ownerId, chats, files, jobs } = input;
+  const { ownerId, files, jobs } = input;
+  const deleted = new Set(input.deletedChatIds ?? []);
+  for (const chatId of deleted) {
+    const result = await deleteChatFromSupabase(ownerId, chatId, sb);
+    if (result.error) return result;
+  }
+  const chats = input.chats.filter((c) => !deleted.has(c.id));
   const mine = <T extends { ownerId?: string }>(items: T[]) =>
     items.filter((i) => !i.ownerId || i.ownerId === ownerId);
   const steps: [string, Record<string, unknown>[]][] = [

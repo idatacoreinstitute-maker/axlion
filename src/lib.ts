@@ -798,3 +798,60 @@ export function adoptUntagged<T extends { ownerId?: string }>(
 ): T[] {
   return items.map((item) => (item.ownerId ? item : { ...item, ownerId }));
 }
+
+// ---------- Delete chat (Afraz: delete from the chat list) ----------
+// Deletions leave a local tombstone (the deleted chat id) so a chat
+// removed while signed out — or whose Supabase delete failed — can
+// never resurrect from a later pull/merge or a stale sync snapshot.
+// The tombstone is also what the next signed-in sync uses to finish
+// deleting the row in Supabase, so deletions propagate.
+
+/** Remove one chat (or any id-bearing item) by id. */
+export function removeChatById<T extends { id: string }>(items: T[], id: string): T[] {
+  return items.filter((item) => item.id !== id);
+}
+
+/** Drop every tombstoned id from a list. */
+export function filterDeletedById<T extends { id: string }>(
+  items: T[],
+  deletedIds: readonly string[],
+): T[] {
+  if (!deletedIds.length) return items;
+  const deleted = new Set(deletedIds);
+  return items.filter((item) => !deleted.has(item.id));
+}
+
+/** Add a tombstone: deduped, sanitized, capped so storage stays small. */
+export function addDeletedChatId(
+  deletedIds: readonly string[],
+  id: string,
+  cap = 500,
+): string[] {
+  const clean = [...new Set(deletedIds.filter((d) => typeof d === 'string' && d))];
+  if (id && !clean.includes(id)) clean.push(id);
+  return clean.slice(-Math.max(1, cap));
+}
+
+/**
+ * Merge local + remote rows for one owner by id (remote wins), never
+ * bringing back a tombstoned id. Local rows of other owners drop out,
+ * untagged legacy rows stay (adopted on sync).
+ */
+export function mergeOwnedById<T extends { id: string; ownerId?: string }>(
+  local: T[],
+  remote: T[] | undefined,
+  ownerId: string,
+  deletedIds: readonly string[] = [],
+): T[] {
+  const deleted = new Set(deletedIds);
+  const byId = new Map<string, T>();
+  for (const item of local) {
+    if (deleted.has(item.id)) continue;
+    if (!item.ownerId || item.ownerId === ownerId) byId.set(item.id, item);
+  }
+  for (const item of remote ?? []) {
+    if (deleted.has(item.id)) continue;
+    byId.set(item.id, item);
+  }
+  return [...byId.values()];
+}

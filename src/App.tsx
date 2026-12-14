@@ -3,7 +3,11 @@ import {
   ALTA_EMAIL_SELECTOR,
   ALTA_PASSWORD_SELECTOR,
   EMPTY_SESSION,
+  addDeletedChatId,
   adoptUntagged,
+  filterDeletedById,
+  mergeOwnedById,
+  removeChatById,
   altaPageKind,
   clearSessionForUrl,
   identityCookieValue,
@@ -62,6 +66,7 @@ import {
 } from './lib';
 import {
   currentSupabaseIdentity,
+  deleteChatFromSupabase,
   onSupabaseAuthChange,
   pullFromSupabase,
   supabaseConfigured,
@@ -145,6 +150,16 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [chats, setChats] = useState<Chat[]>(() => load('chats', []));
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  // Deleted-chat tombstones: ids removed from the chat list. They stop
+  // a deleted chat resurrecting from a Supabase pull or stale sync,
+  // and the next signed-in sync finishes the remote delete.
+  const [deletedChatIds, setDeletedChatIds] = useState<string[]>(() =>
+    load('deletedChatIds', []),
+  );
+  const deletedChatIdsRef = useRef(deletedChatIds);
+  deletedChatIdsRef.current = deletedChatIds;
+  const [deletingChatId, setDeletingChatId] = useState<string | null>(null);
+  const syncInFlightRef = useRef<Promise<unknown> | null>(null);
   const [files, setFiles] = useState<AxlionFile[]>(() => load('files', []));
   const [jobs, setJobs] = useState<GroloJob[]>(() => load('jobs', []));
   const [prefs, setPrefs] = useState<Preferences>(() =>
@@ -318,6 +333,7 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => save('chats', chats), [chats]);
+  useEffect(() => save('deletedChatIds', deletedChatIds), [deletedChatIds]);
   useEffect(() => save('files', files), [files]);
   useEffect(() => save('jobs', jobs), [jobs]);
   useEffect(() => save('prefs', prefs), [prefs]);
@@ -329,7 +345,9 @@ export default function App() {
   // Legacy untagged items adopt the current owner — no data loss, and
   // from now on everything knows who it belongs to.
   useEffect(() => {
-    setChats((prev) => adoptUntagged(prev, profile.ownerId));
+    setChats((prev) =>
+      filterDeletedById(adoptUntagged(prev, profile.ownerId), deletedChatIdsRef.current),
+    );
     setFiles((prev) => adoptUntagged(prev, profile.ownerId));
     setJobs((prev) => adoptUntagged(prev, profile.ownerId));
     // Run once on mount for the initial profile.
@@ -416,19 +434,13 @@ export default function App() {
           }
           // Merge by id: remote rows for this user + local rows that
           // are this user's (or untagged legacy, adopted on sync).
-          const mergeById = <T extends { id: string; ownerId?: string }>(
-            local: T[], remote: T[] | undefined,
-          ) => {
-            const byId = new Map<string, T>();
-            for (const item of local) {
-              if (!item.ownerId || item.ownerId === identity.ownerId) byId.set(item.id, item);
-            }
-            for (const item of remote ?? []) byId.set(item.id, item);
-            return [...byId.values()];
-          };
-          setChats((prev) => mergeById(prev, pulled.chats));
-          setFiles((prev) => mergeById(prev, pulled.files));
-          setJobs((prev) => mergeById(prev, pulled.jobs));
+          // Tombstoned chat ids never merge back in — the sync below
+          // finishes deleting them in Supabase.
+          setChats((prev) =>
+            mergeOwnedById(prev, pulled.chats, identity.ownerId, deletedChatIdsRef.current),
+          );
+          setFiles((prev) => mergeOwnedById(prev, pulled.files, identity.ownerId));
+          setJobs((prev) => mergeOwnedById(prev, pulled.jobs, identity.ownerId));
           setSyncNotice('Signed in — chats/files/jobs sync to your Supabase account.');
         })();
       }
@@ -446,15 +458,19 @@ export default function App() {
   useEffect(() => {
     if (!supabaseIdentity) return;
     const timer = window.setTimeout(() => {
-      void syncToSupabase({
+      const run = syncToSupabase({
         ownerId: supabaseIdentity.ownerId,
-        chats, files, jobs,
+        chats, files, jobs, deletedChatIds,
       }).then((result) => {
         if (result.error) setSyncNotice(result.error);
       });
+      syncInFlightRef.current = run;
+      void run.finally(() => {
+        if (syncInFlightRef.current === run) syncInFlightRef.current = null;
+      });
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [supabaseIdentity, chats, files, jobs]);
+  }, [supabaseIdentity, chats, files, jobs, deletedChatIds]);
 
   async function supabaseSignInMagic() {
     if (!authEmail.trim()) {
@@ -487,7 +503,7 @@ export default function App() {
 
   // Owner-scoped views: chats/files/jobs belong to an owner, and only
   // the current owner's are shown.
-  const visibleChats = scopeToOwner(chats, profile.ownerId);
+  const visibleChats = filterDeletedById(scopeToOwner(chats, profile.ownerId), deletedChatIds);
   const visibleFiles = scopeToOwner(files, profile.ownerId);
   const visibleJobs = scopeToOwner(jobs, profile.ownerId);
   const activeChat = visibleChats.find((c) => c.id === activeChatId) ?? null;
@@ -523,6 +539,50 @@ export default function App() {
     setActiveChatId(null);
     setInput('');
     go('comms');
+  }
+
+  // Delete a chat from the list (Afraz): confirm first, remove locally
+  // at once, and delete the Supabase row too when signed in so the
+  // deletion propagates (messages cascade). The tombstone is written
+  // before anything else, so even if the remote delete fails or he is
+  // signed out, the chat cannot resurrect — the next signed-in sync
+  // retries the remote delete. Gate-always is untouched: this only
+  // runs from the unlocked sidebar.
+  async function deleteChat(chat: Chat) {
+    if (deletingChatId) return;
+    const where = supabaseIdentity
+      ? 'this device and your Supabase account'
+      : 'this device';
+    if (!window.confirm(
+      `Delete chat "${chat.title}"? This removes it from ${where}. This cannot be undone.`,
+    )) return;
+    setDeletingChatId(chat.id);
+    const tombstones = addDeletedChatId(deletedChatIdsRef.current, chat.id);
+    deletedChatIdsRef.current = tombstones;
+    setDeletedChatIds(tombstones);
+    setChats((prev) => removeChatById(prev, chat.id));
+    if (activeChatId === chat.id) setActiveChatId(null);
+    try {
+      if (supabaseIdentity) {
+        // Let any sync already in flight land first, so its upsert
+        // cannot resurrect the row after the delete below.
+        await syncInFlightRef.current?.catch(() => undefined);
+        const result = await deleteChatFromSupabase(supabaseIdentity.ownerId, chat.id);
+        if (result.error) {
+          setSyncNotice(
+            `Chat deleted on this device, but the Supabase delete failed: ${result.error} ` +
+            'It stays deleted here and the delete retries on the next sync.',
+          );
+          setNotice('Chat deleted on this device — Supabase delete will retry on sync.');
+        } else {
+          setNotice('Chat deleted everywhere.');
+        }
+      } else {
+        setNotice('Chat deleted.');
+      }
+    } finally {
+      setDeletingChatId(null);
+    }
   }
 
   // ---------- Grolo queue (one at a time, dedupe identical prompts) ----------
@@ -2013,6 +2073,8 @@ export default function App() {
     setActiveChatId(chatId);
     const persist = (updated: Chat) => {
       chat = updated;
+      // Deleted mid-send: never resurrect the chat in the list.
+      if (deletedChatIdsRef.current.includes(updated.id)) return;
       setChats((prev) => {
         const rest = prev.filter((c) => c.id !== updated.id);
         return [updated, ...rest];
@@ -3153,16 +3215,30 @@ export default function App() {
         <nav className="history">
           {visibleChats.length === 0 && <p className="side-empty">No chats yet. Start one above.</p>}
           {visibleChats.map((c) => (
-            <button
+            <div
               key={c.id}
-              className={`history-item ${c.id === activeChatId && view === 'comms' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveChatId(c.id);
-                go('comms');
-              }}
+              className={`history-row ${c.id === activeChatId && view === 'comms' ? 'active' : ''}`}
             >
-              {c.title}
-            </button>
+              <button
+                className="history-item"
+                onClick={() => {
+                  setActiveChatId(c.id);
+                  go('comms');
+                }}
+              >
+                {c.title}
+              </button>
+              <button
+                type="button"
+                className="history-delete"
+                aria-label={`Delete chat ${c.title}`}
+                title="Delete chat"
+                disabled={deletingChatId === c.id}
+                onClick={() => void deleteChat(c)}
+              >
+                ×
+              </button>
+            </div>
           ))}
         </nav>
 
