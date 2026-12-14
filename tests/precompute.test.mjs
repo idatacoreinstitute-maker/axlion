@@ -132,3 +132,84 @@ test('prefetch manifest covers critical assets with kinds', () => {
   assert.match(linuxApp, /readPrecomputed<ArrayBuffer>\('snapshot-state'\)/);
   assert.match(linuxApp, /readPrecomputed<string>\('fs-json'\)/);
 });
+
+// ---- Precompute everything (2026-12-14) ----
+import {
+  PRECOMPUTED_APP_FRAMES,
+  appFrameFor,
+  cacheCompleteness,
+  cacheManifest,
+  desktopTileGrid,
+  desktopTilesKey,
+  prefetchManifestIdle,
+  shouldShowAppFrame,
+} from '../src/precompute.ts';
+
+test('app frames: 5 apps, honest, swap on desktop ready', () => {
+  assert.deepEqual(
+    PRECOMPUTED_APP_FRAMES.map((f) => f.label),
+    ['Terminal', 'Files', 'App Store', 'Browser', 'Settings'],
+  );
+  assert.ok(appFrameFor('Terminal'));
+  assert.equal(appFrameFor('Animatus'), null);
+  assert.equal(shouldShowAppFrame({ selected: 'Files', desktopReady: false }), true);
+  assert.equal(shouldShowAppFrame({ selected: 'Files', desktopReady: true }), false);
+  assert.equal(shouldShowAppFrame({ selected: null, desktopReady: false }), false);
+  assert.match(frame, /precomputed-app-frame/);
+  assert.match(frame, /PRECOMPUTED_APP_FRAME_NOTE/);
+});
+
+test('cache manifest: sizes, hashes, priority order, completeness', () => {
+  const m = cacheManifest();
+  assert.equal(m.length, 16); // 2 driver/wasm + 2 bios + fs + 2 snapshot + 9 warm
+  assert.ok(m.every((e) => e.bytes > 0 && e.url.startsWith('https://')));
+  const priorities = m.map((e) => e.priority);
+  assert.deepEqual(priorities, [...priorities].sort((a, b) => a - b));
+  const warm = m.filter((e) => e.kind === 'warm-blob');
+  assert.equal(warm.length, 9);
+  assert.ok(warm.every((e) => /^[0-9a-f]{10}$/.test(e.hash)));
+  const total = m.reduce((n, e) => n + e.bytes, 0);
+  assert.ok(total > 70_000_000 && total < 80_000_000, String(total));
+  const none = cacheCompleteness(m, new Set());
+  assert.equal(none.percent, 0);
+  const all = cacheCompleteness(m, new Set(m.map((e) => e.url)));
+  assert.equal(all.percent, 100);
+  assert.equal(all.cachedCount, 16);
+  const snapOnly = cacheCompleteness(m,
+    new Set(m.filter((e) => e.kind === 'snapshot').map((e) => e.url)));
+  assert.ok(snapOnly.percent > 60 && snapOnly.percent < 80);
+});
+
+test('idle prefetch: priority order, progress, cached skip, honest fail', async () => {
+  const m = cacheManifest().slice(0, 4);
+  const fetched = [];
+  const progress = [];
+  const result = await prefetchManifestIdle(m, {
+    fetchFn: async (url) => { fetched.push(url); },
+    isCached: async (url) => url === m[0].url,
+    idle: (cb) => cb(),
+    onProgress: (p) => progress.push(p),
+  });
+  assert.equal(result.percent, 100);
+  assert.ok(!fetched.includes(m[0].url)); // cached skipped
+  assert.equal(progress.at(-1).done, true);
+  const failed = await prefetchManifestIdle(m, {
+    fetchFn: async () => { throw new Error('offline'); },
+    idle: (cb) => cb(),
+  });
+  assert.equal(failed.percent, 0); // never fakes completeness
+});
+
+test('pixel tiles: grid math + versioned key', () => {
+  const tiles = desktopTileGrid(1280, 720);
+  assert.equal(tiles.length, 15); // 5 cols x 3 rows @256
+  assert.equal(tiles.at(-1).w, 256);
+  assert.equal(tiles.at(-1).h, 208);
+  assert.deepEqual(desktopTileGrid(100, 100), [{ x: 0, y: 0, w: 100, h: 100, index: 0 }]);
+  assert.match(desktopTilesKey(1280, 720), /desktop-tiles@v3:.*:1280x720/);
+  assert.match(frame, /desktop-tiles/);
+  assert.match(frame, /createImageBitmap/);
+  assert.match(linuxApp, /prefetchManifestIdle/);
+  assert.match(linuxApp, /decodePrecomputedAssets/);
+  assert.match(linuxApp, /cacheProgress/);
+});

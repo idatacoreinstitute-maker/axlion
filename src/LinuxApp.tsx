@@ -2,10 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import SnakeGame from './SnakeGame';
 import PrecomputedDesktop from './PrecomputedDesktop';
 import {
+  cacheManifest,
+  decodePrecomputedAssets,
   prefetchManifest,
+  prefetchManifestIdle,
   readPrecomputed,
+  reportPrefetchProgress,
   shouldShowPrecomputedFrame,
+  subscribePrefetchProgress,
   writePrecomputed,
+  type PrefetchProgress,
 } from './precompute';
 import {
   ALPINE_IMAGE,
@@ -21,7 +27,6 @@ import {
   astraosWarmBlobUrls,
   type AstraOSDisplayMode,
   ASTRAOS_SW_URL,
-  astraosPreloadUrls,
   ASTRAOS_BOOT_PROGRESS_HINT,
   ASTRAOS_BOOT_STAGES,
   LINUX_IMAGE,
@@ -43,6 +48,7 @@ import {
   linuxDownloadBytes,
   linuxNetDevice,
   linuxStatusLine,
+  emitLinuxSerial,
   registerLinuxCommandSender,
   validateLinuxConfig,
   type GuestScreenSize,
@@ -128,11 +134,19 @@ export function preloadAstraOS(): void {
     document.head.appendChild(link);
   }
   void writePrecomputed('prefetch-manifest', prefetchManifest());
-  for (const url of astraosPreloadUrls()) {
-    // fetch() through the service worker fills the blob cache;
-    // snapshot also lands in its dedicated cache via boot path.
-    void fetch(url, { credentials: 'omit' }).catch(() => undefined);
-  }
+  const manifest = cacheManifest();
+  void writePrecomputed('cache-manifest', manifest);
+  void decodePrecomputedAssets();
+  // Precompute everything: idle priority prefetch of the full
+  // manifest (driver/wasm -> bios/fs -> snapshot -> warm blobs)
+  // with real cache-completeness progress for the overlay.
+  void prefetchManifestIdle(manifest, {
+    isCached: async (url) => {
+      if (!('caches' in window)) return false;
+      return !!(await caches.match(url).catch(() => undefined));
+    },
+    onProgress: reportPrefetchProgress,
+  });
   // WASM load (Afraz: "SUPER fast even on WASM"): v86 0.5.494
   // fetches v86.wasm (1,994,187 B; ~266 KB brotli on the wire
   // from jsDelivr) as a buffer and WebAssembly.instantiate()s it
@@ -231,6 +245,8 @@ export default function LinuxApp({
   const [snapshotMode, setSnapshotMode] = useState(false);
   const [blackWatchdog, setBlackWatchdog] = useState(false);
   const [showSnake, setShowSnake] = useState(false);
+  const [cacheProgress, setCacheProgress] = useState<PrefetchProgress | null>(null);
+  useEffect(() => subscribePrefetchProgress(setCacheProgress), []);
   const [fixerBusy, setFixerBusy] = useState(false);
   const [fixerNote, setFixerNote] = useState('');
   const [fixerCmd, setFixerCmd] = useState<string | null>(null);
@@ -437,7 +453,9 @@ export default function LinuxApp({
       });
       emuRef.current = emu;
       emu.add_listener('serial0-output-byte', ((byte: number) => {
-        setLog((prev) => appendSerialLog(prev, String.fromCharCode(byte)));
+        const ch = String.fromCharCode(byte);
+        setLog((prev) => appendSerialLog(prev, ch));
+        emitLinuxSerial(ch);
       }) as never);
       emu.add_listener('emulator-ready', (() => {
         setState('running');
@@ -595,6 +613,7 @@ export default function LinuxApp({
             onToggleSnake={() => setShowSnake((v) => !v)}
             onTerminal={() => setShowSerial((v) => !v)}
             onShowDesktop={() => setManualShow(true)}
+            cacheProgress={cacheProgress}
           />
           {showSnake && (
             <div className="astraos-snake-panel" role="status" aria-label="Snake while AstraOS loads">

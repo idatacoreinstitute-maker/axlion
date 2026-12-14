@@ -359,9 +359,21 @@ that stays Afraz's call.
   device or a body endpoint URL (validated; no secrets may ride in a
   stored URL). Movement needs compatible hardware/firmware — Phase 1
   only pairs and shows status, it does not drive motors.
-- **The Computer (VM) — not connected yet.** No fake desktop. The
-  real routes are a genuine browser VM, Afraz's own PC, or a free
-  cloud VM; the panel labels it not connected until one lands.
+- **Headless Neoi computer — isolated text workspace in AstraOS.**
+  Each Neoi gets its own home folder, terminal session, files, and
+  command queue inside the shared AstraOS Alpine guest. Headless:
+  no VGA canvas, screenshots, or pixel frames reach the Neoi or
+  the UI — it sees structured capped text state only (terminal
+  tail, file list, processes, command results JSON; image/base64
+  payloads stripped, truncation marked) (a separate
+  ~1GB VM per Neoi is not feasible in browser RAM; records are
+  ready for separate instances). Every command — typed, requested
+  by a Neoi in a team run, file sync, headless checks — needs Afraz
+  approval, runs over guest serial when AstraOS is booted, queues
+  honestly when offline, and output is captured back per Neoi.
+  Destructive/secret/non-allowlist-network commands are blocked;
+  fetch is netproxy-allowlist http only. Guest files do not persist
+  between boots; the on-device file mirror does.
 
 **Make your own Neoi (custom-coded):** name it, describe the
 specialty, press **Code my Neoi** — the code model (Coder,

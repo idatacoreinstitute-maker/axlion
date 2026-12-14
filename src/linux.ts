@@ -257,6 +257,23 @@ export function sendLinuxCommand(command: string): boolean {
   return true;
 }
 
+// Serial output bus: LinuxApp emits every guest serial chunk;
+// Neoi computers subscribe to capture their approved commands'
+// output (marker-delimited, see src/neoiComputer.ts).
+type LinuxSerialListener = (chunk: string) => void;
+const linuxSerialListeners = new Set<LinuxSerialListener>();
+
+export function subscribeLinuxSerial(listener: LinuxSerialListener): () => void {
+  linuxSerialListeners.add(listener);
+  return () => linuxSerialListeners.delete(listener);
+}
+
+export function emitLinuxSerial(chunk: string): void {
+  for (const listener of linuxSerialListeners) {
+    try { listener(chunk); } catch { /* listener gone */ }
+  }
+}
+
 // Boot screen (Afraz 2026-12-13: "Hide allat and when loading let
 // the user play a game of Snake that said if you wanna see the
 // progress click Terminal and it shows"). Boot logs stay hidden

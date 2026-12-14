@@ -1,9 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  PRECOMPUTED_APP_FRAME_NOTE,
   PRECOMPUTED_DESKTOP_ICONS,
   PRECOMPUTED_FRAME_NOTE,
   PRECOMPUTED_TASKBAR_APPS,
+  appFrameFor,
+  desktopTileGrid,
   formatDesktopClock,
+  readPrecomputed,
+  shouldShowAppFrame,
+  writePrecomputed,
+  type DesktopTilesRecord,
+  type PrefetchProgress,
 } from './precompute';
 
 // Instant pre-drawn AstraOS desktop frame (Afraz precomputation
@@ -20,15 +28,77 @@ export default function PrecomputedDesktop({
   onShowDesktop,
   onToggleSnake,
   snakeOpen,
+  cacheProgress,
 }: {
   stageLabel: string;
   onTerminal: () => void;
   onShowDesktop: () => void;
   onToggleSnake: () => void;
   snakeOpen: boolean;
+  cacheProgress?: PrefetchProgress | null;
 }) {
   const [now, setNow] = useState(() => new Date());
   const [toast, setToast] = useState('');
+  const [openApp, setOpenApp] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const tileCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Pixel tiles: paint cached tiles instantly on repeat opens;
+  // first open slices the rendered frame into IndexedDB tiles.
+  useEffect(() => {
+    let cancelled = false;
+    const root = rootRef.current;
+    const canvas = tileCanvasRef.current;
+    if (!root || !canvas) return;
+    const w = Math.min(root.clientWidth, 1280);
+    const h = Math.min(root.clientHeight, 720);
+    if (w < 100 || h < 100) return;
+    canvas.width = w; canvas.height = h;
+    void (async () => {
+      const cached = await readPrecomputed<DesktopTilesRecord>('desktop-tiles');
+      if (cancelled) return;
+      if (cached && cached.width === w && cached.height === h) {
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        for (const t of cached.tiles) {
+          try {
+            const bmp = await createImageBitmap(t.blob);
+            ctx.drawImage(bmp, t.x, t.y); bmp.close?.();
+          } catch { /* tile is a speedup */ }
+        }
+        return;
+      }
+      // Capture: serialize the bloom SVG, draw, slice to tiles.
+      try {
+        const svg = root.querySelector('svg.precomputed-bloom');
+        if (!svg) return;
+        const text = new XMLSerializer().serializeToString(svg);
+        const img = new Image();
+        const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+        await new Promise<void>((res, rej) => {
+          img.onload = () => res(); img.onerror = () => rej(new Error('svg'));
+          img.src = url;
+        });
+        const full = document.createElement('canvas');
+        full.width = w; full.height = h;
+        full.getContext('2d')?.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        const tiles: DesktopTilesRecord['tiles'] = [];
+        for (const t of desktopTileGrid(w, h)) {
+          const c = document.createElement('canvas');
+          c.width = t.w; c.height = t.h;
+          c.getContext('2d')?.drawImage(full, t.x, t.y, t.w, t.h, 0, 0, t.w, t.h);
+          const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/png'));
+          if (blob) tiles.push({ ...t, blob });
+        }
+        if (!cancelled && tiles.length) {
+          void writePrecomputed('desktop-tiles', {
+            width: w, height: h, tileSize: 256, tiles,
+          } satisfies DesktopTilesRecord);
+        }
+      } catch { /* tiles are a speedup, frame still shows */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 10000);
     return () => clearInterval(t);
@@ -39,16 +109,22 @@ export default function PrecomputedDesktop({
     return () => clearTimeout(t);
   }, [toast]);
   const clock = formatDesktopClock(now);
-  const starting = (label: string) =>
+  const starting = (label: string) => {
+    if (appFrameFor(label)) { setOpenApp(label); return; }
     setToast(`${label} opens when AstraOS finishes starting…`);
+  };
+  const appFrame = shouldShowAppFrame({ selected: openApp, desktopReady: false })
+    ? appFrameFor(openApp!) : null;
 
   return (
     <div
+      ref={rootRef}
       className="precomputed-desktop"
       role="img"
       aria-label="Pre-drawn AstraOS desktop picture while the real desktop starts"
       onClick={() => starting('AstraOS')}
     >
+      <canvas ref={tileCanvasRef} className="precomputed-tiles" aria-hidden="true" />
       {/* Procedural bloom wallpaper, matching guest theme family. */}
       <svg className="precomputed-bloom" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
@@ -97,10 +173,29 @@ export default function PrecomputedDesktop({
         <span className="astraos-boot-spinner precomputed-spinner" aria-hidden="true" />
         <span>
           <strong>Starting AstraOS…</strong>
-          <small>{stageLabel} · {PRECOMPUTED_FRAME_NOTE}</small>
+          <small>{stageLabel} · {PRECOMPUTED_FRAME_NOTE}
+            {cacheProgress && !cacheProgress.done
+              ? ` · Cache ${cacheProgress.percent}% (${cacheProgress.cachedCount}/${cacheProgress.totalCount})`
+              : cacheProgress?.done
+                ? ` · Cache ready ${cacheProgress.percent}%`
+                : ''}</small>
         </span>
       </div>
 
+      {appFrame && (
+        <div className="precomputed-app-frame" role="status"
+          onClick={(e) => e.stopPropagation()}>
+          <div className="precomputed-app-titlebar">
+            <span>{appFrame.glyph} {appFrame.title}</span>
+            <button type="button" aria-label="Close pre-drawn window"
+              onClick={() => setOpenApp(null)}>✕</button>
+          </div>
+          <div className="precomputed-app-body">
+            {appFrame.lines.map((line) => <p key={line}>{line}</p>)}
+            <small>⏳ {PRECOMPUTED_APP_FRAME_NOTE}</small>
+          </div>
+        </div>
+      )}
       {toast && <div className="precomputed-toast" role="status">{toast}</div>}
 
       <div className="precomputed-controls" onClick={(e) => e.stopPropagation()}>

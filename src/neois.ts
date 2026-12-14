@@ -5,8 +5,11 @@
 // WebUSB/WebSerial device info. Email is Alta-alias drafting only
 // (nothing is sent, aliases are never auto-created), checkouts are
 // approval-gated summaries only (nothing is charged), a "body" is
-// pairing + status only (no motors are driven), and the Computer/VM
-// backend is not connected yet — there is no fake desktop.
+// pairing + status only (no motors are driven). Each Neoi has its
+// own virtual computer workspace inside the shared AstraOS guest
+// (src/neoiComputer.ts): commands queue for Afraz approval and
+// never auto-run; no fake desktop.
+import { neoiComputerPromptLines, neoiHomeDir } from './neoiComputer.ts';
 
 export const NEOI_GROQ_MODELS = [
   'qwen/qwen3.8-27b',
@@ -104,11 +107,11 @@ export const NEOI_CAPABILITIES: NeoiCapabilityInfo[] = [
   },
   {
     key: 'computer',
-    label: 'The Computer (VM)',
-    state: 'not-connected',
-    stateLabel: 'Not connected yet',
+    label: 'Headless virtual computer',
+    state: 'approval-gated',
+    stateLabel: 'Headless workspace in AstraOS, approval per command',
     detail:
-      'The Neois do not have a real VM/computer backend yet. The routes are a real browser VM, your own PC, or a free cloud VM. No fake desktop — when it lands, it will be a real machine.',
+      'Each Neoi has its own headless virtual computer inside the shared AstraOS Linux guest (text/serial only — no screen, screenshots, or pixel data; the Neoi sees capped text state): its own home folder, terminal session, files, and command queue. A separate 1GB VM per Neoi is not feasible in browser RAM, so workspaces are isolated in one guest. Commands requested by a Neoi wait for your approval, run over guest serial when AstraOS is booted, and queue honestly when it is not. Destructive, secret, and non-allowlist network commands are hard-blocked.',
   },
 ];
 
@@ -209,7 +212,7 @@ export function starterNeois(ownerId: string): Neoi[] {
       model: 'openai/gpt-oss-20b',
       instructions:
         'Be fast and concrete. Draft emails and checkout summaries when asked, but never claim anything was sent or bought.',
-      capabilities: allCaps(['email', 'checkout']),
+      capabilities: allCaps(['email', 'checkout', 'computer']),
     },
     {
       ...base,
@@ -219,7 +222,7 @@ export function starterNeois(ownerId: string): Neoi[] {
       model: 'animatus',
       instructions:
         'Plan Animatus animations: title, scenes, characters, motion, timing. Animatus is instant code/canvas animation. You plan it here; Afraz creates it in the Animatus window.',
-      capabilities: allCaps(['code']),
+      capabilities: allCaps(['code', 'computer']),
     },
     {
       ...base,
@@ -229,7 +232,7 @@ export function starterNeois(ownerId: string): Neoi[] {
       model: 'grolo',
       instructions:
         'Plan Grolo clips: one prompt, a length of 5, 10, 15 or 20 seconds maximum, and character dialogue spoken in character, never narration. You plan it here; submitting a Grolo job is Afraz\u2019s call because it is slow and uses Kaggle GPU.',
-      capabilities: allCaps([]),
+      capabilities: allCaps(['computer']),
     },
   ];
 }
@@ -433,7 +436,7 @@ export function parseLeadPlanDetailed(
 }
 
 const HONESTY_RULES =
-  'Honesty rules: never claim an email was sent, a checkout was completed, a USB device was controlled, a body moved, or a VM/computer ran anything unless a tool result proves it. Email is draft plus Alta alias only, with Afraz confirming in Alta. Checkouts need Afraz explicit approval and a real payment route. A body is pairing and status only in Phase 1. The Computer VM backend is not connected yet.';
+  'Honesty rules: never claim an email was sent, a checkout was completed, a USB device was controlled, a body moved, or a computer command ran unless a tool result proves it. Email is draft plus Alta alias only, with Afraz confirming in Alta. Checkouts need Afraz explicit approval and a real payment route. A body is pairing and status only in Phase 1. Computer commands only queue for Afraz approval in your own AstraOS workspace; requesting one is not running one.';
 
 export function leadPlanPrompt(task: string, workers: Neoi[]): string {
   const roster = workers
@@ -456,6 +459,9 @@ export function workerPrompt(neoi: Neoi, task: string, subtask: string): string 
     `Team task from Afraz: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
     `Your subtask from the Lead Neoi: ${trimNeoiText(subtask, NEOI_PROMPT_CAPS.subtask)}`,
     'Do your subtask now and reply with the actual result in plain text. Do not call tools. If you write code, put the complete code in one fenced block.',
+    neoi.capabilities.computer
+      ? neoiComputerPromptLines(neoi.name, neoiHomeDir(neoi.id))
+      : '',
     HONESTY_RULES,
   ]
     .filter(Boolean)

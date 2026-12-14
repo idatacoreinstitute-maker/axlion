@@ -6,8 +6,9 @@
 // Capabilities are labelled honestly: code is real, email is draft +
 // Alta only, checkouts need Afraz approval + payment setup, USB is
 // real pairing with device info only, a body is pairing + status
-// only, and the Computer VM backend is not connected yet. No fake
-// desktop, no faked sends, purchases, device control, or movement.
+// only, and each Neoi has its own virtual computer workspace in
+// the shared AstraOS guest (approval per command, queued offline).
+// No fake desktop, no faked sends, purchases, device control, or movement.
 // "Make your own Neoi": Afraz describes a specialty, the code model
 // codes it, preview/test/save, and the custom Neoi runs its specialty
 // code only in a sandboxed iframe (allow-scripts, no
@@ -16,6 +17,13 @@
 // nothing and the neois_run promise always resolves.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { callFunction, load, save, uid, type FileKind, type View } from './lib';
+import NeoiComputers, { neoiComputersKey } from './NeoiComputer';
+import {
+  createNeoiComputer,
+  enqueueNeoiCommand,
+  extractComputerRequests,
+  parseNeoiComputers,
+} from './neoiComputer';
 import {
   MAX_NEOS_PER_RUN,
   NEOI_WORKER_STAGGER_MS,
@@ -277,9 +285,36 @@ async function runNeoisTeam(
                   context: teamTask,
                 })
               : await callNeoi(worker, workerPrompt(worker, teamTask, subtask), 'worker');
+          // Computer requests in worker output queue for Afraz
+          // approval in that Neoi's own workspace — never auto-run.
+          let finalOutput = output;
+          if (worker.capabilities.computer) {
+            const requests = extractComputerRequests(output);
+            if (requests.length) {
+              const key = neoiComputersKey(ownerId);
+              const computers = parseNeoiComputers(
+                load(key, null), ownerId, roster.map((n) => n.id),
+              );
+              let comp = computers[worker.id] ?? createNeoiComputer(worker.id, ownerId);
+              const notes: string[] = [];
+              for (const req of requests) {
+                const enq = enqueueNeoiCommand(comp, {
+                  command: req.command, reason: req.reason, source: 'neoi',
+                });
+                comp = enq.computer;
+                notes.push(
+                  enq.request.status === 'blocked'
+                    ? `Computer command blocked (${enq.request.error}): ${req.command}`
+                    : `Computer command queued for Afraz approval (not run): ${req.command}`,
+                );
+              }
+              save(key, { ...computers, [worker.id]: comp });
+              finalOutput = `${output}\n\n[${notes.join(' ')}]`;
+            }
+          }
           const done: NeoiRunEntry = {
             neoiId: worker.id, name: worker.name, role: worker.role,
-            model: worker.model, subtask, status: 'done', output, source,
+            model: worker.model, subtask, status: 'done', output: finalOutput, source,
           };
           store.updateEntries((prev) => prev.map((e) => (e.neoiId === worker.id ? done : e)));
           return done;
@@ -329,7 +364,8 @@ async function runNeoisTeam(
       note:
         'Neois team run finished: one Lead plan, parallel workers, one synthesis, hard stop. ' +
         'Custom Neois ran sandboxed specialty code on text only. ' +
-        'No email was sent, no checkout was completed, no USB device or body was controlled, and no VM ran. ' +
+        'No email was sent, no checkout was completed, and no USB device or body was controlled. ' +
+        'Any computer commands Neois requested are queued in their own AstraOS workspaces for Afraz approval — none ran. ' +
         'Results are showing in the Neois window.',
     };
   } catch (err) {
@@ -470,7 +506,7 @@ export default function Neois({
       model: 'openai/gpt-oss-20b', instructions: '',
       capabilities: {
         code: true, email: false, checkout: false,
-        usb: false, body: false, computer: false,
+        usb: false, body: false, computer: true,
       },
       body: { kind: 'none' }, enabled: true,
     };
@@ -1280,17 +1316,12 @@ export default function Neois({
         )}
       </section>
 
-      <section className="panel">
-        <h2>The Computer</h2>
-        <span className="badge badge-missing">VM backend not connected yet</span>
-        <p className="muted">
-          The Neois do not have a real computer of their own yet, and there is
-          no fake desktop pretending otherwise. The real routes: a genuine VM
-          running in the browser, your own PC connected to Axlion, or a free
-          cloud VM the Neois control. When one is connected, the team will
-          share that machine — files, terminal, and all.
-        </p>
-      </section>
+      <NeoiComputers
+        ownerId={ownerId}
+        neois={neois}
+        onNotice={onNotice}
+        onOpenView={onOpenView}
+      />
     </div>
   );
 }

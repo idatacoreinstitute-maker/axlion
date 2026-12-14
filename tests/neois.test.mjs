@@ -182,8 +182,9 @@ test('capability honesty labels: real vs gated vs pairing vs not connected', () 
   assert.match(byKey.usb.detail, /sends no commands/);
   assert.equal(byKey.body.state, 'pairing-only');
   assert.match(byKey.body.detail, /does not drive motors/);
-  assert.equal(byKey.computer.state, 'not-connected');
-  assert.match(byKey.computer.detail, /No fake desktop/);
+  assert.equal(byKey.computer.state, 'approval-gated');
+  assert.match(byKey.computer.detail, /own headless virtual computer/);
+  assert.match(byKey.computer.detail, /approval/);
 });
 
 test('usbSupport: iOS Safari exact message, desktop Chrome real', () => {
@@ -238,14 +239,14 @@ test('wiring: Neois deep link after Self-Heal, Alta still no entry', () => {
   assert.match(chat, /name: 'neois_run'/);
   assert.match(chat, /a Neoi, the\n {2}Neois/);
   assert.match(chat, /never auto-created/);
-  assert.match(chat, /no fake desktop/);
+  assert.match(chat, /own headless virtual computer/);
   assert.match(chat, /'selfheal', 'neois', 'maker'/);
 
   const view = readFileSync(new URL('../src/Neois.tsx', import.meta.url), 'utf8');
   assert.match(view, /Connect USB device/);
   assert.match(view, /requestDevice/);
   assert.match(view, /requestPort/);
-  assert.match(view, /VM backend not connected yet/);
+  assert.match(view, /NeoiComputers/);
   assert.match(view, /Save email draft \(not sent\)/);
   assert.match(view, /Prepare checkout summary/);
   assert.ok(!/Axlion Bots/.test(view), 'renamed to Neois everywhere user-facing');

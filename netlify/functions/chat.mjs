@@ -110,10 +110,13 @@ Rules:
   Alta; checkouts are summaries needing his explicit approval plus a
   real payment route — nothing is charged or bought; USB is real
   WebUSB/WebSerial pairing with device info only, no commands sent;
-  a body is pairing and status only, no motors driven; the Computer
-  VM backend is not connected yet and there is no fake desktop. Never
-  claim an email was sent, a checkout completed, a device controlled,
-  a body moved, or a VM ran anything unless a tool result proves it.
+  a body is pairing and status only, no motors driven; each Neoi has
+  its own headless virtual computer inside the shared AstraOS guest
+  (text/serial only, no screen/screenshots/pixel data; isolated home/terminal/files/queue) and computer commands it
+  requests queue for the user approval — they never auto-run and
+  queue honestly while AstraOS is offline. Never claim an email was
+  sent, a checkout completed, a device controlled, a body moved, or
+  a computer command ran unless a tool result proves it.
   Report each Neoi status and failure exactly. Custom-coded Neois
   (Make your own Neoi: the user describes a specialty, the code model
   codes it) run sandboxed specialty code on text only in team runs —
@@ -447,7 +450,7 @@ const TOOLS = [
     function: {
       name: 'neois_run',
       description:
-        'Run the Neois team: an orchestra of models that work together. Opens the Neois window; the Lead Neoi plans and splits the task, worker Neois (Groq models plus Animatus/Grolo specialists) run in parallel, the Lead synthesizes one final answer. One plan, workers, synthesis — hard stop, max 6 Neois, each call uses Groq quota. Honest limits: email is draft + Alta alias only (nothing sent, aliases never auto-created), checkouts need the user explicit approval + payment setup (nothing charged), USB/body is pairing + info only (no commands, no motors), Computer VM backend not connected yet. Custom-coded Neois run sandboxed specialty code on text only (no network/DOM/device/email/checkout from code). Never claim otherwise.',
+        'Run the Neois team: an orchestra of models that work together. Opens the Neois window; the Lead Neoi plans and splits the task, worker Neois (Groq models plus Animatus/Grolo specialists) run in parallel, the Lead synthesizes one final answer. One plan, workers, synthesis — hard stop, max 6 Neois, each call uses Groq quota. Honest limits: email is draft + Alta alias only (nothing sent, aliases never auto-created), checkouts need the user explicit approval + payment setup (nothing charged), USB/body is pairing + info only (no commands, no motors), each Neoi has its own headless virtual computer in AstraOS (text only, no pixels) and requested commands queue for user approval, never auto-run. Custom-coded Neois run sandboxed specialty code on text only (no network/DOM/device/email/checkout from code). Never claim otherwise.',
       parameters: {
         type: 'object',
         properties: {
