@@ -244,6 +244,45 @@ export function mvpMatrix(
   return { mvp: m, camPos };
 }
 
+/** Interleaved triangles (pos3 normal3 color3 alpha1 spec1),
+ * shared by WebGL and WebGPU renderers so both draw the same mesh. */
+export function buildMiniCadTriangles(
+  model: MiniCadModel,
+  offsets: SculptOffsets,
+  level: number,
+  selectedId: string | null,
+): { opaque: Float32Array; transparent: Float32Array } {
+  const opaque: number[] = [];
+  const transparent: number[] = [];
+  for (const part of model.parts) {
+    const mesh = sculptMesh(part.shape, level);
+    const world = partWorldVertices(part, offsets[part.id], level);
+    const normals = computeNormals(world, mesh.faces);
+    const rgb = hexRgb(part.color);
+    const target = part.opacity < 0.98 ? transparent : opaque;
+    const boost = part.id === selectedId ? 1.18 : 1;
+    const specBoost = partSpecBoost(part.label);
+    for (const face of mesh.faces) {
+      for (let t = 1; t + 1 < face.length; t++) {
+        for (const idx of [face[0], face[t], face[t + 1]]) {
+          target.push(
+            world[idx][0], world[idx][1], world[idx][2],
+            normals[idx][0], normals[idx][1], normals[idx][2],
+            Math.min(1, rgb[0] * boost),
+            Math.min(1, rgb[1] * boost),
+            Math.min(1, rgb[2] * boost),
+            part.opacity, specBoost,
+          );
+        }
+      }
+    }
+  }
+  return {
+    opaque: new Float32Array(opaque),
+    transparent: new Float32Array(transparent),
+  };
+}
+
 export class MiniCadWebgl {
   private gl: WebGLRenderingContext;
   private prog: WebGLProgram;
@@ -292,33 +331,9 @@ export class MiniCadWebgl {
       this.drawGroundShadow(model, offsets, level, mvp);
     }
 
-    // Interleaved triangles pos3 normal3 color3 alpha1 spec1,
-    // all parts batched: one opaque draw + one transparent draw.
-    const opaque: number[] = [];
-    const transparent: number[] = [];
-    for (const part of model.parts) {
-      const mesh = sculptMesh(part.shape, level);
-      const world = partWorldVertices(part, offsets[part.id], level);
-      const normals = computeNormals(world, mesh.faces);
-      const rgb = hexRgb(part.color);
-      const target = part.opacity < 0.98 ? transparent : opaque;
-      const boost = part.id === opts.selectedId ? 1.18 : 1;
-      const specBoost = partSpecBoost(part.label);
-      for (const face of mesh.faces) {
-        for (let t = 1; t + 1 < face.length; t++) {
-          for (const idx of [face[0], face[t], face[t + 1]]) {
-            target.push(
-              world[idx][0], world[idx][1], world[idx][2],
-              normals[idx][0], normals[idx][1], normals[idx][2],
-              Math.min(1, rgb[0] * boost),
-              Math.min(1, rgb[1] * boost),
-              Math.min(1, rgb[2] * boost),
-              part.opacity, specBoost,
-            );
-          }
-        }
-      }
-    }
+    const { opaque, transparent } = buildMiniCadTriangles(
+      model, offsets, level, opts.selectedId,
+    );
 
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.prog, 'uMvp'), false, mvp);
@@ -337,10 +352,10 @@ export class MiniCadWebgl {
       mat.detail * (opts.quality?.detailScale ?? 1));
     gl.uniform1f(gl.getUniformLocation(this.prog, 'uWrap'), mat.wrap);
 
-    const draw = (data: number[]) => {
+    const draw = (data: Float32Array) => {
       if (!data.length) return;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
       const stride = 11 * 4;
       const bind = (name: string, size: number, offset: number) => {
         const loc = gl.getAttribLocation(this.prog, name);

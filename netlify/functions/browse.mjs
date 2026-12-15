@@ -30,6 +30,25 @@ import {
   detectOAuthButtons,
 } from '../lib/browse.mjs';
 
+// Trimmed full Chromium (Afraz 2026-12-15): real Chromium engine,
+// bloat off — no extensions/sync/background services/first-run.
+// Autoplay allowed so YouTube actually plays in the head instead
+// of sitting on a poster; audio is muted (screenshot head).
+export const CHROMIUM_TRIM_ARGS = [
+  '--disable-extensions',
+  '--disable-sync',
+  '--disable-background-networking',
+  '--disable-background-timer-throttling',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+  '--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication',
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--mute-audio',
+  '--autoplay-policy=no-user-gesture-required',
+  '--hide-scrollbars',
+];
+
 async function launchBrowser() {
   let puppeteer;
   let chromium;
@@ -52,7 +71,10 @@ async function launchBrowser() {
   }
   chromium.setGraphicsMode = false;
   return puppeteer.launch({
-    args: await puppeteer.defaultArgs({ args: chromium.args, headless: 'shell' }),
+    args: await puppeteer.defaultArgs({
+      args: [...chromium.args, ...CHROMIUM_TRIM_ARGS],
+      headless: 'shell',
+    }),
     defaultViewport: { ...BROWSER_VIEWPORT, deviceScaleFactor: 1 },
     executablePath,
     headless: 'shell',
@@ -86,6 +108,37 @@ async function waitAfterAction(page, beforeUrl, settleMs = 700) {
   await new Promise((r) => setTimeout(r, 250));
 }
 
+// Warm Chromium reuse (Afraz 2026-12-15: no refresh every click,
+// YouTube stable inside the computer): a serverless container
+// cannot hold a truly persistent streaming browser across cold
+// starts, but while the function instance is warm the SAME
+// Chromium process is reused — clicks/types/scrolls no longer pay
+// a cold launch + full reload feel every time. Each request still
+// gets an isolated incognito context (session jar restored into
+// it, server stores nothing), closed after the action. If the
+// browser died, it relaunches once. Honest limit: cold start /
+// new container = fresh launch; no live video stream, the head
+// is still a screenshot per action.
+let warmBrowserPromise = null;
+async function getWarmBrowser() {
+  if (warmBrowserPromise) {
+    try {
+      const browser = await warmBrowserPromise;
+      if (browser.connected) return browser;
+    } catch {
+      // fall through to relaunch
+    }
+    warmBrowserPromise = null;
+  }
+  warmBrowserPromise = launchBrowser();
+  try {
+    return await warmBrowserPromise;
+  } catch (err) {
+    warmBrowserPromise = null;
+    throw err;
+  }
+}
+
 export async function handler(event) {
   if (event.httpMethod !== 'POST') {
     return json(405, { ok: false, error: 'Method not allowed. Use POST.' });
@@ -101,10 +154,11 @@ export async function handler(event) {
   const dnsError = await checkResolvedHost(new URL(request.url).hostname, lookup);
   if (dnsError) return json(400, { ok: false, error: dnsError });
 
-  let browser;
+  let context;
   try {
-    browser = await launchBrowser();
-    const page = await browser.newPage();
+    const browser = await getWarmBrowser();
+    context = await browser.createBrowserContext();
+    const page = await context.newPage();
     page.setDefaultTimeout(20_000);
     page.setDefaultNavigationTimeout(20_000);
 
@@ -157,8 +211,27 @@ export async function handler(event) {
     }
 
     await page.goto(request.url, { waitUntil: 'domcontentloaded' });
-    if (request.waitMs > 0) {
-      await new Promise((r) => setTimeout(r, request.waitMs));
+    // YouTube stability: the player hydrates late and a screenshot
+    // taken at domcontentloaded is a grey poster. Wait for the
+    // video element + a minimum settle on YouTube hosts.
+    const isYouTube = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(
+      new URL(page.url()).hostname,
+    );
+    if (isYouTube) {
+      await page
+        .waitForSelector('video', { timeout: 6_000 })
+        .catch(() => null);
+      await page
+        .evaluate(() => {
+          const v = document.querySelector('video');
+          if (v && v.paused) return v.play().catch(() => null);
+          return null;
+        })
+        .catch(() => null);
+    }
+    const settleMs = isYouTube ? Math.max(request.waitMs, 2_500) : request.waitMs;
+    if (settleMs > 0) {
+      await new Promise((r) => setTimeout(r, settleMs));
     }
     if (request.scrollY > 0) {
       await page.evaluate((y) => window.scrollTo(0, y), request.scrollY);
@@ -307,6 +380,8 @@ export async function handler(event) {
       error: `Headless browser failed: ${err instanceof Error ? err.message : String(err)}`,
     });
   } finally {
-    if (browser) await browser.close().catch(() => null);
+    // Close only this request's isolated context; the warm
+    // Chromium process stays for the next click.
+    if (context) await context.close().catch(() => null);
   }
 }

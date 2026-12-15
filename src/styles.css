@@ -339,6 +339,31 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
    Direct one-touch: tap = click, swipe = scroll, type = type.
    No scroll/type buttons or visible type field. */
 .browser-panel { max-width: 1080px; }
+/* TanStack Router + Query browser shell: tabs + history */
+.browser-tabs {
+  display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;
+  margin: 0.75rem 0 0.25rem;
+}
+.browser-tab {
+  display: inline-flex; align-items: center; gap: 0.15rem;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); padding: 0.15rem 0.3rem 0.15rem 0.7rem;
+  max-width: 220px;
+}
+.browser-tab-active { border-color: var(--accent); background: var(--surface-2); }
+.browser-tab-label {
+  border: none; background: transparent; cursor: pointer; color: inherit;
+  font: inherit; font-size: 0.88rem; padding: 0.2rem 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.browser-tab-close {
+  border: none; background: transparent; cursor: pointer; color: var(--muted);
+  font-size: 1rem; line-height: 1; padding: 0.15rem 0.35rem; border-radius: 999px;
+}
+.browser-tab-close:hover { color: inherit; background: var(--surface-2); }
+.browser-nav-button { padding: 0.3rem 0.65rem; }
+.browser-nav-button:disabled { opacity: 0.4; cursor: default; }
+.browser-tanstack-note { margin: 0.25rem 0 0.75rem; }
 .browser-title { margin: 1.25rem 0 0.6rem; line-height: 1.5; word-break: break-word; }
 .browser-head {
   position: relative;

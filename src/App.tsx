@@ -103,6 +103,23 @@ import {
 } from './selfHeal';
 import { tweenProject, validateSceneSpec } from './animatus';
 import {
+  BrowserTanstackShell,
+  cacheBrowseResult,
+  cachedBrowseResult,
+  navigateBrowserTab,
+} from './browserTanstack';
+import {
+  NEW_TAB_URL,
+  closeBrowserTab,
+  makeBrowserTab,
+  openBrowserTab,
+  pushBrowserHistory,
+  stepBrowserHistory,
+  updateActiveTab,
+  type BrowserHistory,
+  type BrowserTab,
+} from '../shared/browserTabs.mjs';
+import {
   GROLO_WEBP_FPS,
   downloadBlob,
   downloadOriginalMp4,
@@ -291,6 +308,20 @@ export default function App() {
       : 'https://example.com',
   );
   const [browserResult, setBrowserResult] = useState<BrowseResponse | null>(null);
+  // TanStack Router + Query browser shell: tabs + history + cache.
+  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>(() => [
+    makeBrowserTab('tab-1', browserUrl),
+  ]);
+  const [activeBrowserTabId, setActiveBrowserTabId] = useState('tab-1');
+  const activeBrowserTabRef = useRef('tab-1');
+  activeBrowserTabRef.current = activeBrowserTabId;
+  const [browserHistory, setBrowserHistory] = useState<BrowserHistory>({
+    entries: [],
+    index: -1,
+  });
+  const browserHistoryRef = useRef(browserHistory);
+  browserHistoryRef.current = browserHistory;
+  const suppressHistoryRef = useRef(false);
   const [browserLoading, setBrowserLoading] = useState(false);
   const [browserError, setBrowserError] = useState<string | null>(null);
   // No-refresh head: previous screenshot stays under the new one until
@@ -928,6 +959,17 @@ export default function App() {
       }
       browserResultRef.current = data;
       setBrowserResult(data);
+      // TanStack shell: cache snapshot (no session), point the
+      // active tab at this page, push history unless this load IS
+      // a history/tab revisit.
+      cacheBrowseResult(data);
+      setBrowserTabs((prev) =>
+        updateActiveTab(prev, activeBrowserTabRef.current, data.url, data.title),
+      );
+      if (!suppressHistoryRef.current) {
+        setBrowserHistory((prev) => pushBrowserHistory(prev, data.url, data.title));
+      }
+      suppressHistoryRef.current = false;
       setBrowserUrl((current) =>
         nextAddressBarValue(current, data.url, addressEditingRef.current));
       const oauth = detectOAuthProviders(data);
@@ -1017,6 +1059,79 @@ export default function App() {
       scrollY: current.scrollY,
       ...extra,
     });
+  }
+
+  // ---- TanStack browser shell handlers ----
+  function showBrowserSnapshot(data: BrowseResponse) {
+    browserResultRef.current = data;
+    setBrowserResult(data);
+    setBrowserUrl(data.url);
+    setBrowserError(null);
+    browserFocusRef.current = null;
+    resetBrowserTyping();
+  }
+
+  function loadBrowserUrl(url: string) {
+    if (!url || url === NEW_TAB_URL) {
+      browserResultRef.current = null;
+      setBrowserResult(null);
+      setBrowserUrl('');
+      setBrowserError(null);
+      return;
+    }
+    const cached = cachedBrowseResult(url);
+    if (cached) {
+      showBrowserSnapshot(cached);
+      return;
+    }
+    suppressHistoryRef.current = true;
+    void runBrowse({ url, action: 'goto', scrollY: 0 }).catch(() => null);
+  }
+
+  function selectBrowserTab(tabId: string) {
+    const tab = browserTabs.find((t) => t.id === tabId);
+    if (!tab || tabId === activeBrowserTabRef.current) return;
+    setActiveBrowserTabId(tabId);
+    activeBrowserTabRef.current = tabId;
+    loadBrowserUrl(tab.url);
+  }
+
+  function newBrowserTab() {
+    const opened = openBrowserTab(browserTabs, uid());
+    if (!opened.opened || !opened.activeId) {
+      setAltaNotice('Tab limit reached (8). Close a tab first.');
+      return;
+    }
+    setBrowserTabs(opened.tabs);
+    setActiveBrowserTabId(opened.activeId);
+    activeBrowserTabRef.current = opened.activeId;
+    navigateBrowserTab(opened.activeId);
+    loadBrowserUrl(NEW_TAB_URL);
+  }
+
+  function closeBrowserTabById(tabId: string) {
+    const closed = closeBrowserTab(
+      browserTabs,
+      activeBrowserTabRef.current,
+      tabId,
+      uid(),
+    );
+    setBrowserTabs(closed.tabs);
+    if (closed.activeId !== activeBrowserTabRef.current) {
+      setActiveBrowserTabId(closed.activeId);
+      activeBrowserTabRef.current = closed.activeId;
+      navigateBrowserTab(closed.activeId);
+      const tab = closed.tabs.find((t) => t.id === closed.activeId);
+      if (tab) loadBrowserUrl(tab.url);
+    }
+  }
+
+  function stepBrowserHistoryBy(delta: number) {
+    const stepped = stepBrowserHistory(browserHistoryRef.current, delta);
+    if (!stepped.moved || !stepped.entry) return;
+    setBrowserHistory(stepped.history);
+    browserHistoryRef.current = stepped.history;
+    loadBrowserUrl(stepped.entry.url);
   }
 
   function resetBrowserTyping() {
@@ -2662,6 +2777,21 @@ export default function App() {
                 on Sign Up / Log In pages appear in Alta next to the alias route.
                 Clearing the saved session logs you out.
               </p>
+              <BrowserTanstackShell
+                tabs={browserTabs}
+                activeTabId={activeBrowserTabId}
+                canBack={browserHistory.index > 0}
+                canForward={
+                  browserHistory.index >= 0 &&
+                  browserHistory.index < browserHistory.entries.length - 1
+                }
+                loading={browserLoading}
+                onSelectTab={selectBrowserTab}
+                onCloseTab={closeBrowserTabById}
+                onNewTab={newBrowserTab}
+                onBack={() => stepBrowserHistoryBy(-1)}
+                onForward={() => stepBrowserHistoryBy(1)}
+              />
               {(() => {
                 const current = browserResult
                   ? sessionStatusForUrl(sessionJar, browserResult.url)

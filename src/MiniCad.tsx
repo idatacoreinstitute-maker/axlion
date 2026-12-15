@@ -44,6 +44,7 @@ import {
   type MiniCadMaterial,
   type MiniCadQuality,
 } from './minicadWebgl';
+import { MiniCadWebgpu } from './minicadWebgpu';
 
 // MiniCAD 3D window: Google-AR-style preset gallery (Biology + CAD),
 // real orbit viewport (drag/touch rotate, pinch/wheel zoom, pan),
@@ -111,6 +112,11 @@ export default function MiniCad({
   const [quality, setQuality] = useState<MiniCadQuality>('auto');
   const [fps, setFps] = useState(0);
   const [webglOk, setWebglOk] = useState<boolean | null>(null);
+  // WebGPU (Vulkan/Metal/D3D12 underneath — browsers expose no raw
+  // Vulkan) where available, WebGL fallback, canvas last.
+  const [renderer, setRenderer] = useState<'webgpu' | 'webgl' | 'canvas' | null>(null);
+  const webgpuRef = useRef<MiniCadWebgpu | null>(null);
+  const rendererInitRef = useRef(false);
   const [gyroOn, setGyroOn] = useState(false);
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const webglRef = useRef<MiniCadWebgl | null>(null);
@@ -170,31 +176,55 @@ export default function MiniCad({
     return () => cancelAnimationFrame(raf);
   }, [autoRotate]);
 
-  // Real WebGL viewport; canvas painter below is fallback + labels.
+  // WebGPU viewport where available, WebGL fallback; canvas
+  // painter below is last fallback + labels. Init is async
+  // (adapter/device), checked before taking the canvas context
+  // so the WebGL fallback stays open on the same canvas.
   useEffect(() => {
     const canvas = glCanvasRef.current;
-    if (!canvas) return;
-    if (!webglRef.current) {
+    if (!canvas || rendererInitRef.current) return;
+    rendererInitRef.current = true;
+    void (async () => {
+      const gpu = await MiniCadWebgpu.create(canvas);
+      if (gpu) {
+        webgpuRef.current = gpu;
+        setRenderer('webgpu');
+        setWebglOk(true);
+        return;
+      }
       const gl = detectWebgl(canvas);
       if (!gl) {
+        setRenderer('canvas');
         setWebglOk(false);
         return;
       }
       try {
         webglRef.current = new MiniCadWebgl(gl);
+        setRenderer('webgl');
         setWebglOk(true);
       } catch {
+        setRenderer('canvas');
         setWebglOk(false);
-        return;
       }
-    }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!renderer || renderer === 'canvas') return;
     const isMobile = Math.min(window.innerWidth, window.innerHeight) < 820;
     const q = qualitySettings(quality, fps, isMobile);
-    webglRef.current.render(model, offsets, camera, size.width, size.height, {
-      wireframe, wireframeOverlay: wireOverlay, showGrid, selectedId,
-      material, level: Math.min(subdivideLevel, q.levelCap), quality: q,
-    });
-  }, [model, offsets, camera, size, wireframe, wireOverlay, showGrid, selectedId, material, subdivideLevel, quality, fps]);
+    const level = Math.min(subdivideLevel, q.levelCap);
+    if (renderer === 'webgpu' && webgpuRef.current) {
+      webgpuRef.current.render(model, offsets, camera, size.width, size.height, {
+        selectedId, level, dprCap: q.dprCap,
+      });
+    } else if (webglRef.current) {
+      webglRef.current.render(model, offsets, camera, size.width, size.height, {
+        wireframe, wireframeOverlay: wireOverlay, showGrid, selectedId,
+        material, level, quality: q,
+      });
+    }
+  }, [renderer, model, offsets, camera, size, wireframe, wireOverlay, showGrid, selectedId, material, subdivideLevel, quality, fps]);
 
   // Adaptive quality: sample fps while animating/sculpting.
   useEffect(() => {
@@ -771,9 +801,13 @@ export default function MiniCad({
             Fullscreen
           </button>
           <span className="muted small">
-            {webglOk === false
-              ? 'WebGL unavailable — canvas fallback renderer.'
-              : 'Real WebGL 3D.'}
+            {renderer === 'webgpu'
+              ? 'Real WebGPU 3D (Vulkan/Metal underneath).'
+              : renderer === 'webgl'
+                ? 'Real WebGL 3D (WebGPU unavailable here).'
+                : renderer === 'canvas'
+                  ? 'GPU unavailable — canvas fallback renderer.'
+                  : 'Starting 3D renderer…'}
           </span>
         </div>
         {sculptOn && (

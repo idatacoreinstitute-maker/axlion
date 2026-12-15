@@ -136,7 +136,8 @@ test('webgl fallback detection is a pure honest gate', () => {
   assert.equal(webglAvailable({ hasCanvas: true, context: {} }), true);
   assert.equal(webglAvailable({ hasCanvas: true, context: null }), false);
   assert.equal(webglAvailable({ hasCanvas: false, context: {} }), false);
-  assert.match(component, /WebGL unavailable — canvas fallback renderer/);
+  assert.match(component, /GPU unavailable — canvas fallback renderer/);
+  assert.match(component, /Real WebGPU 3D/);
   assert.match(component, /detectWebgl/);
   assert.match(webgl, /getContext|WebGLRenderingContext|createShader/);
 });

@@ -133,6 +133,21 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 
 ## Browser: Alta controlled login browser
 
+**TanStack shell (2026-12-15):** Afraz asked for TanStack Start for
+the browser inside Axlion/AstraOS, keeping the main app React.
+Honest limit: TanStack Start is a full-stack web framework
+(routing/SSR/server functions), not a browser engine — it cannot
+run inside the Alpine guest or replace Epiphany there, and
+migrating Axlion to Start would replace the Vite+React+Vercel-API
+setup Afraz chose to keep. What is integrated instead is the
+TanStack stack Start is built on, powering the Browser panel the
+AstraOS desktop icon opens (`?app=browser`): **TanStack Router**
+(memory history + validated `?tab=` search state) and **TanStack
+Query** (cached page snapshots, session jar stripped, so switching
+back to a tab is instant). Tabs (max 8), back/forward history, and
+the page cache are real; page rendering stays server Chromium and
+Epiphany inside the guest is unchanged.
+
 The AI has a headless browser; Afraz sees the head. Directive changed
 2026-12-13 after testing: the accountless browser could not log in, so
 this is now an **Alta controlled login browser** — sessions persist so
@@ -173,6 +188,26 @@ and address-bar typing survive swaps, duplicate taps and wheel ticks
 coalesce). Server-side, a click no longer waits out a 5s navigation
 timeout when it does not navigate.
 
+**No-refresh / YouTube / trimmed Chromium (2026-12-15):** clicks
+swap the screenshot in place (previous frame stays under the new
+one); the server reuses one warm Chromium process per function
+instance with an isolated incognito context per request (session
+jar restored into it, server stores nothing), trimmed with
+bloat-off flags (extensions/sync/background services off, autoplay
+allowed, muted). YouTube hosts wait for the `<video>` element,
+start playback, and settle at least 2.5s so the head shows the
+playing video, not a grey poster. Honest limits: serverless cold
+starts still relaunch Chromium, and the head is a screenshot per
+action — not a live video stream; a truly persistent streaming
+browser would need an always-on host.
+
+**WebGPU rendering (2026-12-15):** MiniCAD renders with real
+WebGPU (WGSL, GPU buffers, depth texture) where the device
+supports it — WebGPU is the web API over Vulkan/Metal/D3D12;
+browsers expose no raw Vulkan, so no fake Vulkan claim. WebGL is
+the fallback, canvas painter last; the UI label names the
+renderer that actually ran. WebGPU path currently skips
+wireframe/grid/shadow/material extras the WebGL path has.
 **OAuth PLUS Alta:** OAuth buttons detected on a Sign Up/Log In page
 (Continue with Google/GitHub/Apple/…) appear in the Alta picker next
 to the alias route. Picking one opens the provider sign-in inside the
