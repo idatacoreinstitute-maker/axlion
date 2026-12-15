@@ -603,7 +603,7 @@ export async function executeToolCall(state, neoiId, tool, args, deps = {}) {
         return {
           state: next, sent: false,
           output: `Email NOT sent to ${a.to} ("${a.subject}") — no email provider configured ` +
-            'on the server yet (BREVO_API_KEY + NEOI_EMAIL_FROM, or RESEND_API_KEY, in Vercel env). ' +
+            'on the server yet (BREVO_API_KEY + NEOI_EMAIL_FROM, or MAILJET_API_KEY + MAILJET_SECRET_KEY + NEOI_EMAIL_FROM, or RESEND_API_KEY, in Vercel env). ' +
             (saved ? 'Draft saved as fallback.' : 'Draft limit reached, draft not saved.'),
         };
       }

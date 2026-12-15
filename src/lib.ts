@@ -69,6 +69,10 @@ export interface Chat {
   ownerId?: string;
   title: string;
   createdAt: number;
+  /** Pinned to the top of the chat list. Local-only for now: the
+   * Supabase chats table has no pinned column yet, so pins persist
+   * on this device and do not sync. */
+  pinned?: boolean;
   messages: DisplayMessage[];
   api: ApiMessage[];
 }
@@ -854,4 +858,50 @@ export function mergeOwnedById<T extends { id: string; ownerId?: string }>(
     byId.set(item.id, item);
   }
   return [...byId.values()];
+}
+
+// ---------- Chat basics: rename + search (basics audit 2026-12-15) ----------
+// Rename goes through the same setChats path as every other chat
+// mutation, so it persists locally and syncs to Supabase like the
+// rest. Search is a pure filter over the already-visible chats.
+
+/** Rename one chat by id. Blank titles keep the old title. */
+export function renameChatById<T extends { id: string; title: string }>(
+  items: T[],
+  id: string,
+  title: string,
+): T[] {
+  const clean = title.trim().slice(0, 120);
+  if (!clean) return items;
+  return items.map((item) => (item.id === id ? { ...item, title: clean } : item));
+}
+
+/** Filter chats by title or message text (case-insensitive). */
+export function searchChats<T extends { title: string; messages?: { content: string }[] }>(
+  items: T[],
+  query: string,
+): T[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return items;
+  return items.filter(
+    (item) =>
+      item.title.toLowerCase().includes(needle) ||
+      (item.messages ?? []).some((m) => m.content.toLowerCase().includes(needle)),
+  );
+}
+
+/** Toggle one chat's pinned flag. Unknown id returns the list as-is. */
+export function togglePinChatById<T extends { id: string; pinned?: boolean }>(
+  items: T[],
+  id: string,
+): T[] {
+  if (!items.some((item) => item.id === id)) return items;
+  return items.map((item) =>
+    item.id === id ? { ...item, pinned: !item.pinned } : item,
+  );
+}
+
+/** Pinned chats first, original order kept inside each group. */
+export function sortChatsPinnedFirst<T extends { pinned?: boolean }>(items: T[]): T[] {
+  return [...items.filter((i) => i.pinned), ...items.filter((i) => !i.pinned)];
 }

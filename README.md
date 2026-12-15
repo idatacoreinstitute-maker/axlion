@@ -427,10 +427,12 @@ that stays Afraz's call.
   (free 300/day, no card; verify one sender address, no domain
   purchase) with env `BREVO_API_KEY` + `NEOI_EMAIL_FROM` (the
   verified sender, e.g. museisabot@muse.ai) in **Vercel** env,
-  or **Resend** alternate (free 100/day; without a verified
+  or **Mailjet** alternate (free tier, no phone/card seen at
+  signup; validated single sender) with `MAILJET_API_KEY` +
+  `MAILJET_SECRET_KEY` + `NEOI_EMAIL_FROM`, or **Resend** alternate (free 100/day; without a verified
   domain its `onboarding@resend.dev` test sender only delivers
   to the Resend account email) with `RESEND_API_KEY`.
-  Optional: `NEOI_EMAIL_PROVIDER=brevo|resend`,
+  Optional: `NEOI_EMAIL_PROVIDER=brevo|mailjet|resend`,
   `NEOI_EMAIL_FROM_NAME`. Keys never go in frontend/repo/chat.
   Provider env missing = approved `email.send` saves a draft
   and reports NOT sent; provider error = job failed + draft

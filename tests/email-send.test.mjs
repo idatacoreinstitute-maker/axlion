@@ -72,12 +72,16 @@ test('provider failure: job failed, draft preserved, exact error', async () => {
 });
 
 test('config: Brevo primary, Resend alternate, missing names only', () => {
-  assert.deepEqual(emailSendConfig({}).missing, ['BREVO_API_KEY (or RESEND_API_KEY)']);
+  assert.deepEqual(emailSendConfig({}).missing, ['BREVO_API_KEY (or MAILJET_API_KEY + MAILJET_SECRET_KEY, or RESEND_API_KEY)']);
   assert.equal(emailSendConfig({ BREVO_API_KEY: 'x' }).configured, false);
   assert.deepEqual(emailSendConfig({ BREVO_API_KEY: 'x' }).missing, ['NEOI_EMAIL_FROM']);
   const brevo = emailSendConfig({ BREVO_API_KEY: 'x', NEOI_EMAIL_FROM: 'museisabot@muse.ai', RESEND_API_KEY: 'y' });
   assert.equal(brevo.provider, 'brevo');
   assert.equal(brevo.configured, true);
+  const mailjet = emailSendConfig({ MAILJET_API_KEY: 'k', MAILJET_SECRET_KEY: 's', NEOI_EMAIL_FROM: 'idatacoreinstitute@gmail.com', RESEND_API_KEY: 'y' });
+  assert.equal(mailjet.provider, 'mailjet');
+  assert.equal(mailjet.configured, true);
+  assert.deepEqual(emailSendConfig({ MAILJET_API_KEY: 'k' }).missing, ['MAILJET_SECRET_KEY', 'NEOI_EMAIL_FROM']);
   const resend = emailSendConfig({ RESEND_API_KEY: 'y' });
   assert.equal(resend.provider, 'resend');
   assert.equal(resend.configured, true);
@@ -132,4 +136,35 @@ test('status reports email env names, never values', async () => {
   assert.equal(data.emailConfigured, true);
   assert.equal(data.emailProvider, 'brevo');
   assert.ok(!res.body.includes('secret-value'));
+});
+
+test('Mailjet request shape + exact provider error (mock fetch, no real send)', async () => {
+  let seen;
+  const env = { MAILJET_API_KEY: 'mj-key', MAILJET_SECRET_KEY: 'mj-secret', NEOI_EMAIL_FROM: 'idatacoreinstitute@gmail.com' };
+  const out = await sendNeoiEmail(env, msg, {
+    fetchImpl: async (url, init) => {
+      seen = { url, init };
+      return { ok: true, status: 200, text: async () => JSON.stringify({
+        Messages: [{ Status: 'success', To: [{ Email: msg.to, MessageUUID: 'uuid-1', MessageID: 123 }] }],
+      }) };
+    },
+  });
+  assert.equal(seen.url, 'https://api.mailjet.com/v3.1/send');
+  assert.equal(seen.init.headers.authorization,
+    `Basic ${Buffer.from('mj-key:mj-secret').toString('base64')}`);
+  const body = JSON.parse(seen.init.body);
+  assert.equal(body.Messages[0].From.Email, 'idatacoreinstitute@gmail.com');
+  assert.equal(body.Messages[0].To[0].Email, msg.to);
+  assert.equal(body.Messages[0].TextPart, msg.body);
+  assert.deepEqual(out, { provider: 'mailjet', messageId: 'uuid-1' });
+  await assert.rejects(
+    sendNeoiEmail(env, msg, {
+      fetchImpl: async () => ({
+        ok: false, status: 401,
+        text: async () => JSON.stringify({ Messages: [{ Status: 'error',
+          Errors: [{ ErrorMessage: 'API key authentication failed' }] }] }),
+      }),
+    }),
+    /Mailjet send failed \(HTTP 401\): API key authentication failed/,
+  );
 });

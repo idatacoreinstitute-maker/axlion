@@ -8,6 +8,10 @@ import {
   filterDeletedById,
   mergeOwnedById,
   removeChatById,
+  renameChatById,
+  searchChats,
+  sortChatsPinnedFirst,
+  togglePinChatById,
   altaPageKind,
   clearSessionForUrl,
   identityCookieValue,
@@ -57,6 +61,7 @@ import {
   type BrowseResponse,
   type OAuthProviderOption,
   type Chat,
+  type DisplayMessage,
   type GroloJob,
   type GroqModel,
   type Preferences,
@@ -159,6 +164,12 @@ export default function App() {
   const deletedChatIdsRef = useRef(deletedChatIds);
   deletedChatIdsRef.current = deletedChatIds;
   const [deletingChatId, setDeletingChatId] = useState<string | null>(null);
+  // Chat basics: search filter, inline rename, per-message copy.
+  const [chatSearch, setChatSearch] = useState('');
+  const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const copiedMessageTimerRef = useRef<number | null>(null);
   const syncInFlightRef = useRef<Promise<unknown> | null>(null);
   const [files, setFiles] = useState<AxlionFile[]>(() => load('files', []));
   const [jobs, setJobs] = useState<GroloJob[]>(() => load('jobs', []));
@@ -504,6 +515,7 @@ export default function App() {
   // Owner-scoped views: chats/files/jobs belong to an owner, and only
   // the current owner's are shown.
   const visibleChats = filterDeletedById(scopeToOwner(chats, profile.ownerId), deletedChatIds);
+  const filteredChats = sortChatsPinnedFirst(searchChats(visibleChats, chatSearch));
   const visibleFiles = scopeToOwner(files, profile.ownerId);
   const visibleJobs = scopeToOwner(jobs, profile.ownerId);
   const activeChat = visibleChats.find((c) => c.id === activeChatId) ?? null;
@@ -583,6 +595,40 @@ export default function App() {
     } finally {
       setDeletingChatId(null);
     }
+  }
+
+  // Rename a chat inline in the list. Goes through setChats like
+  // every other chat mutation, so it saves locally and syncs to
+  // Supabase the same way. Blank draft keeps the old title.
+  function startRenameChat(chat: Chat) {
+    setRenamingChatId(chat.id);
+    setRenameDraft(chat.title);
+  }
+
+  function commitRenameChat() {
+    if (!renamingChatId) return;
+    const id = renamingChatId;
+    setRenamingChatId(null);
+    setChats((prev) => renameChatById(prev, id, renameDraft));
+  }
+
+  // Copy one message's text, with brief "Copied" feedback on the
+  // button. Honest notice if the clipboard is unavailable.
+  async function copyMessage(message: DisplayMessage) {
+    try {
+      await navigator.clipboard.writeText(message.content);
+    } catch {
+      setNotice('Copy failed — the clipboard is unavailable in this browser.');
+      return;
+    }
+    setCopiedMessageId(message.id);
+    if (copiedMessageTimerRef.current) {
+      window.clearTimeout(copiedMessageTimerRef.current);
+    }
+    copiedMessageTimerRef.current = window.setTimeout(() => {
+      setCopiedMessageId(null);
+      copiedMessageTimerRef.current = null;
+    }, 1500);
   }
 
   // ---------- Grolo queue (one at a time, dedupe identical prompts) ----------
@@ -3212,32 +3258,79 @@ export default function App() {
         </button>
 
         <div className="side-label">Chats</div>
+        <input
+          className="chat-search"
+          type="search"
+          value={chatSearch}
+          onChange={(e) => setChatSearch(e.target.value)}
+          placeholder="Search chats"
+          aria-label="Search chats"
+        />
         <nav className="history">
           {visibleChats.length === 0 && <p className="side-empty">No chats yet. Start one above.</p>}
-          {visibleChats.map((c) => (
+          {visibleChats.length > 0 && filteredChats.length === 0 && (
+            <p className="side-empty">No chats match “{chatSearch.trim()}”.</p>
+          )}
+          {filteredChats.map((c) => (
             <div
               key={c.id}
               className={`history-row ${c.id === activeChatId && view === 'comms' ? 'active' : ''}`}
             >
-              <button
-                className="history-item"
-                onClick={() => {
-                  setActiveChatId(c.id);
-                  go('comms');
-                }}
-              >
-                {c.title}
-              </button>
-              <button
-                type="button"
-                className="history-delete"
-                aria-label={`Delete chat ${c.title}`}
-                title="Delete chat"
-                disabled={deletingChatId === c.id}
-                onClick={() => void deleteChat(c)}
-              >
-                ×
-              </button>
+              {renamingChatId === c.id ? (
+                <input
+                  className="history-rename-input"
+                  value={renameDraft}
+                  autoFocus
+                  aria-label={`Rename chat ${c.title}`}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onBlur={commitRenameChat}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitRenameChat();
+                    if (e.key === 'Escape') setRenamingChatId(null);
+                  }}
+                />
+              ) : (
+                <>
+                  <button
+                    className="history-item"
+                    onClick={() => {
+                      setActiveChatId(c.id);
+                      go('comms');
+                    }}
+                  >
+                    {c.title}
+                  </button>
+                  <button
+                    type="button"
+                    className={`history-pin ${c.pinned ? 'pinned' : ''}`}
+                    aria-label={`${c.pinned ? 'Unpin' : 'Pin'} chat ${c.title}`}
+                    aria-pressed={!!c.pinned}
+                    title={c.pinned ? 'Unpin chat' : 'Pin chat'}
+                    onClick={() => setChats((prev) => togglePinChatById(prev, c.id))}
+                  >
+                    ⚑
+                  </button>
+                  <button
+                    type="button"
+                    className="history-rename"
+                    aria-label={`Rename chat ${c.title}`}
+                    title="Rename chat"
+                    onClick={() => startRenameChat(c)}
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    className="history-delete"
+                    aria-label={`Delete chat ${c.title}`}
+                    title="Delete chat"
+                    disabled={deletingChatId === c.id}
+                    onClick={() => void deleteChat(c)}
+                  >
+                    ×
+                  </button>
+                </>
+              )}
             </div>
           ))}
         </nav>
@@ -3332,9 +3425,19 @@ export default function App() {
                     {m.role === 'tool' ? (
                       <span className="tool-chip">{m.content}</span>
                     ) : (
-                      <div className="bubble">
-                        {m.content}
-                        {m.providerLabel && <div className="provider-label">via {m.providerLabel} (Groq fallback)</div>}
+                      <div className="message-main">
+                        <div className="bubble">
+                          {m.content}
+                          {m.providerLabel && <div className="provider-label">via {m.providerLabel} (Groq fallback)</div>}
+                        </div>
+                        <button
+                          type="button"
+                          className={`message-copy${copiedMessageId === m.id ? ' copied' : ''}`}
+                          aria-label="Copy message"
+                          onClick={() => void copyMessage(m)}
+                        >
+                          {copiedMessageId === m.id ? 'Copied' : 'Copy'}
+                        </button>
                       </div>
                     )}
                   </div>
