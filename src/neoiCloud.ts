@@ -39,6 +39,10 @@ export interface NeoiCloudStatus {
   mode: string;
   cloudConfigured: boolean;
   runnerConfigured: boolean;
+  runnerMissingEnv?: string[];
+  emailConfigured?: boolean;
+  emailProvider?: string | null;
+  emailMissingEnv?: string[];
   runnerWakeNote: string;
 }
 
@@ -49,6 +53,7 @@ export interface NeoiCloudResponse {
   reason?: string;
   wakeNote?: string;
   output?: string;
+  sent?: boolean | null;
 }
 
 export function neoiCloudLocalKey(ownerId: string): string {
@@ -178,13 +183,29 @@ export async function approveFamilyJob(
   }
   // Web tools in local mode run through the gated server route
   // (SSRF guard server-side); files/text/draft run locally.
-  if (approved.job.tool === 'web.search' || approved.job.tool === 'web.fetch') {
+  if (approved.job.tool === 'web.search' || approved.job.tool === 'web.fetch' || approved.job.tool === 'email.send') {
     try {
       const res = await cloudCall({
         action: 'tool', tool: approved.job.tool,
         neoiId: approved.job.neoiId, args: approved.job.args,
       });
-      const done = completeApprovedJob(approved.state, jobId, res.output ?? '');
+      let baseState = approved.state;
+      if (approved.job.tool === 'email.send' && res.sent === false) {
+        // Provider env missing: keep an honest local draft.
+        const drafted = await executeApprovedJob(
+          { ...approved.state, jobs: approved.state.jobs.map((j) =>
+            j.id === jobId ? { ...j, tool: 'email.draft' } : j) },
+          jobId,
+        );
+        if (!('error' in drafted)) {
+          baseState = {
+            ...drafted.state,
+            jobs: drafted.state.jobs.map((j) =>
+              j.id === jobId ? { ...j, tool: 'email.send', status: 'approved' } : j),
+          };
+        }
+      }
+      const done = completeApprovedJob(baseState, jobId, res.output ?? '');
       if ('error' in done) throw new Error(done.error);
       saveLocalFamilyComputer(ownerId, done.state);
       return done;

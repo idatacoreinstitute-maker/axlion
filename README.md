@@ -399,7 +399,8 @@ that stays Afraz's call.
   demand — honestly not a resident VM. Jobs are allowlisted tool
   calls only (`files.list/read/write/delete` jailed to home or
   shared, `web.search`, `web.fetch` SSRF-guarded with redirect
-  re-validation, `email.draft` Alta draft-only, `text.transform`,
+  re-validation, `email.draft` Alta draft-only, `email.send` real send (approved
+  jobs only, see below), `text.transform`,
   `computer.status`) — **no raw shell, ever** — and every job waits
   for Afraz Approve/Reject, with an audit log. Signed out or
   Supabase env missing = honest local fallback on this device
@@ -421,6 +422,19 @@ that stays Afraz's call.
   and redeploy; (3) sign in under Settings so cloud mode turns
   on; (4) optional Render blueprint deploy + set its two env
   values in the Render dashboard. No card, no payment.
+  **Real email send:** an approved `email.send` job really sends
+  through a free provider, server-side only — **Brevo** primary
+  (free 300/day, no card; verify one sender address, no domain
+  purchase) with env `BREVO_API_KEY` + `NEOI_EMAIL_FROM` (the
+  verified sender, e.g. museisabot@muse.ai) in **Vercel** env,
+  or **Resend** alternate (free 100/day; without a verified
+  domain its `onboarding@resend.dev` test sender only delivers
+  to the Resend account email) with `RESEND_API_KEY`.
+  Optional: `NEOI_EMAIL_PROVIDER=brevo|resend`,
+  `NEOI_EMAIL_FROM_NAME`. Keys never go in frontend/repo/chat.
+  Provider env missing = approved `email.send` saves a draft
+  and reports NOT sent; provider error = job failed + draft
+  saved. Nothing sends without Afraz Approve on that exact job.
 - **Empty roster, max 12, Webi first.** The Neois section starts
   empty with only a Create button (no starter bots seeded; stored
   starters from older builds are archived, not deleted, and can

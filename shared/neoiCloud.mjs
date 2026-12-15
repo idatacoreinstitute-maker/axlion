@@ -52,6 +52,7 @@ export const NEOI_CLOUD_TOOLS = {
   'web.search': { label: 'Web search', runner: true },
   'web.fetch': { label: 'Fetch web page (text)', runner: true },
   'email.draft': { label: 'Email draft (Alta)', runner: false },
+  'email.send': { label: 'Send email (real, approval required)', runner: false },
   'text.transform': { label: 'Text transform', runner: true },
   'computer.status': { label: 'Computer status', runner: false },
 };
@@ -194,14 +195,15 @@ export function validateToolCall(neoiId, tool, args = {}) {
       if (checked.error) return checked;
       return { tool, args: { url: checked.url } };
     }
-    case 'email.draft': {
+    case 'email.draft':
+    case 'email.send': {
       const to = str(a.to, 200).trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-        return { error: `Email draft recipient "${to}" is not a valid email address.` };
+        return { error: `Email recipient "${to}" is not a valid email address.` };
       }
       const subject = str(a.subject, 200).trim();
       const body = str(a.body, 8000);
-      if (!subject || !body.trim()) return { error: 'Email draft needs a subject and body.' };
+      if (!subject || !body.trim()) return { error: 'Email needs a subject and body.' };
       return { tool, args: { to, subject, body } };
     }
     case 'text.transform': {
@@ -582,6 +584,45 @@ export async function executeToolCall(state, neoiId, tool, args, deps = {}) {
           'Send through Alta with Afraz confirming the exact recipient and text.',
       };
     }
+    case 'email.send': {
+      // Real send only through the server-injected provider
+      // (deps.sendEmail, Vercel env key). No provider -> honest
+      // draft fallback, never a faked send. This tool only runs
+      // inside an Afraz-approved job (executeApprovedJob).
+      const saveDraft = () => {
+        if (next.drafts.length >= NEOI_CLOUD_MAX_DRAFTS) return false;
+        next.drafts = [...next.drafts, {
+          id: neoiCloudId('draft', now), neoiId,
+          to: a.to, subject: a.subject, body: a.body,
+          status: 'draft', createdAt: now,
+        }];
+        return true;
+      };
+      if (typeof deps.sendEmail !== 'function') {
+        const saved = saveDraft();
+        return {
+          state: next, sent: false,
+          output: `Email NOT sent to ${a.to} ("${a.subject}") — no email provider configured ` +
+            'on the server yet (BREVO_API_KEY + NEOI_EMAIL_FROM, or RESEND_API_KEY, in Vercel env). ' +
+            (saved ? 'Draft saved as fallback.' : 'Draft limit reached, draft not saved.'),
+        };
+      }
+      try {
+        const sent = await deps.sendEmail({ to: a.to, subject: a.subject, body: a.body });
+        return {
+          state: next, sent: true,
+          output: `Email sent to ${a.to} ("${a.subject}") via ${sent?.provider ?? 'provider'}` +
+            (sent?.messageId ? `, message id ${sent.messageId}` : '') + '.',
+        };
+      } catch (err) {
+        const saved = saveDraft();
+        const failure = new Error(
+          `Email NOT sent to ${a.to}: ${err?.message || err}` +
+          (saved ? ' Draft saved as fallback.' : ''));
+        failure.state = next;
+        throw failure;
+      }
+    }
     case 'text.transform':
       return { state: next, output: capCloudOutput(transformText(a.op, a.text)) };
     case 'computer.status': {
@@ -626,7 +667,7 @@ export async function executeApprovedJob(state, jobId, deps = {}) {
     return { state: next, job: next.jobs.find((j) => j.id === jobId) };
   } catch (err) {
     const message = capCloudOutput(err?.message || String(err), 1000);
-    next = transitionJob(next, jobId, ['running'],
+    next = transitionJob(err?.state ?? next, jobId, ['running'],
       { status: 'failed', error: message },
       'route1', 'job.failed', `${job.tool} failed: ${message.slice(0, 200)}`, now).state;
     return { state: next, job: next.jobs.find((j) => j.id === jobId) };

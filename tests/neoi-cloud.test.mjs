@@ -57,11 +57,11 @@ test('shared computer: empty roster, Webi first, max 12 enforced', () => {
 });
 
 test('allowlist only: raw shell and unknown tools rejected exactly', () => {
-  for (const tool of ['shell', 'exec', 'bash', 'code.run', 'email.send']) {
+  for (const tool of ['shell', 'exec', 'bash', 'code.run', 'email.blast']) {
     assert.match(validateToolCall('webi', tool, {}).error, /not allowlisted/);
   }
   assert.deepEqual(Object.keys(NEOI_CLOUD_TOOLS).sort(), [
-    'computer.status', 'email.draft', 'files.delete', 'files.list',
+    'computer.status', 'email.draft', 'email.send', 'files.delete', 'files.list',
     'files.read', 'files.write', 'text.transform', 'web.fetch', 'web.search',
   ]);
 });
@@ -308,6 +308,21 @@ const event = (body, headers = {}) => ({
 test('handler: status + local fallback honesty without env/sign-in', async () => {
   const status = await handleNeoiCloud(event({ action: 'status' }), {});
   assert.equal(JSON.parse(status.body).mode, 'local-fallback');
+  assert.deepEqual(JSON.parse(status.body).runnerMissingEnv, [
+    'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY',
+    'NEOI_OWNER_USER_ID', 'NEOI_RUNNER_TOKEN',
+  ]);
+  // Public VITE_* Supabase values count server-side, so the only
+  // names left are the genuinely server-only ones.
+  const viteOnly = await handleNeoiCloud(event({ action: 'status' }), {
+    VITE_SUPABASE_URL: 'https://example.supabase.co',
+    VITE_SUPABASE_ANON_KEY: 'fake-publishable-key',
+  });
+  const viteBody = JSON.parse(viteOnly.body);
+  assert.equal(viteBody.cloudConfigured, true);
+  assert.deepEqual(viteBody.runnerMissingEnv, [
+    'SUPABASE_SERVICE_ROLE_KEY', 'NEOI_OWNER_USER_ID', 'NEOI_RUNNER_TOKEN',
+  ]);
   const noEnv = await handleNeoiCloud(event({ action: 'state' }), {});
   assert.equal(JSON.parse(noEnv.body).mode, 'local-fallback');
   assert.match(JSON.parse(noEnv.body).reason, /SUPABASE_URL/);

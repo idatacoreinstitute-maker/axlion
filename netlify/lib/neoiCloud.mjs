@@ -25,6 +25,7 @@
 // (accessGate in the function wrapper). Runner actions use the
 // runner token instead — the runner never knows Afraz's code.
 import { json, parseBody, codesEqual } from './shared.mjs';
+import { emailSendConfig, sendNeoiEmail } from './emailSend.mjs';
 import {
   NEOI_CLOUD_NOTE,
   NEOI_CLOUD_PROFILE,
@@ -49,13 +50,29 @@ export const NEOI_CLOUD_TABLES = [
 
 export function neoiCloudConfig(env = process.env) {
   return {
-    supabaseUrl: (env.SUPABASE_URL || '').replace(/\/$/, ''),
-    supabaseAnonKey: env.SUPABASE_ANON_KEY || '',
+    // The public Supabase URL + anon/publishable key already live
+    // in Vercel as VITE_* for the browser; reuse them server-side
+    // so nobody has to paste the same values twice. The
+    // service-role key has no VITE_ twin and never gets one.
+    supabaseUrl: (env.SUPABASE_URL || env.VITE_SUPABASE_URL || '')
+      .replace(/\/$/, ''),
+    supabaseAnonKey: env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || '',
     serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY || '',
     ownerUserId: env.NEOI_OWNER_USER_ID || '',
     runnerToken: env.NEOI_RUNNER_TOKEN || '',
     runnerUrl: (env.NEOI_RUNNER_URL || '').replace(/\/$/, ''),
   };
+}
+
+/** Env names still missing for the runner lane (names only). */
+export function runnerMissingEnv(cfg) {
+  const missing = [];
+  if (!cfg.supabaseUrl) missing.push('SUPABASE_URL');
+  if (!cfg.supabaseAnonKey) missing.push('SUPABASE_ANON_KEY');
+  if (!cfg.serviceRoleKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+  if (!cfg.ownerUserId) missing.push('NEOI_OWNER_USER_ID');
+  if (!cfg.runnerToken) missing.push('NEOI_RUNNER_TOKEN');
+  return missing;
 }
 
 export function cloudConfigured(cfg) {
@@ -178,6 +195,16 @@ function publicState(state, mode, extra = {}) {
 export async function handleNeoiCloud(event, env = process.env, deps = {}) {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
   const cfg = neoiCloudConfig(env);
+  const emailCfg = emailSendConfig(env);
+  // Real email send: server env provider only. Injected
+  // deps.sendEmail (tests) wins; unconfigured = undefined so
+  // shared core saves an honest draft fallback, never fakes.
+  const execDeps = {
+    ...deps,
+    sendEmail: deps.sendEmail ?? (emailCfg.configured
+      ? (msg) => sendNeoiEmail(env, msg, { fetchImpl })
+      : undefined),
+  };
   const body = parseBody(event);
   if (body === null) return json(400, { error: 'Request body must be JSON.' });
   const action = String(body.action ?? 'status');
@@ -189,6 +216,10 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
       mode: cloudConfigured(cfg) ? 'cloud-ready' : 'local-fallback',
       cloudConfigured: cloudConfigured(cfg),
       runnerConfigured: runnerConfigured(cfg),
+      runnerMissingEnv: runnerMissingEnv(cfg),
+      emailConfigured: emailCfg.configured,
+      emailProvider: emailCfg.provider || null,
+      emailMissingEnv: emailCfg.missing,
       runnerWakeNote: cfg.runnerUrl
         ? 'Render runner URL set; approving a runner job pings /healthz to wake it (~1 min from sleep).'
         : 'NEOI_RUNNER_URL not set yet; runner lane needs the Render deploy (see README).',
@@ -202,16 +233,16 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
   // only — anything touching shared state needs the queue).
   if (action === 'tool') {
     const tool = String(body.tool ?? '');
-    if (!['web.search', 'web.fetch', 'text.transform'].includes(tool)) {
+    if (!['web.search', 'web.fetch', 'text.transform', 'email.send'].includes(tool)) {
       return json(400, {
-        error: `Stateless tool route only allows web.search, web.fetch, text.transform — not "${tool}". ` +
-          'Files/email/status go through the approval queue.',
+        error: `Stateless tool route only allows web.search, web.fetch, text.transform, email.send — not "${tool}". ` +
+          'Files/status go through the approval queue.',
       });
     }
     try {
       const empty = createSharedComputer('local-fallback');
-      const result = await executeToolCall(empty, String(body.neoiId ?? 'neoi'), tool, body.args ?? {}, deps);
-      return json(200, { output: result.output });
+      const result = await executeToolCall(empty, String(body.neoiId ?? 'neoi'), tool, body.args ?? {}, execDeps);
+      return json(200, { output: result.output, sent: result.sent ?? null });
     } catch (err) {
       return json(400, { error: err?.message || String(err) });
     }
@@ -317,7 +348,7 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
             ? await wakeRunner(cfg, fetchImpl)
             : 'Runner lane is not configured on the server yet (see README); the job stays approved-queued.';
         } else {
-          const executed = await executeApprovedJob(state, approved.job.id, deps);
+          const executed = await executeApprovedJob(state, approved.job.id, execDeps);
           if (executed.error) return json(400, { error: executed.error });
           state = executed.state;
         }
@@ -328,7 +359,7 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
         }));
       }
       case 'execute': {
-        const executed = await executeApprovedJob(state, String(body.jobId ?? ''), deps);
+        const executed = await executeApprovedJob(state, String(body.jobId ?? ''), execDeps);
         if (executed.error) return json(400, { error: executed.error });
         state = await save(executed.state);
         return json(200, publicState(state, 'cloud', { job: executed.job }));

@@ -106,7 +106,7 @@ Rules:
   in parallel, the Lead synthesizes — one plan, workers, synthesis,
   hard stop, max 6 Neois, each call uses Groq quota. Capability
   honesty, strict: code output is real and can save to Files / Live
-  Maker; email is draft plus Alta alias only — Phase 1 sends nothing
+  Maker; email.draft is Alta draft-only; email.send really sends only as an Afraz-approved family-computer job when a free provider (Brevo/Resend) env key is set, otherwise it saves a draft and says not sent
   and aliases are never auto-created, the user picks and confirms in
   Alta; checkouts are summaries needing his explicit approval plus a
   real payment route — nothing is charged or bought; USB is real
@@ -457,7 +457,7 @@ const TOOLS = [
     function: {
       name: 'neois_run',
       description:
-        'Run the Neois team: an orchestra of models that work together. Opens the Neois window; the Lead Neoi plans and splits the task, worker Neois (Groq models plus Animatus/Grolo specialists) run in parallel, the Lead synthesizes one final answer. One plan, workers, synthesis — hard stop, max 6 Neois, each call uses Groq quota. Honest limits: email is draft + Alta alias only (nothing sent, aliases never auto-created), checkouts need the user explicit approval + payment setup (nothing charged), USB/body is pairing + info only (no commands, no motors), each Neoi has its own headless virtual computer in AstraOS (text only, no pixels) and requested commands queue for user approval, never auto-run. Custom-coded Neois run sandboxed specialty code on text only (no network/DOM/device/email/checkout from code). Never claim otherwise.',
+        'Run the Neois team: an orchestra of models that work together. Opens the Neois window; the Lead Neoi plans and splits the task, worker Neois (Groq models plus Animatus/Grolo specialists) run in parallel, the Lead synthesizes one final answer. One plan, workers, synthesis — hard stop, max 6 Neois, each call uses Groq quota. Honest limits: email.draft is Alta draft-only; email.send really sends only after Afraz approves that exact job and a provider env key is configured, otherwise draft fallback (aliases never auto-created), checkouts need the user explicit approval + payment setup (nothing charged), USB/body is pairing + info only (no commands, no motors), each Neoi has its own headless virtual computer in AstraOS (text only, no pixels) and requested commands queue for user approval, never auto-run. Custom-coded Neois run sandboxed specialty code on text only (no network/DOM/device/email/checkout from code). Never claim otherwise.',
       parameters: {
         type: 'object',
         properties: {

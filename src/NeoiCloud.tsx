@@ -81,7 +81,8 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
       case 'files.write': return { scope, path, content };
       case 'web.search': return { query };
       case 'web.fetch': return { url };
-      case 'email.draft': return { to, subject, body };
+      case 'email.draft':
+      case 'email.send': return { to, subject, body };
       case 'text.transform': return { op, text };
       default: return {};
     }
@@ -140,6 +141,21 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
           ? ` · Render runner ${status.runnerConfigured ? 'configured' : 'not configured yet'}`
           : ''}
       </p>
+      {status && !status.runnerConfigured && status.runnerMissingEnv?.length ? (
+        <p className="muted small">
+          Runner lane still missing in Vercel env: {status.runnerMissingEnv.join(', ')}
+          {status.runnerMissingEnv.includes('NEOI_OWNER_USER_ID')
+            ? ' — that one is your Supabase user id, it exists after you sign in under Settings.'
+            : ''}
+        </p>
+      ) : null}
+      {status && (
+        <p className="muted small">
+          Real email send: {status.emailConfigured
+            ? `configured via ${status.emailProvider} (approved email.send jobs really send)`
+            : `not configured yet — approved email.send saves a draft instead. Missing Vercel env: ${(status.emailMissingEnv ?? []).join(', ')}`}
+        </p>
+      )}
       {mode === 'local-fallback' && reason && <p className="muted small">{reason}</p>}
       {status && <p className="muted small">{status.runnerWakeNote}</p>}
 
@@ -215,7 +231,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
               <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.org" spellCheck={false} />
             </label>
           )}
-          {tool === 'email.draft' && (
+          {(tool === 'email.draft' || tool === 'email.send') && (
             <>
               <div className="field-row">
                 <label className="field">
@@ -228,7 +244,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
                 </label>
               </div>
               <label className="field">
-                <span>Body (draft only — send via Alta with your confirmation)</span>
+                <span>{tool === 'email.send' ? 'Body (really sends after you Approve)' : 'Body (draft only — send via Alta with your confirmation)'}</span>
                 <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} />
               </label>
             </>
