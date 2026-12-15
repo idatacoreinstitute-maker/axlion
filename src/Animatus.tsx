@@ -49,6 +49,8 @@ const PALETTE = [
 interface Props {
   ownerId: string;
   model: GroqModel;
+  /** Spec staged from an MCP view link; validated before loading. */
+  externalProject?: { id: string; spec: unknown } | null;
   onSaveFile: (name: string, kind: 'app' | 'animation', content: string) => void;
   onNotice: (message: string) => void;
 }
@@ -79,7 +81,7 @@ async function decodeImage(dataUrl: string | null): Promise<HTMLImageElement | n
   });
 }
 
-export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props) {
+export default function Animatus({ ownerId, model, externalProject, onSaveFile, onNotice }: Props) {
   const [project, setProject] = useState<AnimProject>(() => loadProject(ownerId));
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -129,11 +131,25 @@ export default function Animatus({ ownerId, model, onSaveFile, onNotice }: Props
   }, [project, ownerId]);
 
   // A chat animatus_create tool may have staged a project while this
-  // window was closed; pick it up on mount / owner change.
+  // window was closed; pick it up on mount / owner change. An MCP
+  // view-link spec wins: validate it and load that exact animation.
+  const appliedExternalRef = useRef<string | null>(null);
   useEffect(() => {
+    if (externalProject && appliedExternalRef.current !== externalProject.id) {
+      appliedExternalRef.current = externalProject.id;
+      const checked = validateSceneSpec(externalProject.spec);
+      if ('project' in checked) {
+        setProject({ ...checked.project, ownerId });
+        setFrameIndex(0);
+        onNotice(`Opened from MCP link: “${checked.project.title}” (${checked.project.frames.length} frames).`);
+        return;
+      }
+      onNotice(`MCP link animation was invalid: ${checked.error}`);
+    }
     setProject(loadProject(ownerId));
     setFrameIndex(0);
-  }, [ownerId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerId, externalProject]);
 
   const mutate = useCallback((next: AnimProject, record = true) => {
     if (record) {

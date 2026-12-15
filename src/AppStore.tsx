@@ -28,15 +28,18 @@ type StoreSection = 'home' | 'installed' | string; // category name
 
 export default function AppStore({
   onOpenAstraOS,
+  initialQuery = '',
 }: {
   onOpenAstraOS: () => void;
+  /** Search staged from an MCP view link; runs once on mount. */
+  initialQuery?: string;
 }) {
   const [section, setSection] = useState<StoreSection>('home');
   const [popular, setPopular] = useState<StoreAppSummary[]>([]);
   const [trending, setTrending] = useState<StoreAppSummary[]>([]);
   const [results, setResults] = useState<StoreAppSummary[] | null>(null);
   const [resultsTitle, setResultsTitle] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [detail, setDetail] = useState<StoreAppDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -81,6 +84,13 @@ export default function AppStore({
       setLoading(false);
     }
   }
+
+  // MCP view link: run the staged search once so Afraz lands on the
+  // exact results Claude saw. Gate already passed to reach here.
+  useEffect(() => {
+    if (initialQuery.trim()) void runSearch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function openCategory(category: string) {
     setSection(category);

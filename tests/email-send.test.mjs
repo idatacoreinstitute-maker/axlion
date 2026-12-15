@@ -72,7 +72,7 @@ test('provider failure: job failed, draft preserved, exact error', async () => {
 });
 
 test('config: Brevo primary, Resend alternate, missing names only', () => {
-  assert.deepEqual(emailSendConfig({}).missing, ['BREVO_API_KEY (or MAILJET_API_KEY + MAILJET_SECRET_KEY, or RESEND_API_KEY)']);
+  assert.deepEqual(emailSendConfig({}).missing, ['BREVO_API_KEY (or MAILJET_API_KEY + MAILJET_SECRET_KEY, or ELASTICEMAIL_API_KEY, or AGENTMAIL_API_KEY + AGENTMAIL_INBOX_ID, or RESEND_API_KEY)']);
   assert.equal(emailSendConfig({ BREVO_API_KEY: 'x' }).configured, false);
   assert.deepEqual(emailSendConfig({ BREVO_API_KEY: 'x' }).missing, ['NEOI_EMAIL_FROM']);
   const brevo = emailSendConfig({ BREVO_API_KEY: 'x', NEOI_EMAIL_FROM: 'museisabot@muse.ai', RESEND_API_KEY: 'y' });
@@ -82,6 +82,15 @@ test('config: Brevo primary, Resend alternate, missing names only', () => {
   assert.equal(mailjet.provider, 'mailjet');
   assert.equal(mailjet.configured, true);
   assert.deepEqual(emailSendConfig({ MAILJET_API_KEY: 'k' }).missing, ['MAILJET_SECRET_KEY', 'NEOI_EMAIL_FROM']);
+  const elastic = emailSendConfig({ ELASTICEMAIL_API_KEY: 'e', NEOI_EMAIL_FROM: 'webi@example.com', RESEND_API_KEY: 'y' });
+  assert.equal(elastic.provider, 'elastic');
+  assert.equal(elastic.configured, true);
+  assert.deepEqual(emailSendConfig({ NEOI_EMAIL_PROVIDER: 'elastic' }).missing, ['ELASTICEMAIL_API_KEY', 'NEOI_EMAIL_FROM']);
+  assert.equal(emailSendConfig({ NEOI_EMAIL_PROVIDER: 'elasticemail', ELASTIC_EMAIL_API_KEY: 'e', NEOI_EMAIL_FROM: 'webi@example.com' }).provider, 'elastic');
+  const agentmail = emailSendConfig({ AGENTMAIL_API_KEY: 'am_test', AGENTMAIL_INBOX_ID: 'webi@agentmail.to', RESEND_API_KEY: 'y' });
+  assert.equal(agentmail.provider, 'agentmail');
+  assert.equal(agentmail.configured, true);
+  assert.deepEqual(emailSendConfig({ NEOI_EMAIL_PROVIDER: 'agentmail' }).missing, ['AGENTMAIL_API_KEY', 'AGENTMAIL_INBOX_ID']);
   const resend = emailSendConfig({ RESEND_API_KEY: 'y' });
   assert.equal(resend.provider, 'resend');
   assert.equal(resend.configured, true);
@@ -166,5 +175,61 @@ test('Mailjet request shape + exact provider error (mock fetch, no real send)', 
       }),
     }),
     /Mailjet send failed \(HTTP 401\): API key authentication failed/,
+  );
+});
+
+test('Elastic Email v4 request shape + exact provider error (mock fetch, no real send)', async () => {
+  let seen;
+  const env = { ELASTICEMAIL_API_KEY: 'ee-key', NEOI_EMAIL_FROM: 'webi@example.com' };
+  const out = await sendNeoiEmail(env, msg, {
+    idempotencyKey: 'job-1',
+    fetchImpl: async (url, init) => {
+      seen = { url, init };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ TransactionID: 'tx-1', MessageID: 'ee-msg-1' }) };
+    },
+  });
+  assert.equal(seen.url, 'https://api.elasticemail.com/v4/emails/transactional');
+  assert.equal(seen.init.headers['X-ElasticEmail-ApiKey'], 'ee-key');
+  assert.equal(seen.init.headers['Idempotency-Key'], 'job-1');
+  const body = JSON.parse(seen.init.body);
+  assert.deepEqual(body.Recipients.To, [msg.to]);
+  assert.match(body.Content.From, /webi@example\.com/);
+  assert.equal(body.Content.Subject, msg.subject);
+  assert.deepEqual(body.Content.Body, [{ ContentType: 'PlainText', Content: msg.body, Charset: 'utf-8' }]);
+  assert.deepEqual(out, { provider: 'elastic', messageId: 'ee-msg-1' });
+  await assert.rejects(
+    sendNeoiEmail(env, msg, {
+      fetchImpl: async () => ({
+        ok: false, status: 400,
+        text: async () => JSON.stringify({ error: 'Sender domain is not verified' }),
+      }),
+    }),
+    /Elastic Email send failed \(HTTP 400\): Sender domain is not verified/,
+  );
+});
+
+test('AgentMail request shape + exact provider error (mock fetch, no real send)', async () => {
+  let seen;
+  const env = { AGENTMAIL_API_KEY: 'am_test', AGENTMAIL_INBOX_ID: 'webi@agentmail.to' };
+  const out = await sendNeoiEmail(env, msg, {
+    idempotencyKey: 'job-2',
+    fetchImpl: async (url, init) => {
+      seen = { url, init };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ message_id: '<am1@agentmail.to>', thread_id: 'th-1' }) };
+    },
+  });
+  assert.equal(seen.url, 'https://api.agentmail.to/v0/inboxes/webi%40agentmail.to/messages/send');
+  assert.equal(seen.init.headers.authorization, 'Bearer am_test');
+  assert.equal(seen.init.headers['Idempotency-Key'], 'job-2');
+  assert.deepEqual(JSON.parse(seen.init.body), { to: [msg.to], subject: msg.subject, text: msg.body });
+  assert.deepEqual(out, { provider: 'agentmail', messageId: '<am1@agentmail.to>' });
+  await assert.rejects(
+    sendNeoiEmail(env, msg, {
+      fetchImpl: async () => ({
+        ok: false, status: 403,
+        text: async () => JSON.stringify({ message: 'missing_permission' }),
+      }),
+    }),
+    /AgentMail send failed \(HTTP 403\): missing_permission/,
   );
 });

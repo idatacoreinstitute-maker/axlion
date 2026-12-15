@@ -82,7 +82,13 @@ import {
   type SupabaseIdentity,
 } from './supabase';
 import Animatus from './Animatus';
-import { isDeepLinkApp, searchForView, viewFromSearch } from './deeplink';
+import {
+  isDeepLinkApp,
+  mcpViewSummary,
+  searchForView,
+  viewFromSearch,
+  viewStateFromSearch,
+} from './deeplink';
 import SelfHeal from './SelfHeal';
 import Neois from './Neois';
 import LinuxApp, { preloadAstraOS } from './LinuxApp';
@@ -152,6 +158,16 @@ export default function App() {
       typeof window !== 'undefined' &&
       viewFromSearch(window.location.search) === 'astraos',
   );
+  // MCP visible view link (?app=<app>&s=<payload>): the exact result
+  // an MCP tool created, carried in the link Claude shows Afraz.
+  // Captured once; the gate below still blocks everything until he
+  // enters the security code, and specs are re-validated on load.
+  const [mcpViewState] = useState(() =>
+    typeof window !== 'undefined' ? viewStateFromSearch(window.location.search) : null,
+  );
+  const [mcpSummary, setMcpSummary] = useState(() =>
+    mcpViewState ? mcpViewSummary(mcpViewState) : null,
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [chats, setChats] = useState<Chat[]>(() => load('chats', []));
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -194,7 +210,17 @@ export default function App() {
   >(null);
   const neoisResolverRef = useRef<((result: string) => void) | null>(null);
   // MiniCAD model staged from COMMS via the minicad_create tool.
-  const [minicadExternal, setMinicadExternal] = useState<MiniCadExternal | null>(null);
+  const [minicadExternal, setMinicadExternal] = useState<MiniCadExternal | null>(() => {
+    if (mcpViewState?.k !== 'minicad' || !mcpViewState.spec) return null;
+    const checked = validateMiniCadModel(mcpViewState.spec);
+    return 'model' in checked ? { id: 'mcp-view-link', model: checked.model } : null;
+  });
+  // Animatus project staged from an MCP view link (validated there).
+  const [animatusExternal] = useState(() =>
+    mcpViewState?.k === 'animatus' && mcpViewState.spec
+      ? { id: 'mcp-view-link', spec: mcpViewState.spec }
+      : null,
+  );
 
   // Gate-always (Afraz 2026-12-14): lock screen on EVERY fresh load.
   // No stored code, cookie, device/hardware profile, Alta jar, or
@@ -206,10 +232,23 @@ export default function App() {
   const [unlocking, setUnlocking] = useState(false);
 
   // Grolo composer
-  const [groloPrompt, setGroloPrompt] = useState('');
-  const [groloLength, setGroloLength] = useState<number>(10);
+  const [groloPrompt, setGroloPrompt] = useState(() =>
+    mcpViewState?.k === 'grolo' && typeof mcpViewState.prompt === 'string'
+      ? mcpViewState.prompt.slice(0, 1000)
+      : '',
+  );
+  const [groloLength, setGroloLength] = useState<number>(() =>
+    mcpViewState?.k === 'grolo' &&
+    [5, 10, 15, 20].includes(Number(mcpViewState.seconds))
+      ? Number(mcpViewState.seconds)
+      : 10,
+  );
   const [groloSteps, setGroloSteps] = useState<number>(4);
-  const [groloDialogue, setGroloDialogue] = useState('');
+  const [groloDialogue, setGroloDialogue] = useState(() =>
+    mcpViewState?.k === 'grolo' && typeof mcpViewState.dialogue === 'string'
+      ? mcpViewState.dialogue.slice(0, 500)
+      : '',
+  );
   const [groloError, setGroloError] = useState<string | null>(null);
 
   // Live Maker draft
@@ -244,7 +283,13 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const [browserUrl, setBrowserUrl] = useState('https://example.com');
+  const [browserUrl, setBrowserUrl] = useState(() =>
+    mcpViewState?.k === 'browse' &&
+    typeof mcpViewState.url === 'string' &&
+    /^https?:\/\//.test(mcpViewState.url)
+      ? mcpViewState.url.slice(0, 2000)
+      : 'https://example.com',
+  );
   const [browserResult, setBrowserResult] = useState<BrowseResponse | null>(null);
   const [browserLoading, setBrowserLoading] = useState(false);
   const [browserError, setBrowserError] = useState<string | null>(null);
@@ -2419,6 +2464,7 @@ export default function App() {
           <Animatus
             ownerId={profile.ownerId}
             model={prefs.model}
+            externalProject={animatusExternal}
             onNotice={setNotice}
             onSaveFile={(name, kind, content) => {
               const file: AxlionFile = {
@@ -2881,7 +2927,15 @@ export default function App() {
           </div>
         );
       case 'appstore':
-        return <AppStore onOpenAstraOS={() => go('astraos')} />;
+        return (
+          <AppStore onOpenAstraOS={() => go('astraos')}
+            initialQuery={
+              mcpViewState?.k === 'appstore' && typeof mcpViewState.query === 'string'
+                ? mcpViewState.query.slice(0, 80)
+                : ''
+            }
+          />
+        );
       case 'minicad':
         return (
           <MiniCad
@@ -3100,6 +3154,10 @@ export default function App() {
                 Endpoint: <strong>{`${window.location.origin}/api/mcp`}</strong>. Auth is
                 your security code as an <code>x-axlion-code</code> header — keep it in
                 your MCP client's secret/env settings, never in a committed file.
+                Every result returns a visible <code>viewUrl</code>/<code>openUrl</code> link —
+                click it and Axlion opens on that exact MiniCAD model, Animatus
+                animation, Grolo job, or Neois result (gate still applies; no
+                code or secret is ever in the link).
               </p>
               <pre className="file-content">{JSON.stringify(
                 {
@@ -3388,6 +3446,32 @@ export default function App() {
           <div className="notice" role="status">
             {notice}
             <button className="notice-close" onClick={() => setNotice(null)} aria-label="Dismiss">
+              ×
+            </button>
+          </div>
+        )}
+
+        {mcpSummary && (
+          <div className="notice mcp-view-panel" role="status">
+            <div>
+              <strong>Opened from MCP link — {mcpSummary.title}</strong>
+              {mcpSummary.body && (
+                <p className="mcp-view-body">{mcpSummary.body}</p>
+              )}
+              {mcpSummary.videoUrl && (
+                <video
+                  className="job-video"
+                  src={mcpSummary.videoUrl}
+                  controls
+                  playsInline
+                />
+              )}
+            </div>
+            <button
+              className="notice-close"
+              onClick={() => setMcpSummary(null)}
+              aria-label="Dismiss MCP result"
+            >
               ×
             </button>
           </div>

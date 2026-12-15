@@ -8,6 +8,10 @@ import {
   validateAnimatusSpec,
   validateMiniCadSpec,
 } from '../shared/mcpSpecs.mjs';
+import { decodeViewPayload } from '../shared/viewLinks.mjs';
+
+const viewPayload = (result) =>
+  decodeViewPayload(new URL(result.structuredContent.viewUrl).searchParams.get('s'));
 
 const CODE = 'test-code-not-real';
 const json = (statusCode, body) => ({
@@ -159,7 +163,9 @@ test('tools/call status + chat (mocked Groq path)', async () => {
 
   const chat = await call(h, 'axlion_chat', { message: 'Say hi in 3 words' });
   assert.equal(chat.data.result.isError, false);
-  assert.equal(chat.data.result.content[0].text, 'Hi there, friend!');
+  assert.match(chat.data.result.content[0].text, /^Hi there, friend!/);
+  assert.match(chat.data.result.content[0].text, /Open in Axlion: https:\/\/axlion\.vercel\.app\/\?s=/);
+  assert.equal(viewPayload(chat.data.result).reply, 'Hi there, friend!');
   assert.equal(calls.at(-1).messages[0].content, 'Say hi in 3 words');
 
   const badModel = await call(h, 'axlion_chat', { message: 'hi', model: 'nope' });
@@ -186,8 +192,15 @@ test('grolo_generate rejects 25s with exact cap message, accepts 10s', async () 
   const ok = await call(h, 'grolo_generate', { prompt: 'cat', dialogue: 'Man: hello', seconds: 10 });
   assert.equal(ok.data.result.isError, false);
   assert.equal(ok.data.result.structuredContent.jobId, 'grolo_test');
+  // Visible link opens the Grolo queue with this job; no code inside.
+  assert.match(ok.data.result.structuredContent.viewUrl, /^https:\/\/axlion\.vercel\.app\/\?app=cluster&s=/);
+  assert.equal(ok.data.result.structuredContent.openUrl, ok.data.result.structuredContent.viewUrl);
+  assert.equal(viewPayload(ok.data.result).jobId, 'grolo_test');
+  assert.match(ok.data.result.content[0].text, /Open in Axlion: https:\/\/axlion\.vercel\.app/);
+  assert.ok(!ok.body.includes(CODE));
   const st = await call(h, 'grolo_status', { jobId: 'grolo_test' });
   assert.equal(st.data.result.structuredContent.status, 'running');
+  assert.equal(viewPayload(st.data.result).k, 'grolo');
 });
 
 test('animatus_create and minicad_create return validated spec JSON', async () => {
@@ -197,11 +210,20 @@ test('animatus_create and minicad_create return validated spec JSON', async () =
   assert.equal(anim.data.result.structuredContent.spec.frames.length, 2);
   assert.equal(anim.data.result.structuredContent.spec.width, 1280);
   assert.match(anim.data.result.content[0].text, /no video was rendered server-side/i);
+  assert.match(anim.data.result.structuredContent.viewUrl, /\?app=animatus&s=/);
+  assert.equal(viewPayload(anim.data.result).spec.title, 'Cat wave');
+  assert.match(anim.data.result.content[0].text, /Open in Axlion:/);
 
   const cad = await call(h, 'minicad_create', { prompt: 'a rocket' });
   assert.equal(cad.data.result.isError, false, cad.data.result.content[0].text);
   assert.equal(cad.data.result.structuredContent.spec.parts.length, 2);
   assert.match(cad.data.result.content[0].text, /not medical accuracy/);
+  assert.match(cad.data.result.structuredContent.viewUrl, /\?app=minicad&s=/);
+  assert.equal(cad.data.result.structuredContent.openUrl, cad.data.result.structuredContent.viewUrl);
+  assert.equal(viewPayload(cad.data.result).spec.name, 'Rocket');
+  assert.equal(viewPayload(cad.data.result).spec.parts.length, 2);
+  assert.match(cad.data.result.content[0].text, /Open in Axlion: https:\/\/axlion\.vercel\.app\/\?app=minicad/);
+  assert.ok(!cad.body.includes(CODE));
 });
 
 test('spec validators sanitize hostile input (shared/mcpSpecs)', () => {
@@ -237,16 +259,23 @@ test('voice returns audio content; browse strips screenshot/session; appstore + 
   assert.equal(browse.data.result.isError, false);
   assert.ok(!browse.body.includes('SHOULD_BE_STRIPPED'));
   assert.match(browse.data.result.structuredContent.note, /UNTRUSTED/);
+  assert.match(browse.data.result.structuredContent.viewUrl, /\?app=browser&s=/);
+  assert.equal(viewPayload(browse.data.result).url, 'https://example.com/');
 
   const store = await call(h, 'appstore_search', { query: 'example' });
   assert.equal(store.data.result.structuredContent.apps[0].name, 'Example');
+  assert.equal(viewPayload(store.data.result).query, 'example');
 
   const neois = await call(h, 'neois_run', { task: 'plan a picnic', team: ['Coder'] });
   assert.equal(neois.data.result.isError, false, neois.data.result.content[0].text);
   assert.equal(neois.data.result.structuredContent.workers[0].status, 'done');
+  assert.match(neois.data.result.structuredContent.viewUrl, /\?app=neois&s=/);
+  assert.equal(viewPayload(neois.data.result).task, 'plan a picnic');
+  assert.match(neois.data.result.content[0].text, /Open in Axlion:/);
 
   const heal = await call(h, 'self_heal_run');
   assert.equal(heal.data.result.structuredContent.failed, 0, JSON.stringify(heal.data.result.structuredContent.checks));
+  assert.match(heal.data.result.structuredContent.viewUrl, /\?app=selfheal&s=/);
   assert.ok(heal.data.result.structuredContent.total >= 8);
 });
 

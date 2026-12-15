@@ -429,10 +429,13 @@ that stays Afraz's call.
   verified sender, e.g. museisabot@muse.ai) in **Vercel** env,
   or **Mailjet** alternate (free tier, no phone/card seen at
   signup; validated single sender) with `MAILJET_API_KEY` +
-  `MAILJET_SECRET_KEY` + `NEOI_EMAIL_FROM`, or **Resend** alternate (free 100/day; without a verified
+  `MAILJET_SECRET_KEY` + `NEOI_EMAIL_FROM`, or **Elastic Email**
+  alternate (free up to 3000/month, API v4 transactional; From
+  must be on a verified sending domain) with
+  `ELASTICEMAIL_API_KEY` + `NEOI_EMAIL_FROM`, or **AgentMail** alternate (free agent inbox; sends from the inbox address, no sender-domain setup) with `AGENTMAIL_API_KEY` + `AGENTMAIL_INBOX_ID` (the inbox email address), or **Resend** alternate (free 100/day; without a verified
   domain its `onboarding@resend.dev` test sender only delivers
   to the Resend account email) with `RESEND_API_KEY`.
-  Optional: `NEOI_EMAIL_PROVIDER=brevo|mailjet|resend`,
+  Optional: `NEOI_EMAIL_PROVIDER=brevo|mailjet|elastic|agentmail|resend`,
   `NEOI_EMAIL_FROM_NAME`. Keys never go in frontend/repo/chat.
   Provider env missing = approved `email.send` saves a draft
   and reports NOT sent; provider error = job failed + draft
@@ -872,6 +875,19 @@ SSRF-guarded, untrusted content labelled), `self_heal_run`
 (deterministic checks, report only). Tool failures return MCP
 `isError` content. Settings in the app shows the endpoint + a copyable
 config with a placeholder code.
+
+**Visible view links:** every tool result carries `viewUrl`/`openUrl`
+(also printed as `Open in Axlion: …` in the text content) — a direct
+`https://axlion.vercel.app/?app=<app>&s=<encoded spec/state>` link.
+Show it to the user: clicking opens Axlion on that exact result —
+MiniCAD with the model loaded, Animatus with the animation loaded,
+the Grolo queue with the job (finished clip playable), Neois with
+the run result, Browser/App Store prefilled, Self-Heal/chat/voice
+summaries in a panel. The security-code gate still applies on load;
+no code or secret is ever in the URL (sensitive keys/query params are
+scrubbed server-side). Links are size-capped (14,000 chars): an
+oversized spec degrades to a flagged `viewUrlTruncated` app link and
+the full spec stays in `structuredContent`.
 
 Claude Code:
 
