@@ -12,7 +12,7 @@ import type { View } from './lib';
 /** Feature apps reachable fullscreen via ?app=<name>. */
 export const DEEP_LINK_APPS = [
   'animatus', 'minicad', 'neois', 'selfheal', 'appstore', 'browser',
-  'terminal', 'files', 'settings', 'cluster', 'maker',
+  'terminal', 'files', 'settings', 'cluster', 'maker', 'hearing',
 ] as const;
 export type DeepLinkApp = (typeof DEEP_LINK_APPS)[number];
 
@@ -75,6 +75,7 @@ export const DEEP_LINK_LABELS: Record<DeepLinkApp, string> = {
   settings: 'Settings',
   cluster: 'Model Cluster',
   maker: 'Live Maker',
+  hearing: 'Hearing',
 };
 
 // MCP visible view links (Afraz 2026-12-15): ?app=<app>&s=<payload>

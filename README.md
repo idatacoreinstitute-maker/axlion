@@ -318,6 +318,26 @@ exact errors, Stop aborts, and each slot names the model/provider that
 actually answered (fallback may substitute). Slot config persists per
 owner on this device.
 
+## Hearing (Web Audio FFT)
+
+`?app=hearing` — Axlion hears audio on-device: file decode or live
+microphone via Web Audio `AnalyserNode` (2048 FFT), pure-DSP analysis
+in `shared/audioHearing.mjs` (FFT spectrum, loudness dBFS, pitch +
+note, tempo from onset envelope, 48-band log spectrogram, chroma/key
+estimate, labelled kind heuristic). Transcription uses the browser
+Web Speech API while recording when available; without it the
+representation honestly says acoustic-only and never invents words.
+"Send to chat" drops the compact representation (features + ASCII
+spectrogram + aligned transcript) into the composer for the model.
+Analysis caps at 120s and says so. Nothing is uploaded.
+Hearing a URL: paste a direct audio link, public stream, .m3u/.pls
+playlist, or a page with embedded <audio>/og:audio — browser tries a
+direct fetch first (CORS permitting), else the gated
+`POST /api/hearing-url` proxy extracts it (SSRF-guarded, 3 MB cap,
+live streams truncated to the cap). YouTube/Spotify/TikTok/etc.
+block extraction and are refused plainly; HLS (.m3u8) is not
+decodable yet. Download + file hearing covers those.
+
 ## Animatus: animator (Grolo's sibling)
 
 Animatus is animation made of code — HTML/TSX/CSS concepts on a

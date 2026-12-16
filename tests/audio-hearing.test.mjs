@@ -1,0 +1,112 @@
+// Audio hearing: FFT / loudness / pitch / tempo / spectrogram /
+// transcription representation, on synthetic signals with known truth.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  HEARING_BANDS,
+  analyzeAudio,
+  analyzeFrame,
+  estimateTempo,
+  fftMagnitudes,
+  hearingRepresentation,
+  normalizeTranscript,
+  noteForHz,
+  spectrogramAscii,
+} from '../shared/audioHearing.mjs';
+
+const sine = (hz, seconds, sr = 44100, amp = 0.5) => {
+  const out = new Float32Array(Math.floor(seconds * sr));
+  for (let i = 0; i < out.length; i++) out[i] = amp * Math.sin((2 * Math.PI * hz * i) / sr);
+  return out;
+};
+
+test('hearing FFT: 440 Hz sine peaks at the 440 bin', () => {
+  const sr = 44100;
+  const mags = fftMagnitudes(sine(440, 2048 / sr, sr));
+  let peak = 1;
+  for (let i = 1; i < mags.length; i++) if (mags[i] > mags[peak]) peak = i;
+  assert.ok(Math.abs(peak * (sr / 2048) - 440) < sr / 2048);
+  assert.throws(() => fftMagnitudes(new Float32Array(1000)), /power of two/);
+});
+
+test('hearing loudness + pitch: A4 sine at known dBFS', () => {
+  const a = analyzeAudio(sine(440, 2), 44100);
+  assert.equal(a.loudness.rmsDb, -9); // 0.5 amp sine: RMS 0.354
+  assert.equal(a.loudness.peakDb, -6);
+  assert.ok(Math.abs(a.pitch.medianHz - 440) < 3, String(a.pitch.medianHz));
+  assert.equal(a.pitch.note.name, 'A4');
+  assert.ok(a.pitch.voicedRatio > 0.9);
+  assert.equal(a.tempo.bpm, null); // steady tone: no onsets, no fake tempo
+  assert.deepEqual(noteForHz(261.63).name, 'C4');
+});
+
+test('hearing tempo: 120 BPM click track, silence has none', () => {
+  const sr = 8000;
+  const click = new Float32Array(sr * 8);
+  for (let t = 0; t < 8; t += 0.5) {
+    const s = Math.floor(t * sr);
+    for (let i = 0; i < 80; i++) click[s + i] = (1 - i / 80) * 0.9 * Math.sin((2 * Math.PI * 1000 * i) / sr);
+  }
+  const a = analyzeAudio(click, sr, { frameSize: 1024, hopSize: 256 });
+  assert.ok(Math.abs(a.tempo.bpm - 120) <= 4, String(a.tempo.bpm));
+  assert.ok(a.tempo.confidence > 0.3);
+  assert.equal(estimateTempo([0, 0, 0], 0.03).bpm, null);
+  const sil = analyzeAudio(new Float32Array(44100), 44100);
+  assert.equal(sil.classification.kind, 'silence');
+  assert.equal(sil.pitch.medianHz, null);
+  assert.equal(sil.tempo.bpm, null);
+});
+
+test('hearing spectrogram + chroma: shape and A dominance', () => {
+  const a = analyzeAudio(sine(440, 1), 44100);
+  assert.equal(a.spectrogram.bands, HEARING_BANDS);
+  assert.ok(a.spectrogram.frames.length > 30);
+  assert.equal(a.spectrogram.frames[0].length, HEARING_BANDS);
+  assert.ok(a.spectrogram.frames.flat().every((v) => v >= 0 && v <= 1));
+  const topChroma = a.chroma.indexOf(Math.max(...a.chroma));
+  assert.equal(topChroma, 9); // A
+  const ascii = spectrogramAscii(a, 24, 6);
+  assert.equal(ascii.split('\n').length, 6);
+  const frame = analyzeFrame(sine(440, 2048 / 44100), 44100);
+  assert.ok(Math.abs(frame.dominantHz - 440) < 25);
+  assert.equal(frame.bands.length, HEARING_BANDS);
+});
+
+test('hearing representation: aligned transcript, honest no-transcript', () => {
+  const a = analyzeAudio(sine(220, 2), 44100);
+  const withText = hearingRepresentation(a, [
+    { start: 0.2, end: 1.2, text: 'hello axlion', confidence: 0.9 },
+    { start: -5, end: 999, text: '  clamped  ' },
+    { start: 0, end: 1, text: '   ' },
+  ]);
+  assert.equal(withText.hasTranscript, true);
+  assert.equal(withText.segments.length, 2);
+  assert.equal(withText.segments[0].end, 2); // clamped + sorted first
+  assert.match(withText.text, /\[0\.2–1\.2s, -9 dB, ~22\d Hz\] hello axlion/);
+  assert.match(withText.text, /pitch: 22\d/);
+  assert.match(withText.text, /spectrogram/);
+  const bare = hearingRepresentation(a, []);
+  assert.equal(bare.hasTranscript, false);
+  assert.match(bare.text, /do not invent words/);
+  assert.deepEqual(normalizeTranscript('nope'), []);
+});
+
+test('hearing wiring: Web Audio mic/file, deep link, send to chat', () => {
+  const ts = readFileSync(new URL('../src/audioHearing.ts', import.meta.url), 'utf8');
+  assert.match(ts, /getUserMedia/);
+  assert.match(ts, /createAnalyser/);
+  assert.match(ts, /getFloatTimeDomainData/);
+  assert.match(ts, /decodeAudioData/);
+  assert.match(ts, /SpeechRecognition/);
+  assert.match(ts, /getTracks\(\)\.forEach/); // mic released on stop
+  const panel = readFileSync(new URL('../src/Hearing.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /hearing-spectrogram/);
+  assert.match(panel, /Send to chat/);
+  assert.match(panel, /Nothing is uploaded/);
+  const deeplink = readFileSync(new URL('../src/deeplink.ts', import.meta.url), 'utf8');
+  assert.match(deeplink, /'hearing'/);
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /case 'hearing':/);
+  assert.match(app, /onUseRepresentation/);
+});

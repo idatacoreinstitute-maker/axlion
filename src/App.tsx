@@ -96,6 +96,7 @@ import {
 import SelfHeal from './SelfHeal';
 import Neois from './Neois';
 import ClusterOrchestration from './ClusterOrchestration';
+import Hearing from './Hearing';
 import LinuxApp, { preloadAstraOS } from './LinuxApp';
 import { writeQuotaToVirtualSsd } from './quotaWriter';
 import AppStore from './AppStore';
@@ -157,6 +158,7 @@ const VIEW_LABELS: Record<View, string> = {
   linux: 'AstraOS',
   appstore: 'App Store',
   minicad: 'MiniCAD 3D',
+  hearing: 'Hearing',
   settings: 'Settings',
 };
 
@@ -2548,6 +2550,15 @@ export default function App() {
   // same panels the guest desktop icons open in Epiphany.
   function renderAppContent(app: Exclude<View, 'comms' | 'astraos' | 'linux'>) {
     switch (app) {
+      case 'hearing':
+        return (
+          <Hearing
+            onUseRepresentation={(text) => {
+              setInput(text);
+              go('comms');
+            }}
+          />
+        );
       case 'cluster':
         return (
           <div className="panel-scroll">

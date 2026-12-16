@@ -39,6 +39,7 @@ export type View =
   | 'linux'
   | 'appstore'
   | 'minicad'
+  | 'hearing'
   | 'settings';
 
 export interface DisplayMessage {
