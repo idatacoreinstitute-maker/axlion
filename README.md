@@ -1036,3 +1036,5 @@ Lightning Studios, and Afraz clicks Restart himself. Axlion never
 auto-clicks Lightning's UI. The panel then polls the queue every 15s
 with an auto-resume countdown; Render re-claims the job from its
 checkpoint once the Studio is back.
+
+Redeploy note 2026-12-16: quota writer + Lightning checkpoint (c2a7a35) redeployed after Vercel deploy failure.
