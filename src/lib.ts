@@ -358,12 +358,29 @@ export async function verifyAccessCode(code: string): Promise<VerifyResult> {
   };
 }
 
+/** True when an error is a user-initiated abort (Stop generating). */
+export function isAbortError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err.name === 'AbortError' || err.message === 'The operation was aborted.')
+  );
+}
+
+function abortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
 /** POST/GET a backend function (/api/* on Vercel or Netlify) and return parsed JSON, or throw an exact error. */
 export async function callFunction<T>(
   name: string,
   options: {
     method?: string; body?: unknown; query?: string;
     headers?: Record<string, string>;
+    /** Stop-generating: aborts the fetch; the abort is rethrown as-is,
+     * never disguised as a backend-unreachable error. */
+    signal?: AbortSignal;
   } = {},
 ): Promise<T> {
   const attempt = async (): Promise<{ res: Response; data: unknown }> => {
@@ -378,11 +395,19 @@ export async function callFunction<T>(
           ...(options.headers ?? {}),
         },
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: options.signal,
       });
-    } catch {
+    } catch (err) {
+      if (options.signal?.aborted || isAbortError(err)) throw abortError();
       throw new Error(BACKEND_UNREACHABLE_MESSAGE);
     }
-    const text = await res.text();
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (err) {
+      if (options.signal?.aborted || isAbortError(err)) throw abortError();
+      throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+    }
     try {
       return { res, data: JSON.parse(text) };
     } catch {
@@ -904,4 +929,115 @@ export function togglePinChatById<T extends { id: string; pinned?: boolean }>(
 /** Pinned chats first, original order kept inside each group. */
 export function sortChatsPinnedFirst<T extends { pinned?: boolean }>(items: T[]): T[] {
   return [...items.filter((i) => i.pinned), ...items.filter((i) => !i.pinned)];
+}
+
+// ---------- Edit / regenerate (basics audit 2026-12-15) ----------
+// Display messages and the api array diverge (tool chips vs tool
+// calls/results), so truncation maps a display user message to the
+// api array by user-message ordinal: the nth user bubble is the nth
+// user api entry. If a legacy/synced chat's counts disagree, the api
+// history is rebuilt from the kept display messages instead of
+// guessing — tool context is dropped, never invented.
+
+function apiUpToUserOrdinal(
+  chat: Chat,
+  keptMessages: DisplayMessage[],
+  userOrdinal: number,
+  includeThatUser: boolean,
+): ApiMessage[] {
+  const displayUsers = chat.messages.filter((m) => m.role === 'user').length;
+  const apiUsers = chat.api.filter((m) => m.role === 'user').length;
+  if (displayUsers === apiUsers) {
+    let seen = -1;
+    for (let i = 0; i < chat.api.length; i++) {
+      if (chat.api[i].role !== 'user') continue;
+      seen += 1;
+      if (seen === userOrdinal) {
+        return chat.api.slice(0, includeThatUser ? i + 1 : i);
+      }
+    }
+  }
+  return keptMessages
+    .filter((m) => m.role === 'user' || m.role === 'assistant')
+    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+}
+
+/**
+ * Chat truncated to just before one user message (edit & resend):
+ * that message and everything after it are removed from both the
+ * display list and the api history. Null when the id is not a user
+ * message in this chat. The original chat is not mutated.
+ */
+export function truncateChatBeforeUserMessage(
+  chat: Chat,
+  messageId: string,
+): Chat | null {
+  const idx = chat.messages.findIndex((m) => m.id === messageId);
+  if (idx < 0 || chat.messages[idx].role !== 'user') return null;
+  const userOrdinal = chat.messages
+    .slice(0, idx)
+    .filter((m) => m.role === 'user').length;
+  const kept = chat.messages.slice(0, idx);
+  return { ...chat, messages: kept, api: apiUpToUserOrdinal(chat, kept, userOrdinal, false) };
+}
+
+/**
+ * Chat truncated to just after its last user message (regenerate):
+ * the last user turn stays, the reply (and any tool chips/results
+ * after it) is removed so the model answers that turn again. Null
+ * when the chat has no user message. Original is not mutated.
+ */
+export function truncateChatAfterLastUserMessage(chat: Chat): Chat | null {
+  let idx = -1;
+  for (let i = chat.messages.length - 1; i >= 0; i--) {
+    if (chat.messages[i].role === 'user') { idx = i; break; }
+  }
+  if (idx < 0) return null;
+  const userOrdinal = chat.messages
+    .slice(0, idx)
+    .filter((m) => m.role === 'user').length;
+  const kept = chat.messages.slice(0, idx + 1);
+  return { ...chat, messages: kept, api: apiUpToUserOrdinal(chat, kept, userOrdinal, true) };
+}
+
+/**
+ * Drop a trailing assistant tool_calls entry whose tool results never
+ * landed (Stop pressed mid-tool-round). Providers reject a history
+ * where tool_calls are not followed by tool results, so a stopped
+ * chat must not carry that dangling entry into the next send.
+ */
+export function dropDanglingToolCalls(api: ApiMessage[]): ApiMessage[] {
+  let end = api.length;
+  let preserved: ApiMessage | null = null;
+  // Trailing tool results belong to the calls before them; only an
+  // assistant tool_calls entry at the very end (or followed only by
+  // fewer results than calls) is dangling. Its plain text, if any,
+  // is kept as a normal assistant entry.
+  while (end > 0) {
+    const last = api[end - 1];
+    if (last.role === 'assistant' && (last.tool_calls?.length ?? 0) > 0) {
+      if (last.content.trim()) {
+        preserved = { role: 'assistant', content: last.content };
+      }
+      end -= 1;
+      break;
+    }
+    if (last.role === 'tool') {
+      // Count the run of tool results and the calls they answer.
+      let runStart = end;
+      while (runStart > 0 && api[runStart - 1].role === 'tool') runStart -= 1;
+      const caller = api[runStart - 1];
+      const calls = caller?.role === 'assistant' ? caller.tool_calls?.length ?? 0 : 0;
+      if (calls > end - runStart) {
+        if (caller?.content.trim()) {
+          preserved = { role: 'assistant', content: caller.content };
+        }
+        end = runStart - 1;
+      }
+    }
+    break;
+  }
+  if (end === api.length && !preserved) return api;
+  const kept = api.slice(0, end);
+  return preserved ? [...kept, preserved] : kept;
 }

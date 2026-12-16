@@ -45,6 +45,7 @@ import {
   type MiniCadQuality,
 } from './minicadWebgl';
 import { MiniCadWebgpu } from './minicadWebgpu';
+import { RecoRail, recordReco } from './recommend';
 
 // MiniCAD 3D window: Google-AR-style preset gallery (Biology + CAD),
 // real orbit viewport (drag/touch rotate, pinch/wheel zoom, pan),
@@ -139,6 +140,12 @@ export default function MiniCad({
   useEffect(() => {
     if (!externalModel || appliedExternalRef.current === externalModel.id) return;
     appliedExternalRef.current = externalModel.id;
+    recordReco(ownerId, {
+      kind: 'invention', id: externalModel.model.id, title: externalModel.model.name,
+      tags: ['ai-invention', externalModel.model.category,
+        ...externalModel.model.parts.map((part) => part.shape)],
+      weight: 2,
+    });
     setHistory((h) => [...h.slice(-29), cloneModel(model)]);
     setOffsets({});
     setSculptHistory([]);
@@ -401,6 +408,10 @@ export default function MiniCad({
     const preset = presetById(id);
     if (!preset) return;
     commit(preset);
+    recordReco(ownerId, {
+      kind: 'preset', id: preset.id, title: preset.name,
+      tags: [preset.category, ...preset.parts.map((part) => part.shape)],
+    });
     setOffsets({});
     setSculptHistory([]);
     setSelectedId(null);
@@ -604,6 +615,30 @@ export default function MiniCad({
               ))}
         </div>
 
+        <RecoRail
+          ownerId={ownerId}
+          title="Recommended CAD tools & presets"
+          candidates={[
+            ...ALL_PRESETS.map((preset) => ({
+              id: preset.id, title: preset.name,
+              tags: [preset.category, ...preset.parts.map((part) => part.shape)],
+            })),
+            { id: 'sculpt-push', title: 'Sculpt: push', tags: ['sculpt', 'cad'] },
+            { id: 'sculpt-pull', title: 'Sculpt: pull', tags: ['sculpt', 'cad'] },
+            { id: 'sculpt-smooth', title: 'Sculpt: smooth', tags: ['sculpt', 'cad'] },
+            { id: 'sculpt-inflate', title: 'Sculpt: inflate', tags: ['sculpt', 'cad'] },
+          ]}
+          excludeIds={[model.id]}
+          onPick={(pick) => {
+            if (pick.id.startsWith('sculpt-')) {
+              setSculptOn(true);
+              setSculptMode(pick.id.replace('sculpt-', '') as SculptMode);
+              onNotice(`${pick.title} on — press and drag on the mesh.`);
+            } else {
+              loadPreset(pick.id);
+            }
+          }}
+        />
         <div className="minicad-title-row">
           <input
             className="grow minicad-name"
@@ -677,7 +712,7 @@ export default function MiniCad({
               key={mode}
               className={`chip-button${sculptMode === mode ? ' active' : ''}`}
               aria-pressed={sculptMode === mode}
-              onClick={() => setSculptMode(mode)}
+              onClick={() => { setSculptMode(mode); recordReco(ownerId, { kind: 'tool', id: `sculpt-${mode}`, title: `Sculpt: ${mode}`, tags: ['sculpt', 'cad'] }); }}
             >
               {mode}
             </button>

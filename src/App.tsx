@@ -12,6 +12,10 @@ import {
   searchChats,
   sortChatsPinnedFirst,
   togglePinChatById,
+  dropDanglingToolCalls,
+  isAbortError,
+  truncateChatAfterLastUserMessage,
+  truncateChatBeforeUserMessage,
   altaPageKind,
   clearSessionForUrl,
   identityCookieValue,
@@ -119,6 +123,8 @@ import {
   type BrowserHistory,
   type BrowserTab,
 } from '../shared/browserTabs.mjs';
+import { RecoRail, recordReco } from './recommend';
+import { PAGE_CATALOG } from '../shared/recommend.mjs';
 import {
   GROLO_WEBP_FPS,
   downloadBlob,
@@ -213,6 +219,11 @@ export default function App() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  // Stop-generating: aborts the in-flight model request. Edit: inline
+  // editor for one user message (Save & resend truncates after it).
+  const sendAbortRef = useRef<AbortController | null>(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
@@ -626,6 +637,7 @@ export default function App() {
   function newChat() {
     setActiveChatId(null);
     setInput('');
+    setEditingMessageId(null);
     go('comms');
   }
 
@@ -963,6 +975,11 @@ export default function App() {
       // active tab at this page, push history unless this load IS
       // a history/tab revisit.
       cacheBrowseResult(data);
+      if (request.action === 'goto' || request.action === 'click') {
+        recordReco(profileRef.current.ownerId, {
+          kind: 'page', id: data.url, title: data.title,
+        });
+      }
       setBrowserTabs((prev) =>
         updateActiveTab(prev, activeBrowserTabRef.current, data.url, data.title),
       );
@@ -2253,16 +2270,25 @@ export default function App() {
   }
 
   // ---------- Chat send + tool loop (max 5 rounds) ----------
+  // Stop-generating aborts the in-flight model request; a tool that
+  // is already mid-run finishes that one tool, then generation stops
+  // before the next model round (no background tool keeps mutating
+  // the chat after Stop). Edit & resend / regenerate truncate the
+  // chat first (lib helpers keep display + api history in sync) and
+  // run the same loop.
 
-  async function send(textOverride?: string) {
+  function stopGenerating() {
+    sendAbortRef.current?.abort();
+  }
+
+  async function send(textOverride?: string, baseChat?: Chat) {
     const text = (textOverride ?? input).trim();
     if (!text || sending) return;
     setInput('');
     setNotice(null);
-    setSending(true);
 
-    const chatId = activeChatId ?? uid();
-    const existing = chats.find((c) => c.id === chatId);
+    const chatId = baseChat?.id ?? activeChatId ?? uid();
+    const existing = baseChat ?? chats.find((c) => c.id === chatId);
     let chat: Chat = existing ?? {
       id: chatId,
       ownerId: profileRef.current.ownerId,
@@ -2271,12 +2297,51 @@ export default function App() {
       messages: [],
       api: [],
     };
+    // Editing the first message retitles the chat like a fresh send.
+    if (chat.messages.length === 0) chat = { ...chat, title: text.slice(0, 48) };
     chat = {
       ...chat,
       messages: [...chat.messages, { id: uid(), role: 'user', content: text }],
       api: [...chat.api, { role: 'user', content: text }],
     };
     setActiveChatId(chatId);
+    await runChatLoop(chat);
+  }
+
+  // Regenerate: drop the last reply, answer the last user turn again.
+  async function regenerate() {
+    if (sending || !activeChat) return;
+    const truncated = truncateChatAfterLastUserMessage(activeChat);
+    if (!truncated) {
+      setNotice('Nothing to regenerate yet — send a message first.');
+      return;
+    }
+    setNotice(null);
+    setEditingMessageId(null);
+    await runChatLoop(truncated);
+  }
+
+  // Edit & resend: truncate before the edited user message (later
+  // messages are removed, as the editor warns), then send the new text.
+  async function submitEdit() {
+    if (sending || !activeChat || !editingMessageId) return;
+    const text = editDraft.trim();
+    if (!text) return;
+    const truncated = truncateChatBeforeUserMessage(activeChat, editingMessageId);
+    if (!truncated) {
+      setNotice('That message can no longer be edited.');
+      setEditingMessageId(null);
+      return;
+    }
+    setEditingMessageId(null);
+    await send(text, truncated);
+  }
+
+  async function runChatLoop(initialChat: Chat) {
+    setSending(true);
+    const controller = new AbortController();
+    sendAbortRef.current = controller;
+    let chat = initialChat;
     const persist = (updated: Chat) => {
       chat = updated;
       // Deleted mid-send: never resurrect the chat in the list.
@@ -2287,11 +2352,16 @@ export default function App() {
       });
     };
     persist(chat);
+    // Tool results finished this round but not yet folded into api;
+    // a Stop mid-round keeps them so finished work is not redone.
+    let pendingToolResults: ApiMessage[] = [];
 
     try {
       for (let round = 0; round < 5; round++) {
+        if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
         const data = await callFunction<ChatFunctionResponse>('chat', {
           body: { model: prefsRef.current.model, messages: chat.api },
+          signal: controller.signal,
         });
         const message = data.message;
         const toolCalls = message.tool_calls ?? [];
@@ -2317,7 +2387,10 @@ export default function App() {
         persist({ ...chat, messages: display, api: apiWithCalls });
 
         const toolResults: ApiMessage[] = [];
+        pendingToolResults = toolResults;
         for (const call of toolCalls) {
+          // Stop between tools: never start another tool after Stop.
+          if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
           let args: Record<string, unknown> = {};
           try {
             args = JSON.parse(call.function.arguments || '{}') as Record<string, unknown>;
@@ -2340,6 +2413,7 @@ export default function App() {
           });
         }
         persist({ ...chat, api: [...chat.api, ...toolResults] });
+        pendingToolResults = [];
       }
       persist({
         ...chat,
@@ -2354,19 +2428,34 @@ export default function App() {
         ],
       });
     } catch (err) {
-      // Honest error in the conversation. Never a fake assistant reply.
-      persist({
-        ...chat,
-        messages: [
-          ...chat.messages,
-          {
-            id: uid(),
-            role: 'tool',
-            content: `Error: ${err instanceof Error ? err.message : String(err)}`,
-          },
-        ],
-      });
+      if (isAbortError(err) || controller.signal.aborted) {
+        // Stopped by Afraz: honest chip, no fake reply, and no
+        // dangling tool_calls left in the api history for next send.
+        persist({
+          ...chat,
+          api: dropDanglingToolCalls([...chat.api, ...pendingToolResults]),
+          messages: [
+            ...chat.messages,
+            { id: uid(), role: 'tool', content: 'Stopped — generation cancelled.' },
+          ],
+        });
+      } else {
+        // Honest error in the conversation. Never a fake assistant reply.
+        persist({
+          ...chat,
+          api: dropDanglingToolCalls([...chat.api, ...pendingToolResults]),
+          messages: [
+            ...chat.messages,
+            {
+              id: uid(),
+              role: 'tool',
+              content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+            },
+          ],
+        });
+      }
     } finally {
+      if (sendAbortRef.current === controller) sendAbortRef.current = null;
       setSending(false);
     }
   }
@@ -2848,6 +2937,20 @@ export default function App() {
                 );
               })()}
               {altaNotice && <p className="muted" role="status">{altaNotice}</p>}
+              <RecoRail
+                ownerId={profile.ownerId}
+                title="Recommended pages"
+                candidates={[
+                  ...PAGE_CATALOG,
+                  ...browserHistory.entries.map((e) => ({
+                    id: e.url, title: e.title || e.url, tags: [],
+                  })),
+                ]}
+                excludeIds={browserResult ? [browserResult.url] : []}
+                onPick={(pick) => {
+                  void runBrowse({ url: pick.id, action: 'goto', scrollY: 0 }).catch(() => null);
+                }}
+              />
               <form
                 className="field-row"
                 onSubmit={(e) => {
@@ -3483,6 +3586,7 @@ export default function App() {
                     className="history-item"
                     onClick={() => {
                       setActiveChatId(c.id);
+                      setEditingMessageId(null);
                       go('comms');
                     }}
                   >
@@ -3634,29 +3738,111 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                activeChat.messages.map((m) => (
+                activeChat.messages.map((m, messageIndex) => (
                   <div key={m.id} className={`message ${m.role}`}>
                     {m.role === 'tool' ? (
                       <span className="tool-chip">{m.content}</span>
+                    ) : editingMessageId === m.id ? (
+                      <div className="message-main message-editor">
+                        <textarea
+                          className="message-edit-input"
+                          value={editDraft}
+                          onChange={(e) => setEditDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void submitEdit();
+                            }
+                            if (e.key === 'Escape') setEditingMessageId(null);
+                          }}
+                          aria-label="Edit message"
+                          rows={3}
+                          autoFocus
+                        />
+                        <p className="message-edit-note">
+                          Later messages in this chat will be removed.
+                        </p>
+                        <div className="message-actions">
+                          <button
+                            type="button"
+                            className="message-action primary"
+                            disabled={sending || !editDraft.trim()}
+                            onClick={() => void submitEdit()}
+                          >
+                            Save &amp; resend
+                          </button>
+                          <button
+                            type="button"
+                            className="message-action"
+                            onClick={() => setEditingMessageId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
                     ) : (
                       <div className="message-main">
                         <div className="bubble">
                           {m.content}
                           {m.providerLabel && <div className="provider-label">via {m.providerLabel} (Groq fallback)</div>}
                         </div>
-                        <button
-                          type="button"
-                          className={`message-copy${copiedMessageId === m.id ? ' copied' : ''}`}
-                          aria-label="Copy message"
-                          onClick={() => void copyMessage(m)}
-                        >
-                          {copiedMessageId === m.id ? 'Copied' : 'Copy'}
-                        </button>
+                        <div className="message-actions">
+                          <button
+                            type="button"
+                            className={`message-copy${copiedMessageId === m.id ? ' copied' : ''}`}
+                            aria-label="Copy message"
+                            onClick={() => void copyMessage(m)}
+                          >
+                            {copiedMessageId === m.id ? 'Copied' : 'Copy'}
+                          </button>
+                          {m.role === 'user' && (
+                            <button
+                              type="button"
+                              className="message-copy"
+                              aria-label="Edit message"
+                              disabled={sending}
+                              onClick={() => {
+                                setEditingMessageId(m.id);
+                                setEditDraft(m.content);
+                              }}
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {m.role === 'assistant' &&
+                            messageIndex === activeChat.messages.length - 1 &&
+                            !sending && (
+                              <button
+                                type="button"
+                                className="message-copy"
+                                aria-label="Regenerate response"
+                                onClick={() => void regenerate()}
+                              >
+                                Regenerate
+                              </button>
+                            )}
+                        </div>
                       </div>
                     )}
                   </div>
                 ))
               )}
+              {!sending &&
+                activeChat &&
+                activeChat.messages.length > 0 &&
+                activeChat.messages[activeChat.messages.length - 1].role === 'tool' &&
+                activeChat.messages.some((m) => m.role === 'user') && (
+                  <div className="message-actions">
+                    <button
+                      type="button"
+                      className="message-copy regenerate-standalone"
+                      aria-label="Regenerate response"
+                      onClick={() => void regenerate()}
+                    >
+                      Regenerate
+                    </button>
+                  </div>
+                )}
               {sending && <div className="thinking">Thinking…</div>}
             </div>
 
@@ -3690,9 +3876,20 @@ export default function App() {
                   />
                   Speak
                 </label>
-                <button className="send" onClick={() => void send()} disabled={sending || !input.trim()}>
-                  ↑
-                </button>
+                {sending ? (
+                  <button
+                    className="send stop"
+                    onClick={stopGenerating}
+                    aria-label="Stop generating"
+                    title="Stop generating"
+                  >
+                    ■
+                  </button>
+                ) : (
+                  <button className="send" onClick={() => void send()} disabled={!input.trim()}>
+                    ↑
+                  </button>
+                )}
               </div>
               <p className="composer-foot">
                 Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Neois team, AstraOS (the real Linux desktop), and the

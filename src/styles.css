@@ -171,7 +171,24 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .message:hover .message-copy, .message-copy:focus-visible { opacity: 1; }
 .message-copy:hover { background: var(--surface-2); color: var(--text); }
 .message-copy.copied { opacity: 1; color: var(--accent); }
+.message-copy:disabled { cursor: default; }
 @media (hover: none) { .message-copy { opacity: 0.55; } }
+.message-actions { display: flex; gap: 0.15rem; align-items: center; }
+.regenerate-standalone { opacity: 0.85; border: 1px solid var(--border); border-radius: 999px; padding: 0.3rem 0.8rem; }
+.message-editor { width: min(560px, 82%); }
+.message-edit-input {
+  width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--border);
+  border-radius: 16px; background: var(--bg); outline: none; resize: vertical;
+  line-height: 1.5; font: inherit;
+}
+.message-edit-input:focus { border-color: var(--accent); }
+.message-edit-note { color: var(--muted); font-size: 0.8rem; margin: 0.3rem 0; }
+.message-action {
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg);
+  cursor: pointer; color: var(--text); font-size: 0.85rem; padding: 0.35rem 0.85rem;
+}
+.message-action.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.message-action:disabled { opacity: 0.4; cursor: default; }
 .tool-chip {
   font-size: 0.85rem; color: var(--muted); background: var(--surface);
   border: 1px solid var(--border); border-radius: 999px; padding: 0.4rem 0.85rem;
@@ -205,6 +222,7 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   transition: opacity 0.15s ease;
 }
 .send:disabled { opacity: 0.35; cursor: default; }
+.send.stop { font-size: 0.8rem; }
 .composer-foot { text-align: center; color: var(--muted); font-size: 0.8rem; margin: 0.6rem 0 0; }
 
 /* Panels */
@@ -931,3 +949,11 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 /* MCP visible view link result panel (opened from Claude etc.) */
 .mcp-view-panel { align-items: flex-start; }
 .mcp-view-body { white-space: pre-wrap; margin: 0.4rem 0 0; line-height: 1.5; }
+.reco-rail { border: 1px solid var(--border, #d8dee6); border-radius: 14px; padding: 0.7rem 0.8rem; margin: 0.6rem 0; background: rgba(127,160,200,0.06); }
+.reco-head { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
+.reco-head .muted { flex: 1 1 180px; }
+.reco-picks { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.55rem; }
+.reco-pick { display: inline-flex; align-items: stretch; border: 1px solid var(--border, #d8dee6); border-radius: 12px; overflow: hidden; background: #fff; }
+.reco-pick-main { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; padding: 0.45rem 0.65rem; background: none; border: 0; cursor: pointer; text-align: left; max-width: 240px; }
+.reco-pick-title { font-weight: 600; }
+.reco-dismiss { border: 0; border-left: 1px solid var(--border, #d8dee6); background: none; cursor: pointer; padding: 0 0.5rem; }

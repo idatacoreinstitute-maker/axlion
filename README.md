@@ -10,6 +10,15 @@ Maker, Browser, Terminal, App Store, MiniCAD 3D, Files, Settings)
 are desktop icons inside AstraOS and fullscreen deep links
 (`?app=<name>`). Plus Grolo video generation.
 
+**Chat basics:** rename/search/pin chats, copy a message, **Stop
+generating** (composer button while a reply is in flight — aborts
+the model request; a tool already mid-run finishes that one tool,
+then generation stops before the next round), **Edit** a user
+message and resend (later messages are removed, as the editor
+warns), and **Regenerate** the last reply. Edit/regenerate keep
+the display list and the api history in sync, and a stopped chat
+never carries dangling tool calls into the next send.
+
 ## AstraOS (real Linux, Win11 shell inside)
 
 The sidebar is minimal: New chat, chats, and **one AstraOS button**
@@ -963,3 +972,12 @@ to the remote endpoint, code from the environment only:
 ## Challenge
 
 If you can guess the access code, congratulations — you're a dev. Here's a hint: "This is the SHA-512 hash of the access code: 730aafb52bf65d995c4c21676027d52a84ac16c4c8ce3fa79823be98e6cc4fe315042341cf8db36cd159b739459fc7b8051d19401aafe4a90a79608482884cc6. Guess it and you win."
+
+## Recommendation algorithm (local only)
+Browser "Recommended pages" + MiniCAD "Recommended CAD tools & presets"
+rails rank candidates by decayed tag affinity from on-device signals
+(pages visited, presets/sculpt tools used, AI inventions created).
+Signals live only in localStorage (`axlionReco:<owner>`, capped 300,
+query strings stripped), never sent to any server/model/analytics.
+Every pick explains why; dismiss (×), Reset learning, and Turn off
+are in the rail. Logic: `shared/recommend.mjs`.
