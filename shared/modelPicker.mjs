@@ -6,6 +6,13 @@
 //            (images), Grolo Vono (voice), Animatus 2.1 (animation)
 //   Invented: Sonaris (music), Audion (hearing), Sculptor (MiniCAD),
 //            Mendex (Self-Heal), Veyra (Alta)
+//   Vexeno decides: I careful 120B (1 call), II verification
+//            (120B -> Qwen checks -> 120B final, 3 calls), III
+//            cluster debate (120B/Qwen/20B argue, 120B judges,
+//            4 calls), IV full orchestration (Model Cluster Full
+//            3x5, 15 calls). Decision presets on the real engines,
+//            never new foundation models; I-III decide in COMMS
+//            without tools, IV opens Model Cluster on Full.
 //
 // Honesty rule: a brand is a picker label/preset, never a claim that a
 // new foundation model exists. Every entry names the real underlying
@@ -165,6 +172,58 @@ export const BRANDED_MODELS = [
     afrazStep: 'If ADDY_API_KEY is missing, Alta alias creation is unavailable (OAuth picker still opens): Afraz pastes ADDY_API_KEY in Vercel Production env, then redeploy.',
     note: 'Veyra is Alta: Alta has no standalone entry — it appears only when a Sign Up or Log In button is clicked. Picking Veyra opens the Browser; open a signup/login page there and Alta offers the alias/OAuth picker.',
   },
+  {
+    id: 'vexeno-i',
+    label: 'Vexeno I',
+    kind: 'chat',
+    role: 'Decides · careful 120B',
+    oneLiner: 'Decides careful · one GPT-OSS-120B call',
+    underlying: 'openai/gpt-oss-120b',
+    underlyingLabel: 'GPT-OSS-120B via Groq, careful decision prompt',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Vexeno I decides careful: one GPT-OSS-120B call on Groq with a careful decision prompt (options, main risk, one decision, next action). Same engine as Axlion Nemo, not a new model and not ChatGPT. Decision only, no Axlion tools.',
+  },
+  {
+    id: 'vexeno-ii',
+    label: 'Vexeno II',
+    kind: 'chat',
+    role: 'Decides · verification',
+    oneLiner: 'Decides + verification · 120B → Qwen checks → 120B final (3 calls)',
+    underlying: 'openai/gpt-oss-120b',
+    underlyingLabel: 'GPT-OSS-120B decides, Qwen3.8-27B verifies, GPT-OSS-120B finals, via Groq',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Vexeno II decides with verification: GPT-OSS-120B drafts the decision, Qwen3.8-27B checks it for wrong facts, missed options and risks, then GPT-OSS-120B gives the corrected final. 3 real calls on Groq, not a new model. Decision only, no Axlion tools.',
+  },
+  {
+    id: 'vexeno-iii',
+    label: 'Vexeno III',
+    kind: 'chat',
+    role: 'Decides · cluster debate',
+    oneLiner: 'Cluster debate · 120B vs Qwen vs 20B, 120B judges (4 calls)',
+    underlying: 'openai/gpt-oss-120b',
+    underlyingLabel: 'GPT-OSS-120B + Qwen3.8-27B + GPT-OSS-20B debate, GPT-OSS-120B judges, via Groq',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Vexeno III is a cluster debate: GPT-OSS-120B, Qwen3.8-27B and GPT-OSS-20B each argue their own decision in parallel, then GPT-OSS-120B judges one winner. 4 real calls on Groq, not a new model and not ChatGPT. Decision only, no Axlion tools.',
+  },
+  {
+    id: 'vexeno-iv',
+    label: 'Vexeno IV',
+    kind: 'app',
+    role: 'Decides · full orchestration',
+    oneLiner: 'Full orchestration · Model Cluster 3×5 Full (15 calls)',
+    underlying: 'Model Cluster orchestra',
+    underlyingLabel: 'Model Cluster 3 rows × 5 slots Full preset reusing Qwen3.8-27B / GPT-OSS-120B / GPT-OSS-20B via Groq',
+    route: 'cluster',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Vexeno IV is full orchestration: picking it opens Model Cluster with every slot on (Full preset, 3 rows × 5 slots = 15 real calls reusing the Dextram/Nemo/Spark engines). It is not a single bigger model, and 15 calls can hit free-tier rate limits.',
+  },
 ];
 
 export const BRANDED_MODEL_IDS = BRANDED_MODELS.map((m) => m.id);
@@ -192,6 +251,14 @@ export const LEGACY_BRANDED_MODEL_IDS = {
   vono: 'grolo-vono',
   auricle: 'audion',
   chordex: 'axlion-dextram-3-2',
+  'vexeno-1': 'vexeno-i',
+  vexeno1: 'vexeno-i',
+  'vexeno-2': 'vexeno-ii',
+  vexeno2: 'vexeno-ii',
+  'vexeno-3': 'vexeno-iii',
+  vexeno3: 'vexeno-iii',
+  'vexeno-4': 'vexeno-iv',
+  vexeno4: 'vexeno-iv',
 };
 
 export function brandedModelById(id) {
@@ -223,11 +290,14 @@ export function normalizeBrandedModel(value, fallbackChatModel) {
 export function brandedSelectionAction(id) {
   const entry = brandedModelById(id) ?? brandedModelById('axlion-dextram-3-2');
   if (entry.kind === 'chat') {
-    return { type: 'chat', id: entry.id, model: entry.underlying, note: entry.note, availability: entry.availability, afrazStep: entry.afrazStep };
+    return { type: 'chat', id: entry.id, model: entry.underlying, note: entry.note, availability: entry.availability, afrazStep: entry.afrazStep, oneLiner: entry.oneLiner ?? null };
   }
-  return { type: 'app', id: entry.id, view: entry.route, note: entry.note, availability: entry.availability, afrazStep: entry.afrazStep };
+  return { type: 'app', id: entry.id, view: entry.route, note: entry.note, availability: entry.availability, afrazStep: entry.afrazStep, oneLiner: entry.oneLiner ?? null };
 }
 
 export function brandedOptionLabel(entry) {
+  // Vexeno tiers carry a picker one-liner: label + how it decides +
+  // call count, one line, no engine essay.
+  if (entry.oneLiner) return `${entry.label} — ${entry.oneLiner}`;
   return `${entry.label} — ${entry.role} · ${entry.underlyingLabel}`;
 }

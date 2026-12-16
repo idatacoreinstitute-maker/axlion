@@ -131,6 +131,9 @@ const BRAND_REQUIREMENTS = {
   'grolo-stillmin': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   'grolo-vono': (c) => (c.elevenLabsApiKey ? [] : ['ELEVENLABS_API_KEY']),
   veyra: (c) => (c.addyApiKey ? [] : ['ADDY_API_KEY']),
+  // Vexeno IV opens Model Cluster on Full; its lanes call Groq, so it needs
+  // the key even though it is an app-kind brand.
+  'vexeno-iv': (c) => (c.groqApiKey ? [] : ['GROQ_API_KEY']),
 };
 
 /** Per-branded-model route/config verification, names only. */

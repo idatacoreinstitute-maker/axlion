@@ -9,7 +9,9 @@ import {
  * Axlion Nemo, Axlion Dextram 3.2 (chat); Grolo Formian 2.0 (video,
  * not MiniCAD), Grolo Stillmin (images), Grolo Vono (voice),
  * Animatus 2.1 (animation), Sonaris (music), Audion (hearing),
- * Sculptor (MiniCAD), Mendex (Self-Heal), Veyra (Alta).
+ * Sculptor (MiniCAD), Mendex (Self-Heal), Veyra (Alta), plus the
+ * Vexeno decides I–IV (careful 120B / verification / cluster
+ * debate / full orchestration), shown as picker one-liners.
  * Every option names its real
  * underlying model/engine — brands are presets, not fake models.
  * Chat brands switch the Groq chat model; create brands open the
@@ -34,8 +36,9 @@ export default function ModelPicker({
 }) {
   const selected = brandedModelById(value);
   const selectedConfig = brandedConfig?.find((m) => m.id === selected?.id);
-  const chat = BRANDED_MODELS.filter((m) => m.kind === 'chat');
-  const create = BRANDED_MODELS.filter((m) => m.kind === 'app');
+  const specialty = BRANDED_MODELS.filter((m) => m.id.startsWith('vexeno-'));
+  const chat = BRANDED_MODELS.filter((m) => m.kind === 'chat' && !m.id.startsWith('vexeno-'));
+  const create = BRANDED_MODELS.filter((m) => m.kind === 'app' && !m.id.startsWith('vexeno-'));
   return (
     <>
       <select
@@ -53,6 +56,13 @@ export default function ModelPicker({
         </optgroup>
         <optgroup label="Create (opens the app)">
           {create.map((m) => (
+            <option key={m.id} value={m.id}>
+              {brandedOptionLabel(m)}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label="Vexeno decides">
+          {specialty.map((m) => (
             <option key={m.id} value={m.id}>
               {brandedOptionLabel(m)}
             </option>

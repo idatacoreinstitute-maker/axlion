@@ -6,6 +6,7 @@
 // enforced client-side). The browser never sees GROQ_API_KEY.
 import { json, parseBody, accessGate, GROQ_MODELS } from '../lib/shared.mjs';
 import { runProviderChain } from '../lib/providers.mjs';
+import { runVexeno, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 
 const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant. COMMS chat is the main view. AstraOS IS the real Linux desktop (Alpine 3.25, Windows 11-feel Xfce shell inside the guest) behind one sidebar button; it boots fullscreen. Axlion feature apps are desktop icons inside AstraOS and fullscreen deep links (?app=animatus, ?app=minicad, ?app=neois, ?app=selfheal, ?app=appstore, ?app=browser, ?app=terminal, ?app=files, ?app=settings, ?app=cluster, ?app=livemaker). There is no web OS shell.
 Be clear, warm, and concise. Use tools when they genuinely help.
@@ -706,6 +707,69 @@ async function handleNeois(event, body, model) {
   }
 }
 
+// ---------- Vexeno decides ----------
+// I careful 120B (1 call), II verification (120B -> Qwen -> 120B),
+// III cluster debate (120B/Qwen/20B argue, 120B judges). Lean calls,
+// no tools: Vexeno decides, it does not act. IV is full Model
+// Cluster orchestration in the client, never run here.
+async function handleVexeno(event, body) {
+  const tier = vexenoTier(body.tier);
+  if (!tier || tier.strategy === 'orchestration') {
+    return json(400, {
+      error: 'Vexeno tier must be vexeno-i, vexeno-ii or vexeno-iii here. Vexeno IV is full Model Cluster orchestration (15 calls) in Model Cluster.',
+    });
+  }
+  const question = typeof body.question === 'string' && body.question.trim()
+    ? body.question
+    : vexenoQuestion(body.messages);
+  if (!question.trim()) {
+    return json(400, { error: 'Vexeno needs a question to decide.' });
+  }
+  const blocked = await accessGate(event);
+  if (blocked) return blocked;
+  try {
+    const out = await runVexeno({
+      tierId: tier.id,
+      question,
+      callStep: async (step, prompt) => {
+        const res = await runProviderChain({
+          requestedModel: step.model,
+          timeoutMs: 40_000,
+          buildBody: (providerModel) => ({
+            model: providerModel,
+            messages: [
+              { role: 'system', content: 'You are Vexeno in Axlion, a decision tier. Plain text, answer first, no markdown emphasis, no parenthetical asides. Never invent facts, page contents or tool results; say what is unknown.' },
+              { role: 'user', content: prompt },
+            ],
+            max_tokens: 900,
+            temperature: step.key.startsWith('argue-') ? 0.7 : 0.4,
+          }),
+          formatAttempt: (providerId, m, status, detail) =>
+            providerId === 'groq' ? plainGroqError(status, detail, m) : undefined,
+        });
+        return {
+          output: res.message?.content ?? '',
+          actualModel: res.model,
+          providerLabel: res.providerLabel ?? res.provider ?? '',
+        };
+      },
+    });
+    const content = cleanAssistantText(out.degraded ? `${out.text}\n\n${out.degraded}` : out.text);
+    return json(200, {
+      model: out.model,
+      providerLabel: out.providerLabel,
+      message: { role: 'assistant', content },
+      mode: 'vexeno',
+      vexeno: {
+        tier: out.tier, label: out.label, strategy: out.strategy,
+        callsMade: out.callsMade, degraded: out.degraded, steps: out.steps,
+      },
+    });
+  } catch (err) {
+    return json(err.noProvider ? 503 : 502, { error: err.message, attempts: err.attempts ?? [] });
+  }
+}
+
 export async function handler(event) {
   if (event.httpMethod !== 'POST') {
     return json(405, { error: 'Method not allowed. Use POST.' });
@@ -720,8 +784,9 @@ export async function handler(event) {
     });
   }
   if (body.mode === 'neois') return handleNeois(event, body, model);
+  if (body.mode === 'vexeno') return handleVexeno(event, body);
   if (body.mode !== undefined && body.mode !== 'chat') {
-    return json(400, { error: `Unknown mode "${body.mode}". Allowed: chat, neois.` });
+    return json(400, { error: `Unknown mode "${body.mode}". Allowed: chat, neois, vexeno.` });
   }
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
     return json(400, { error: 'messages must be a non-empty array.' });

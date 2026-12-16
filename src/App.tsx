@@ -96,6 +96,7 @@ import {
 import SelfHeal from './SelfHeal';
 import Neois from './Neois';
 import ClusterOrchestration from './ClusterOrchestration';
+import { defaultClusterSlots } from '../shared/clusterOrchestration.mjs';
 import Hearing from './Hearing';
 import ModelPicker from './ModelPicker';
 import { STILLMIN_SIZES, validateStillminRequest } from '../shared/stillminValidation.mjs';
@@ -174,6 +175,7 @@ interface ChatFunctionResponse {
   provider?: string;
   providerLabel?: string;
   message: { role: string; content: string | null; tool_calls?: ToolCall[] };
+  vexeno?: { tier: string; label: string; callsMade: number; degraded: string };
 }
 
 export default function App() {
@@ -670,6 +672,11 @@ export default function App() {
       setPrefs({ ...prefsRef.current, brandedModel: action.id, model: action.model as GroqModel });
     } else {
       setPrefs({ ...prefsRef.current, brandedModel: action.id });
+      // Vexeno IV = full orchestration: Model Cluster opens on the
+      // Full preset (all 15 slots on), not whatever was saved.
+      if (action.id === 'vexeno-iv') {
+        save(`clusterSlots:${profileRef.current.ownerId}`, defaultClusterSlots('full'));
+      }
       go(action.view as View);
     }
     setNotice(action.note);
@@ -2435,6 +2442,31 @@ export default function App() {
     let pendingToolResults: ApiMessage[] = [];
 
     try {
+      // Vexeno I-III decide in COMMS: one server call runs the tier
+      // (I careful 120B, II verification, III cluster debate), no
+      // tools. IV opened Model Cluster on Full at pick time.
+      const vexenoTier = normalizeBrandedModel(
+        prefsRef.current.brandedModel, prefsRef.current.model,
+      );
+      if (['vexeno-i', 'vexeno-ii', 'vexeno-iii'].includes(vexenoTier)) {
+        const data = await callFunction<ChatFunctionResponse>('chat', {
+          body: { mode: 'vexeno', tier: vexenoTier, model: 'openai/gpt-oss-120b', messages: chat.api },
+          signal: controller.signal,
+        });
+        const reply = (data.message.content ?? '').trim() || '(Vexeno returned an empty decision.)';
+        persist({
+          ...chat,
+          messages: [...chat.messages, {
+            id: uid(), role: 'assistant', content: reply,
+            providerLabel: data.vexeno
+              ? `${data.vexeno.label} · ${data.vexeno.callsMade} call${data.vexeno.callsMade === 1 ? '' : 's'} · ${data.model}`
+              : undefined,
+          }],
+          api: [...chat.api, { role: 'assistant', content: reply }],
+        });
+        if (prefsRef.current.spokenReplies) void speak(reply);
+        return;
+      }
       for (let round = 0; round < 5; round++) {
         if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
         const data = await callFunction<ChatFunctionResponse>('chat', {

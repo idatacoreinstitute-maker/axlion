@@ -56,6 +56,13 @@ test('config status is names-only and names Afraz step for every gap', () => {
   assert.match(byId['grolo-vono'].afrazStep, /Afraz/);
   assert.equal(byId.audion.configured, true);
   assert.equal(byId.veyra.route, 'browser');
+  // Vexeno tiers: I-III chat on Groq, IV orchestra needs Groq too.
+  assert.equal(byId['vexeno-i'].configured, true);
+  assert.equal(byId['vexeno-ii'].route, 'comms');
+  assert.equal(byId['vexeno-iii'].configured, true);
+  assert.equal(byId['vexeno-iv'].route, 'cluster');
+  assert.equal(byId['vexeno-iv'].configured, true);
+  assert.deepEqual(brandedConfigStatus({}).find((m) => m.id === 'vexeno-iv').missingEnv, ['GROQ_API_KEY']);
 });
 
 test('status endpoint exposes config + branded, gated, no values', async () => {
@@ -72,7 +79,7 @@ test('status endpoint exposes config + branded, gated, no values', async () => {
     assert.ok(!ok.body.includes('sentinel-groq'));
     assert.ok(!ok.body.includes('test-code'));
     const data = JSON.parse(ok.body);
-    assert.equal(data.brandedModels.length, 12);
+    assert.equal(data.brandedModels.length, 16);
     assert.equal(data.stillmin.composerWired, true);
     assert.equal(data.sonaris.availability, 'unavailable');
     assert.ok(data.config.missing.every((g) => g.afrazStep));

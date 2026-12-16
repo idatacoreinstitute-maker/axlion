@@ -145,7 +145,14 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   and names Afraz's step), Audion (hearing,
   opens Hearing), Sculptor (MiniCAD, opens MiniCAD 3D), Mendex
   (Self-Heal, opens the Break Lab), Veyra (Alta; no standalone entry,
-  opens Browser where Alta appears on Sign Up / Log In). Brands are
+  opens Browser where Alta appears on Sign Up / Log In). Specialty
+  Vexeno decides (picker one-liners, `shared/vexeno.mjs`): Vexeno I
+  careful 120B (one GPT-OSS-120B call), Vexeno II verification
+  (120B decides, Qwen checks, 120B finals; 3 calls), Vexeno III
+  cluster debate (120B/Qwen/20B argue, 120B judges; 4 calls) — I-III
+  decide in COMMS without tools — and Vexeno IV full orchestration
+  (opens Model Cluster on the Full preset, 3 rows × 5 slots = 15
+  calls; not a single bigger model). Brands are
   presets; every option names its real underlying engine
   (`shared/modelPicker.mjs`). Create brands open their app and leave
   the last chat model untouched. Old picker ids in stored prefs

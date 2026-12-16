@@ -17,6 +17,7 @@ test('picker lists the exact display names in order', () => {
       'Axlion Spark 3.1', 'Axlion Nemo', 'Axlion Dextram 3.2',
       'Grolo Formian 2.0', 'Grolo Stillmin', 'Grolo Vono',
       'Animatus 2.1', 'Sonaris', 'Audion', 'Sculptor', 'Mendex', 'Veyra',
+      'Vexeno I', 'Vexeno II', 'Vexeno III', 'Vexeno IV',
     ],
   );
   assert.deepEqual(
@@ -25,6 +26,10 @@ test('picker lists the exact display names in order', () => {
       'GPT everyday', 'GPT strongest · tier above Axlion Spark 3.1', 'Qwen coder',
       'Video', 'Images', 'Voice', 'Animation', 'Music', 'Hearing',
       'MiniCAD', 'Self-Heal', 'Alta',
+      'Decides · careful 120B',
+      'Decides · verification',
+      'Decides · cluster debate',
+      'Decides · full orchestration',
     ],
   );
   // Retired wrong names never come back as display labels.
@@ -38,7 +43,7 @@ test('chat brands map to the real allowlisted Groq models', () => {
   assert.deepEqual(brandedSelectionAction('axlion-dextram-3-2'), {
     type: 'chat', id: 'axlion-dextram-3-2', model: 'qwen/qwen3.8-27b',
     note: BRANDED_MODELS[2].note, availability: 'ready',
-    afrazStep: BRANDED_MODELS[2].afrazStep,
+    afrazStep: BRANDED_MODELS[2].afrazStep, oneLiner: null,
   });
   assert.equal(brandedSelectionAction('axlion-spark-3-1').model, 'openai/gpt-oss-20b');
   assert.equal(brandedSelectionAction('axlion-nemo').model, 'openai/gpt-oss-120b');
@@ -84,10 +89,50 @@ test('create brands open real apps, never fake a chat model', () => {
   assert.match(brandedModelById('mendex').note, /no patch is ever auto-applied/);
 });
 
+test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => {
+  // I-III decide in COMMS on the 120B-led sequences; IV opens
+  // Model Cluster on Full, never a fake chat model.
+  for (const id of ['vexeno-i', 'vexeno-ii', 'vexeno-iii']) {
+    assert.equal(brandedSelectionAction(id).type, 'chat', id);
+    assert.equal(brandedSelectionAction(id).model, 'openai/gpt-oss-120b', id);
+  }
+  assert.equal(brandedSelectionAction('vexeno-iv').type, 'app');
+  assert.equal(brandedSelectionAction('vexeno-iv').view, 'cluster');
+  assert.equal(brandedSelectionAction('vexeno-iv').model, undefined);
+  // Picker one-liners: label + how it decides + call count, one line.
+  assert.equal(brandedOptionLabel(brandedModelById('vexeno-i')),
+    'Vexeno I — Decides careful · one GPT-OSS-120B call');
+  assert.match(brandedOptionLabel(brandedModelById('vexeno-ii')), /verification.*3 calls/);
+  assert.match(brandedOptionLabel(brandedModelById('vexeno-iii')), /Cluster debate.*4 calls/);
+  assert.match(brandedOptionLabel(brandedModelById('vexeno-iv')), /Full orchestration.*15 calls/);
+  for (const id of ['vexeno-i', 'vexeno-ii', 'vexeno-iii', 'vexeno-iv']) {
+    assert.ok(!brandedOptionLabel(brandedModelById(id)).includes('\n'), id);
+    assert.equal(brandedModelById(id).availability, 'ready', id);
+    assert.match(brandedModelById(id).afrazStep, /GROQ_API_KEY/, id);
+  }
+  // Honesty: real engines named, not new models, not ChatGPT.
+  assert.match(brandedModelById('vexeno-i').note, /Same engine as Axlion Nemo/);
+  assert.match(brandedModelById('vexeno-i').note, /not ChatGPT/);
+  assert.match(brandedModelById('vexeno-ii').underlyingLabel, /Qwen3\.8-27B verifies/);
+  assert.match(brandedModelById('vexeno-iii').note, /argue their own decision in parallel/);
+  assert.match(brandedModelById('vexeno-iv').note, /not a single bigger model/);
+  assert.match(brandedModelById('vexeno-iv').underlyingLabel, /Model Cluster 3 rows/);
+  // Numeric aliases resolve; raw-model fallback still lands on the
+  // original brands, not a Vexeno tier sharing the engine.
+  assert.equal(normalizeBrandedModel('vexeno-1', undefined), 'vexeno-i');
+  assert.equal(normalizeBrandedModel('vexeno4', undefined), 'vexeno-iv');
+  assert.equal(brandForChatModel('openai/gpt-oss-120b'), 'axlion-nemo');
+  // Picker shows the tiers in their own group.
+  const picker = readFileSync(new URL('../src/ModelPicker.tsx', import.meta.url), 'utf8');
+  assert.match(picker, /Vexeno decides/);
+  assert.match(picker, /vexeno-/);
+});
+
 test('every option label names the real underlying engine', () => {
   for (const m of BRANDED_MODELS) {
     assert.ok(brandedOptionLabel(m).includes(m.label));
-    assert.ok(brandedOptionLabel(m).includes(m.underlyingLabel));
+    if (m.oneLiner) assert.ok(brandedOptionLabel(m).includes(m.oneLiner), m.id);
+    else assert.ok(brandedOptionLabel(m).includes(m.underlyingLabel), m.id);
     assert.ok(m.note.length > 20);
   }
 });
