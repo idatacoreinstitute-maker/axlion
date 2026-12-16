@@ -1025,3 +1025,14 @@ for the SSD only; real device files move only through the explicit
 Import from device / Export to device actions. Everything outside
 `~/ssd` still resets at power off. Logic: `shared/virtualSsd.mjs`,
 store/sync: `src/virtualSsd.ts`, UI: `src/VirtualSsdPanel.tsx`.
+
+## Lightning restart (manual click, auto-resume)
+
+Heavy jobs show a live 4h session countdown in the Neois family-computer
+panel. **Checkpoint + open Lightning (you click Restart)** records a
+checkpoint request in the queue (the worker saves the real checkpoint at
+its next boundary — the panel says requested vs saved honestly), opens
+Lightning Studios, and Afraz clicks Restart himself. Axlion never
+auto-clicks Lightning's UI. The panel then polls the queue every 15s
+with an auto-resume countdown; Render re-claims the job from its
+checkpoint once the Studio is back.

@@ -19,6 +19,7 @@ import {
   parseSharedComputer,
   proposeJob,
   registerNeois,
+  requestHeavyCheckpoint,
   rejectJob,
   type NeoiCloudJob,
   type SharedComputerState,
@@ -237,4 +238,20 @@ export async function rejectFamilyJob(
   if ('error' in rejected) throw new Error(rejected.error);
   saveLocalFamilyComputer(ownerId, rejected.state);
   return rejected;
+}
+
+/** 1-click checkpoint request before manual Lightning restart. */
+export async function requestFamilyCheckpoint(
+  mode: NeoiCloudMode, ownerId: string,
+  state: SharedComputerState, jobId: string,
+): Promise<{ state: SharedComputerState; job: NeoiCloudJob }> {
+  if (mode === 'cloud') {
+    const res = await cloudCall({ action: 'heavy-checkpoint-request', jobId });
+    if (!res.state || !res.job) throw new Error(res.reason || 'Checkpoint request failed.');
+    return { state: res.state, job: res.job };
+  }
+  const req = requestHeavyCheckpoint(state, jobId);
+  if ('error' in req) throw new Error(req.error);
+  saveLocalFamilyComputer(ownerId, req.state);
+  return req;
 }

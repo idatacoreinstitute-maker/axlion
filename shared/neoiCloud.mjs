@@ -319,7 +319,7 @@ export function proposeJob(state, input, now = Date.now()) {
     output: '',
     error: '',
     outputHash: '',
-    claimedBy: '', checkpoint: null, attempts: 0, leaseExpiresAt: 0, sessionDeadlineAt: 0,
+    claimedBy: '', checkpoint: null, checkpointRequestedAt: 0, attempts: 0, leaseExpiresAt: 0, sessionDeadlineAt: 0,
     createdAt: now,
     updatedAt: now,
   };
@@ -423,6 +423,16 @@ export function claimHeavyJob(state, workerId, now=Date.now()) {
     'heavy','job.claimed',`Heavy ${resumed?'resumed from checkpoint':'claimed'} for ${job.neoiId}; session restart boundary in 4h.`,now);
   return r.error?r:{state:r.state,job:r.job};
 }
+/** Owner 1-click: request a checkpoint before manually restarting
+ * Lightning. Recorded honestly as requested; the worker saves the
+ * real checkpoint at its next boundary (checkpointHeavyJob clears
+ * the request). Never auto-clicks Lightning UI. */
+export function requestHeavyCheckpoint(state,jobId,now=Date.now()){
+  const job=state.jobs.find(j=>j.id===jobId);
+  if(!job||job.lane!=='heavy') return {error:'Heavy job not found.'};
+  return transitionJob(state,jobId,['approved','running'],{checkpointRequestedAt:now},
+    'afraz','job.checkpoint-requested','Checkpoint requested before manual Lightning restart; worker saves at next boundary, then Render auto-resumes from checkpoint.',now);
+}
 export function checkpointHeavyJob(state,jobId,workerId,checkpoint,now=Date.now()){
   const job=state.jobs.find(j=>j.id===jobId);
   if(!job||job.lane!=='heavy') return {error:'Heavy job not found.'};
@@ -431,14 +441,14 @@ export function checkpointHeavyJob(state,jobId,workerId,checkpoint,now=Date.now(
   if(seq<=(job.checkpoint?.seq||0)) return {error:'Checkpoint seq must increase (stale/duplicate checkpoint).'};
   const cp={seq,step:str(checkpoint?.step,200),summary:capCloudOutput(checkpoint?.summary??'',3000),
     next:str(checkpoint?.next,1000),updatedAt:now};
-  return transitionJob(state,jobId,['running'],{checkpoint:cp,leaseExpiresAt:now+NEOI_HEAVY_LEASE_MS},
+  return transitionJob(state,jobId,['running'],{checkpoint:cp,checkpointRequestedAt:0,leaseExpiresAt:now+NEOI_HEAVY_LEASE_MS},
     'heavy','job.checkpoint',`Checkpoint #${seq}: ${cp.step||cp.summary.slice(0,120)}`,now);
 }
 export function requeueHeavyJob(state,jobId,workerId,reason='session-restart',now=Date.now()){
   const job=state.jobs.find(j=>j.id===jobId);
   if(!job||job.lane!=='heavy') return {error:'Heavy job not found.'};
   if(job.status!=='running'||job.claimedBy!==workerId) return {error:'Requeue rejected: worker does not hold this job.'};
-  return transitionJob(state,jobId,['running'],{status:'approved',claimedBy:'',leaseExpiresAt:0,sessionDeadlineAt:0},
+  return transitionJob(state,jobId,['running'],{status:'approved',claimedBy:'',leaseExpiresAt:0,sessionDeadlineAt:0,checkpointRequestedAt:0},
     'heavy','job.requeued',`Heavy job checkpointed and requeued (${str(reason,120)}); resumes after Lightning restart, not from zero.`,now);
 }
 export function completeHeavyJob(state,jobId,workerId,result,now=Date.now()){
@@ -768,7 +778,7 @@ export function parseSharedComputer(raw, ownerId, { keepRunning = false } = {}) 
         ? { status: 'failed', error: 'Execution session ended before output returned.' }
         : {}),
       checkpoint: j.checkpoint && typeof j.checkpoint==='object' ? {seq:Number(j.checkpoint.seq)||0,step:str(j.checkpoint.step,200),summary:capCloudOutput(j.checkpoint.summary??'',3000),next:str(j.checkpoint.next,1000),updatedAt:Number(j.checkpoint.updatedAt)||0} : null,
-      attempts:Number(j.attempts)||0, leaseExpiresAt:Number(j.leaseExpiresAt)||0, sessionDeadlineAt:Number(j.sessionDeadlineAt)||0,
+      checkpointRequestedAt:Number(j.checkpointRequestedAt ?? j.checkpoint?.requestedAt)||0, attempts:Number(j.attempts)||0, leaseExpiresAt:Number(j.leaseExpiresAt)||0, sessionDeadlineAt:Number(j.sessionDeadlineAt)||0,
       output: capCloudOutput(j.output ?? ''),
       error: capCloudOutput(j.error ?? '', 1000),
     }));
@@ -803,7 +813,7 @@ export function stateToRows(state, userId) {
       id: j.id, user_id: userId, neoi_id: j.neoiId, tool: j.tool,
       args: j.args, reason: j.reason, lane: j.lane, status: j.status,
       output: j.output, error: j.error, output_hash: j.outputHash,
-      claimed_by: j.claimedBy, checkpoint: j.checkpoint ?? null, attempts: j.attempts||0,
+      claimed_by: j.claimedBy, checkpoint: (j.checkpoint || j.checkpointRequestedAt) ? {...(j.checkpoint ?? {seq:0,step:'',summary:'',next:'',updatedAt:0}), requestedAt: j.checkpointRequestedAt||0} : null, attempts: j.attempts||0,
       lease_expires_at: j.leaseExpiresAt?new Date(j.leaseExpiresAt).toISOString():null,
       session_deadline_at: j.sessionDeadlineAt?new Date(j.sessionDeadlineAt).toISOString():null,
       created_at: new Date(j.createdAt || Date.now()).toISOString(),

@@ -16,10 +16,12 @@ import {
   loadFamilyComputer,
   proposeFamilyJob,
   rejectFamilyJob,
+  requestFamilyCheckpoint,
   type NeoiCloudMode,
   type NeoiCloudStatus,
   type SharedComputerState,
 } from './neoiCloud';
+import LightningRestart from './LightningRestart';
 
 interface Props {
   ownerId: string;
@@ -129,6 +131,15 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
     } finally {
       setBusy(false);
     }
+  }
+
+  async function checkpoint(jobId: string) {
+    if (!state) return;
+    setBusy(true);
+    try {
+      const result = await requestFamilyCheckpoint(mode, ownerId, state, jobId);
+      setState(result.state);
+    } finally { setBusy(false); }
   }
 
   return (
@@ -308,6 +319,10 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
                 {job.reason ? ` · ${job.reason}` : ''}
               </p>
               {job.checkpoint && <p className="muted small">Checkpoint #{job.checkpoint.seq} · attempt {job.attempts??0} · {job.checkpoint.step}: {job.checkpoint.summary}</p>}
+              {job.lane === 'heavy' && (
+                <LightningRestart job={job} busy={busy}
+                  onCheckpoint={checkpoint} onRefresh={refresh} onNotice={onNotice} />
+              )}
               {job.error && <p className="error-note">{job.error}</p>}
               {job.output && <pre className="file-content">{job.output}</pre>}
               {job.status === 'pending-approval' && (

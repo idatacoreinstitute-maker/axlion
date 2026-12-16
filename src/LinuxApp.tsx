@@ -8,6 +8,8 @@ import {
   injectSsdToGuest,
   type SsdEmulator,
 } from './virtualSsd';
+import { writeQuotaToVirtualSsd } from './quotaWriter';
+import { QUOTA_COPY_COMMAND } from '../shared/quotaWriter.mjs';
 import {
   cacheManifest,
   decodePrecomputedAssets,
@@ -340,10 +342,15 @@ export default function LinuxApp({
     ssdInjectedBootRef.current = bootCount;
     void (async () => {
       try {
+        // Fresh quota.txt before inject (shares the after-unlock
+        // fetch; best-effort, stale file still injects on failure).
+        await writeQuotaToVirtualSsd();
         await ensureSsdSeed();
         const emu = emuRef.current as SsdEmulator | null;
         if (!emu) return;
         const result = await injectSsdToGuest(emu);
+        // Quota app reads /root/quota.txt; Alpine SSD is ~/ssd.
+        try { emu.serial0_send(`${QUOTA_COPY_COMMAND}\n`); } catch { /* labelled by missing file */ }
         setSsdNote(result.errors.length
           ? `${result.note} ${result.errors[0]}`
           : result.note);

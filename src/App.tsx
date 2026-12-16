@@ -97,6 +97,7 @@ import SelfHeal from './SelfHeal';
 import Neois from './Neois';
 import ClusterOrchestration from './ClusterOrchestration';
 import LinuxApp, { preloadAstraOS } from './LinuxApp';
+import { writeQuotaToVirtualSsd } from './quotaWriter';
 import AppStore from './AppStore';
 import MiniCad, { type MiniCadExternal } from './MiniCad';
 import { modelToJson, validateMiniCadModel } from './minicad';
@@ -465,7 +466,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (gate === 'unlocked') void refreshStatus();
+    if (gate === 'unlocked') {
+      void refreshStatus();
+      // quota.txt for the AstraOS Quota app (/root/quota.txt via
+      // virtual SSD). Best-effort, never blocks unlock.
+      void writeQuotaToVirtualSsd();
+    }
   }, [refreshStatus, gate]);
 
   // On load: always locked. Probe with an empty code only so a

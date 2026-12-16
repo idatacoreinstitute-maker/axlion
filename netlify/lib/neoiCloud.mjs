@@ -31,7 +31,7 @@ import {
   NEOI_CLOUD_PROFILE,
   NEOI_CLOUD_TOOLS,
   approveJob,
-  claimHeavyJob, checkpointHeavyJob, completeHeavyJob, failHeavyJob, requeueHeavyJob,
+  claimHeavyJob, checkpointHeavyJob, requestHeavyCheckpoint, completeHeavyJob, failHeavyJob, requeueHeavyJob,
   claimRunnerJob,
   completeRunnerJob,
   createSharedComputer,
@@ -380,6 +380,13 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
         state = await save(executed.state);
         return json(200, publicState(state, 'cloud', { job: executed.job }));
       }
+      case 'heavy-checkpoint-request': {
+        const req = requestHeavyCheckpoint(state, String(body.jobId ?? ''));
+        if (req.error) return json(400, { error: req.error });
+        state = await save(req.state);
+        return json(200, publicState(state, 'cloud', { job: req.job,
+          note: 'Checkpoint requested; worker saves at next boundary. Open Lightning and click Restart yourself — no auto-click.' }));
+      }
       case 'reject': {
         const rejected = rejectJob(state, String(body.jobId ?? ''), String(body.reason ?? ''));
         if (rejected.error) return json(400, { error: rejected.error });
@@ -388,7 +395,7 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
       }
       default:
         return json(400, {
-          error: `Unknown neoi-cloud action "${action}". Allowed: status, state, sync-roster, propose, approve, execute, reject, tool, runner-claim, runner-complete, runner-fail, heavy-claim, heavy-checkpoint, heavy-requeue, heavy-complete, heavy-fail.`,
+          error: `Unknown neoi-cloud action "${action}". Allowed: status, state, sync-roster, propose, approve, execute, reject, heavy-checkpoint-request, tool, runner-claim, runner-complete, runner-fail, heavy-claim, heavy-checkpoint, heavy-requeue, heavy-complete, heavy-fail.`,
         });
     }
   } catch (err) {
