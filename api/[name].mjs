@@ -15,6 +15,7 @@ import { handler as netproxy } from '../netlify/functions/netproxy.mjs';
 import { handler as mcp } from '../netlify/functions/mcp.mjs';
 import { handler as neoiCloud } from '../netlify/functions/neoi-cloud.mjs';
 import { handler as splitCompute } from '../netlify/functions/split-compute.mjs';
+import { handler as quota } from '../netlify/functions/quota.mjs';
 
 const HANDLERS = {
   status,
@@ -28,6 +29,7 @@ const HANDLERS = {
   mcp,
   'neoi-cloud': neoiCloud,
   'split-compute': splitCompute,
+  quota,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
 };

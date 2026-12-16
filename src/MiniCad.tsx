@@ -28,7 +28,7 @@ import {
 import {
   MAX_SUBDIVIDE_LEVEL,
   SCULPT_MODES,
-  detectWebgl,
+  detectWebglInfo,
   raycastModel,
   sanitizeSculptOffsets,
   screenRay,
@@ -44,7 +44,6 @@ import {
   type MiniCadMaterial,
   type MiniCadQuality,
 } from './minicadWebgl';
-import { MiniCadWebgpu } from './minicadWebgpu';
 import { RecoRail, recordReco } from './recommend';
 
 // MiniCAD 3D window: Google-AR-style preset gallery (Biology + CAD),
@@ -113,10 +112,11 @@ export default function MiniCad({
   const [quality, setQuality] = useState<MiniCadQuality>('auto');
   const [fps, setFps] = useState(0);
   const [webglOk, setWebglOk] = useState<boolean | null>(null);
-  // WebGPU (Vulkan/Metal/D3D12 underneath — browsers expose no raw
-  // Vulkan) where available, WebGL fallback, canvas last.
-  const [renderer, setRenderer] = useState<'webgpu' | 'webgl' | 'canvas' | null>(null);
-  const webgpuRef = useRef<MiniCadWebgpu | null>(null);
+  // iGPU WebGL2 > WebGL1 > canvas. No WebGPU dependency:
+  // Afraz's browser has no WebGPU, and WebGL already runs on
+  // the integrated GPU (low-power preference, see minicadMesh).
+  const [renderer, setRenderer] = useState<'webgl2' | 'webgl1' | 'canvas' | null>(null);
+  const [gpuLabel, setGpuLabel] = useState('');
   const rendererInitRef = useRef(false);
   const [gyroOn, setGyroOn] = useState(false);
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -183,37 +183,21 @@ export default function MiniCad({
     return () => cancelAnimationFrame(raf);
   }, [autoRotate]);
 
-  // WebGPU viewport where available, WebGL fallback; canvas
-  // painter below is last fallback + labels. Init is async
-  // (adapter/device), checked before taking the canvas context
-  // so the WebGL fallback stays open on the same canvas.
+  // Synchronous WebGL init — no async adapter wait, no WebGPU.
   useEffect(() => {
     const canvas = glCanvasRef.current;
     if (!canvas || rendererInitRef.current) return;
     rendererInitRef.current = true;
-    void (async () => {
-      const gpu = await MiniCadWebgpu.create(canvas);
-      if (gpu) {
-        webgpuRef.current = gpu;
-        setRenderer('webgpu');
-        setWebglOk(true);
-        return;
-      }
-      const gl = detectWebgl(canvas);
-      if (!gl) {
-        setRenderer('canvas');
-        setWebglOk(false);
-        return;
-      }
-      try {
-        webglRef.current = new MiniCadWebgl(gl);
-        setRenderer('webgl');
-        setWebglOk(true);
-      } catch {
-        setRenderer('canvas');
-        setWebglOk(false);
-      }
-    })();
+    const info = detectWebglInfo(canvas);
+    if (!info) { setRenderer('canvas'); setWebglOk(false); return; }
+    try {
+      webglRef.current = new MiniCadWebgl(info.gl);
+      setRenderer(info.tier);
+      setGpuLabel(info.software
+        ? 'software rasterizer (GPU blocked here)'
+        : info.renderer.slice(0, 48));
+      setWebglOk(true);
+    } catch { setRenderer('canvas'); setWebglOk(false); }
   }, []);
 
   useEffect(() => {
@@ -221,11 +205,7 @@ export default function MiniCad({
     const isMobile = Math.min(window.innerWidth, window.innerHeight) < 820;
     const q = qualitySettings(quality, fps, isMobile);
     const level = Math.min(subdivideLevel, q.levelCap);
-    if (renderer === 'webgpu' && webgpuRef.current) {
-      webgpuRef.current.render(model, offsets, camera, size.width, size.height, {
-        selectedId, level, dprCap: q.dprCap,
-      });
-    } else if (webglRef.current) {
+    if (webglRef.current) {
       webglRef.current.render(model, offsets, camera, size.width, size.height, {
         wireframe, wireframeOverlay: wireOverlay, showGrid, selectedId,
         material, level, quality: q,
@@ -836,13 +816,11 @@ export default function MiniCad({
             Fullscreen
           </button>
           <span className="muted small">
-            {renderer === 'webgpu'
-              ? 'Real WebGPU 3D (Vulkan/Metal underneath).'
-              : renderer === 'webgl'
-                ? 'Real WebGL 3D (WebGPU unavailable here).'
-                : renderer === 'canvas'
-                  ? 'GPU unavailable — canvas fallback renderer.'
-                  : 'Starting 3D renderer…'}
+            {renderer === 'webgl2' || renderer === 'webgl1'
+              ? `iGPU ${renderer === 'webgl2' ? 'WebGL2' : 'WebGL'} 3D${gpuLabel ? ` · ${gpuLabel}` : ''}.`
+              : renderer === 'canvas'
+                ? 'GPU unavailable — canvas fallback renderer.'
+                : 'Starting 3D renderer…'}
           </span>
         </div>
         {sculptOn && (

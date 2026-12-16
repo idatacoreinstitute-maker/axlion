@@ -288,7 +288,11 @@ export default function LinuxApp({
       if (marker && guestScreen.graphical) {
         const canvas = screenRef.current?.querySelector('canvas');
         try {
-          const ctx = canvas?.getContext('2d', { willReadFrequently: true });
+          // No willReadFrequently: that forces CPU-backed canvas and
+          // kills GPU-accelerated presentation/scaling of the guest
+          // screen. The 96x54 readback below is brief and stops
+          // once the desktop paints.
+          const ctx = canvas?.getContext('2d');
           if (canvas && ctx && canvas.width > 0 && canvas.height > 0) {
             const w = Math.min(canvas.width, 96);
             const h = Math.min(canvas.height, 54);

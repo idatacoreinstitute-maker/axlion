@@ -439,17 +439,52 @@ export function webglAvailable(env: {
   return Boolean(env.hasCanvas && env.context);
 }
 
-export function detectWebgl(canvas: HTMLCanvasElement | null): WebGLRenderingContext | null {
+export interface WebglInfo {
+  gl: WebGLRenderingContext;
+  tier: 'webgl2' | 'webgl1';
+  /** Unmasked renderer when the browser exposes it, else ''. */
+  renderer: string;
+  /** True for SwiftShader/llvmpipe-style software rasterizers. */
+  software: boolean;
+}
+
+/** Pure software-rasterizer check on a renderer string. */
+export function isSoftwareRenderer(renderer: string): boolean {
+  return /swiftshader|llvmpipe|software|basic render/i.test(renderer);
+}
+
+/**
+ * iGPU-first WebGL: no WebGPU dependency (Afraz's browser lacks it).
+ * powerPreference 'low-power' asks dual-GPU laptops for the
+ * integrated GPU; single-GPU/iGPU-only machines are unaffected.
+ * desynchronized hints low-latency presentation where supported.
+ */
+export function detectWebglInfo(canvas: HTMLCanvasElement | null): WebglInfo | null {
   if (!canvas) return null;
+  const attrs: WebGLContextAttributes = {
+    antialias: true, alpha: true, depth: true, stencil: false,
+    powerPreference: 'low-power', desynchronized: true,
+    failIfMajorPerformanceCaveat: false, preserveDrawingBuffer: false,
+  };
   try {
-    const attrs = { antialias: true, alpha: true, depth: true };
-    const ctx = canvas.getContext('webgl2', attrs) || canvas.getContext('webgl', attrs);
-    return webglAvailable({ hasCanvas: true, context: ctx })
-      ? (ctx as WebGLRenderingContext)
-      : null;
+    const gl2 = canvas.getContext('webgl2', attrs);
+    const gl = (gl2 || canvas.getContext('webgl', attrs)) as WebGLRenderingContext | null;
+    if (!webglAvailable({ hasCanvas: true, context: gl }) || !gl) return null;
+    let renderer = '';
+    try {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      renderer = String(gl.getParameter(
+        ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    } catch { /* masked renderer is fine */ }
+    return { gl, tier: gl2 ? 'webgl2' : 'webgl1', renderer,
+      software: isSoftwareRenderer(renderer) };
   } catch {
     return null;
   }
+}
+
+export function detectWebgl(canvas: HTMLCanvasElement | null): WebGLRenderingContext | null {
+  return detectWebglInfo(canvas)?.gl ?? null;
 }
 
 /** Sanitize persisted sculpt offsets (caps + finite numbers). */

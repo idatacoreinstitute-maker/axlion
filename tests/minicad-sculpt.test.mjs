@@ -21,6 +21,7 @@ import {
   sculptDab,
   sculptMesh,
   webglAvailable,
+  isSoftwareRenderer,
 } from '../src/minicadMesh.ts';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -137,8 +138,9 @@ test('webgl fallback detection is a pure honest gate', () => {
   assert.equal(webglAvailable({ hasCanvas: true, context: null }), false);
   assert.equal(webglAvailable({ hasCanvas: false, context: {} }), false);
   assert.match(component, /GPU unavailable — canvas fallback renderer/);
-  assert.match(component, /Real WebGPU 3D/);
-  assert.match(component, /detectWebgl/);
+  assert.match(component, /iGPU .*WebGL2/);
+  assert.doesNotMatch(component, /MiniCadWebgpu/);
+  assert.match(component, /detectWebglInfo/);
   assert.match(webgl, /getContext|WebGLRenderingContext|createShader/);
 });
 
@@ -235,4 +237,18 @@ test('Blue Smile preset: glossy blue sphere, face, grass, sculptable', () => {
   assert.equal(head.color, '#1e7fe0');
   const dab = sculptDab(head, undefined, [0, 1.45, 0.4], [0, 1, 0.2], 'push', 0.9, 0.2);
   assert.ok(dab.some((v) => v !== 0), 'head sculptable');
+});
+
+test('iGPU WebGL attrs, software detection, AstraOS GPU presentation', () => {
+  const mesh = read('../src/minicadMesh.ts');
+  assert.match(mesh, /powerPreference: 'low-power'/);
+  assert.match(mesh, /desynchronized: true/);
+  assert.match(mesh, /getContext\('webgl2'/);
+  assert.equal(isSoftwareRenderer('ANGLE (Google, Vulkan SwiftShader)'), true);
+  assert.equal(isSoftwareRenderer('llvmpipe (LLVM 17)'), true);
+  assert.equal(isSoftwareRenderer('Intel(R) UHD Graphics 620'), false);
+  const linux = read('../src/LinuxApp.tsx');
+  assert.doesNotMatch(linux, /willReadFrequently: true/);
+  const css = read('../src/styles.css');
+  assert.match(css, /astraos-linux-screen canvas \{[^}]*translateZ\(0\)/s);
 });

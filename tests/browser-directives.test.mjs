@@ -30,12 +30,10 @@ test('no-refresh click: previous screenshot stays under new one', () => {
   assert.match(browseFn, /waitAfterAction/);
 });
 
-test('WebGPU real renderer with WebGL fallback, no fake Vulkan', () => {
-  assert.match(webgpu, /requestAdapter/);
-  assert.match(webgpu, /createRenderPipeline/);
-  assert.match(webgpu, /@vertex fn vs/);
+test('MiniCAD iGPU WebGL, no WebGPU dependency', () => {
+  // minicadWebgpu.ts stays on disk for later, unbundled.
   assert.match(webgpu, /browsers do not expose Vulkan/);
-  assert.match(minicad, /MiniCadWebgpu\.create/);
-  assert.match(minicad, /detectWebgl\(canvas\)/);
-  assert.match(minicad, /Real WebGPU 3D \(Vulkan\/Metal underneath\)/);
+  assert.doesNotMatch(minicad, /MiniCadWebgpu|minicadWebgpu/);
+  assert.match(minicad, /detectWebglInfo\(canvas\)/);
+  assert.match(minicad, /iGPU .*WebGL2/);
 });

@@ -211,13 +211,15 @@ starts still relaunch Chromium, and the head is a screenshot per
 action — not a live video stream; a truly persistent streaming
 browser would need an always-on host.
 
-**WebGPU rendering (2026-12-15):** MiniCAD renders with real
-WebGPU (WGSL, GPU buffers, depth texture) where the device
-supports it — WebGPU is the web API over Vulkan/Metal/D3D12;
-browsers expose no raw Vulkan, so no fake Vulkan claim. WebGL is
-the fallback, canvas painter last; the UI label names the
-renderer that actually ran. WebGPU path currently skips
-wireframe/grid/shadow/material extras the WebGL path has.
+**iGPU WebGL rendering:** MiniCAD renders on the integrated
+GPU via WebGL2 (WebGL1 fallback, canvas painter last) with a
+low-power context preference — no WebGPU dependency, since
+Afraz's browser lacks WebGPU. The UI label names the tier and
+renderer that actually ran, and flags software rasterizers
+(SwiftShader/llvmpipe) honestly. `src/minicadWebgpu.ts` stays
+on disk unbundled for a possible future opt-in. AstraOS guest
+presentation is GPU-composited too (own layer, no CPU-backed
+canvas), also with no WebGPU.
 **OAuth PLUS Alta:** OAuth buttons detected on a Sign Up/Log In page
 (Continue with Google/GitHub/Apple/…) appear in the Alta picker next
 to the alias route. Picking one opens the provider sign-in inside the

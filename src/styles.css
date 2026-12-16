@@ -627,6 +627,9 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .astraos-linux-stage .astraos-linux-screen canvas {
   display: block; width: 100%; height: 100%;
   max-width: none; max-height: none;
+  /* Own compositor layer: iGPU scales/presents the guest frame
+     instead of CPU repaint. No WebGPU needed for this. */
+  transform: translateZ(0);
 }
 .astraos-linux-stage .astraos-linux-screen.guest-text canvas { image-rendering: pixelated; }
 .astraos-linux-stage .astraos-linux-screen.guest-graphical canvas { image-rendering: pixelated; }
