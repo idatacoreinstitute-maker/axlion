@@ -186,7 +186,7 @@ test('guest internet: net_device per mode, selector defaults to relay, alpine on
   assert.match(linuxApp, /const netDevice = alpine \? linuxNetDevice\(mode\) : undefined;/);
   assert.match(linuxApp, /\.\.\.\(netDevice \? \{ net_device: netDevice \} : \{\}\)/);
   assert.match(linuxApp, /Boot AstraOS/);
-  assert.match(linuxApp, /<h2>✦ AstraOS<\/h2>/);
+  assert.match(linuxApp, /<h2>★ AstraOS<\/h2>/);
 });
 
 test('VGA scaling: contain-fit fills viewport, aspect preserved', () => {

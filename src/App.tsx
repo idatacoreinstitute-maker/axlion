@@ -3654,7 +3654,7 @@ export default function App() {
             onFocus={preloadAstraOS}
             onTouchStart={preloadAstraOS}
           >
-            <span className="astraos-button-glyph" aria-hidden="true">✦</span>
+            <span className="astraos-button-glyph" aria-hidden="true">★</span>
             AstraOS
             {selfHealPending > 0 && (
               <span className="badge badge-failed">{selfHealPending}</span>
