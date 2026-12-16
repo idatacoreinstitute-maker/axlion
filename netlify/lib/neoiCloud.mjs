@@ -26,6 +26,7 @@
 // runner token instead — the runner never knows Afraz's code.
 import { json, parseBody, codesEqual } from './shared.mjs';
 import { emailSendConfig, sendNeoiEmail } from './emailSend.mjs';
+import { resolveConfig } from './config.mjs';
 import {
   NEOI_CLOUD_NOTE,
   NEOI_CLOUD_PROFILE,
@@ -50,26 +51,25 @@ export const NEOI_CLOUD_TABLES = [
 ];
 
 export function neoiCloudConfig(env = process.env) {
+  // Central fallback (lib/config.mjs): SUPABASE_URL falls back to
+  // VITE_SUPABASE_URL, anon to VITE_SUPABASE_ANON_KEY, so nobody
+  // pastes public values twice. Service-role has no VITE_ twin.
+  const c = resolveConfig(env);
   return {
-    // The public Supabase URL + anon/publishable key already live
-    // in Vercel as VITE_* for the browser; reuse them server-side
-    // so nobody has to paste the same values twice. The
-    // service-role key has no VITE_ twin and never gets one.
-    supabaseUrl: (env.SUPABASE_URL || env.VITE_SUPABASE_URL || '')
-      .replace(/\/$/, ''),
-    supabaseAnonKey: env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || '',
-    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY || '',
-    ownerUserId: env.NEOI_OWNER_USER_ID || '',
-    runnerToken: env.NEOI_RUNNER_TOKEN || '',
-    runnerUrl: (env.NEOI_RUNNER_URL || '').replace(/\/$/, ''),
+    supabaseUrl: c.supabaseUrl,
+    supabaseAnonKey: c.supabaseAnonKey,
+    serviceRoleKey: c.supabaseServiceRoleKey,
+    ownerUserId: c.neoiOwnerUserId,
+    runnerToken: c.neoiRunnerToken,
+    runnerUrl: c.neoiRunnerUrl,
   };
 }
 
 /** Env names still missing for the runner lane (names only). */
 export function runnerMissingEnv(cfg) {
   const missing = [];
-  if (!cfg.supabaseUrl) missing.push('SUPABASE_URL');
-  if (!cfg.supabaseAnonKey) missing.push('SUPABASE_ANON_KEY');
+  if (!cfg.supabaseUrl) missing.push('SUPABASE_URL (or VITE_SUPABASE_URL)');
+  if (!cfg.supabaseAnonKey) missing.push('SUPABASE_ANON_KEY (or VITE_SUPABASE_ANON_KEY)');
   if (!cfg.serviceRoleKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
   if (!cfg.ownerUserId) missing.push('NEOI_OWNER_USER_ID');
   if (!cfg.runnerToken) missing.push('NEOI_RUNNER_TOKEN');

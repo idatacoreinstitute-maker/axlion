@@ -17,6 +17,8 @@ import { handler as neoiCloud } from '../netlify/functions/neoi-cloud.mjs';
 import { handler as splitCompute } from '../netlify/functions/split-compute.mjs';
 import { handler as quota } from '../netlify/functions/quota.mjs';
 import { handler as hearingUrl } from '../netlify/functions/hearing-url.mjs';
+import { handler as stillminSubmit } from '../netlify/functions/stillmin-submit.mjs';
+import { handler as stillminStatus } from '../netlify/functions/stillmin-status.mjs';
 
 const HANDLERS = {
   status,
@@ -34,6 +36,8 @@ const HANDLERS = {
   'hearing-url': hearingUrl,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
+  'stillmin-submit': stillminSubmit,
+  'stillmin-status': stillminStatus,
 };
 
 async function readBody(req) {

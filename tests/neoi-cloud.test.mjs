@@ -309,7 +309,7 @@ test('handler: status + local fallback honesty without env/sign-in', async () =>
   const status = await handleNeoiCloud(event({ action: 'status' }), {});
   assert.equal(JSON.parse(status.body).mode, 'local-fallback');
   assert.deepEqual(JSON.parse(status.body).runnerMissingEnv, [
-    'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_URL (or VITE_SUPABASE_URL)', 'SUPABASE_ANON_KEY (or VITE_SUPABASE_ANON_KEY)', 'SUPABASE_SERVICE_ROLE_KEY',
     'NEOI_OWNER_USER_ID', 'NEOI_RUNNER_TOKEN',
   ]);
   // Public VITE_* Supabase values count server-side, so the only

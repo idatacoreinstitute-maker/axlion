@@ -114,6 +114,9 @@ export interface GroloJob {
 
 export interface Preferences {
   model: GroqModel;
+  /** Branded picker selection (shared/modelPicker.mjs). Chat brands
+   * keep `model` in sync; app brands leave the last chat model. */
+  brandedModel?: string;
   spokenReplies: boolean;
 }
 
@@ -127,15 +130,28 @@ export interface SecretStatus {
   kaggleReady: boolean;
 }
 
+export interface BrandedConfigStatus {
+  id: string; label: string; kind: string; role: string; route: string;
+  underlyingLabel: string; availability: 'ready' | 'unavailable';
+  configured: boolean; missingEnv: string[]; afrazStep: string | null;
+}
+export interface ConfigGroupStatus {
+  id: string; label: string; configured: boolean;
+  missingEnv: string[]; afrazStep: string | null; provider?: string | null;
+}
 export interface StatusResponse {
   app: string;
   secrets: SecretStatus;
   groqModels: string[];
+  config?: { groups: ConfigGroupStatus[]; missing: ConfigGroupStatus[] };
+  brandedModels?: BrandedConfigStatus[];
   grolo: {
     notebook: string;
     maxDurationSeconds: number;
     kaggleSubmissionWired: boolean;
   };
+  stillmin?: { notebook: string; model: string; composerWired: boolean };
+  sonaris?: { availability: string; note: string; afrazStep?: string };
 }
 
 /**

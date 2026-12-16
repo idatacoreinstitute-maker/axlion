@@ -127,6 +127,43 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   with automatic fallback down that order on model/availability errors
   (400/404/429/503); auth errors are reported exactly, never masked. Order:
   `openai/gpt-oss-20b` (picker in the COMMS header).
+- Branded model picker (COMMS header + Settings), exact display names:
+  Axlion Spark 3.1 (GPT everyday = GPT-OSS-20B/Groq, not ChatGPT),
+  Axlion Nemo (GPT strongest, one tier above Axlion Spark 3.1 =
+  GPT-OSS-120B/Groq), Axlion Dextram 3.2 (Qwen coder =
+  Qwen3.8-27B/Groq), Grolo Formian 2.0 (video, not MiniCAD =
+  Wan2.1-T2V-14B/Kaggle, opens Model Cluster composer), Grolo Stillmin
+  (images = Z-Image-Turbo bf16 on Kaggle T4; real composer in Model
+  Cluster — `POST /api/stillmin-submit` queues the smoke-verified
+  private notebook `idatacore/grolo-z-image-smoke`, `GET
+  /api/stillmin-status` polls for the PNG; cold run ~7 min, first
+  composer submit is the live verification), Grolo Vono
+  (voice = ElevenLabs Daniel spoken replies), Animatus 2.1 (opens
+  Animatus), Sonaris (music, **UNAVAILABLE**: 855-track open-license
+  manifest prep only, no audio downloaded, no model trained, no
+  composer; opens the Sonaris panel in Model Cluster, which says so
+  and names Afraz's step), Audion (hearing,
+  opens Hearing), Sculptor (MiniCAD, opens MiniCAD 3D), Mendex
+  (Self-Heal, opens the Break Lab), Veyra (Alta; no standalone entry,
+  opens Browser where Alta appears on Sign Up / Log In). Brands are
+  presets; every option names its real underlying engine
+  (`shared/modelPicker.mjs`). Create brands open their app and leave
+  the last chat model untouched. Old picker ids in stored prefs
+  (Spark/Nemo/Dextram/Grolo/Formian/Stillmin/Vono/Auricle/Chordex etc.)
+  alias to the exact-name roster.
+- Config everywhere (`netlify/lib/config.mjs`, the one env resolver):
+  fallbacks `SUPABASE_URL`→`VITE_SUPABASE_URL`,
+  `SUPABASE_ANON_KEY`→`VITE_SUPABASE_ANON_KEY`,
+  `ELASTICEMAIL_API_KEY`→`ELASTIC_EMAIL_API_KEY`,
+  `AXLION_BASE_URL`→`VERCEL_URL`→`https://axlion.vercel.app`,
+  Kaggle token OR username+key. Secrets are server-only (service-role
+  has no `VITE_` twin; only the publishable Supabase pair is
+  browser-visible). Gated `/api/status` returns names-only `config`
+  groups + `brandedModels` (route/availability/configured/
+  missingEnv/afrazStep per brand); Model Cluster, the picker
+  (Settings note), Settings, and `/api/quota` (JSON + quota.txt text)
+  all read that same shape, so every missing item names exactly
+  Afraz's step (paste name in Vercel Production env, redeploy).
 - Tools: `inspect_system`, `open_app`, `browse_page` (Alta controlled
   login browser, below), `alta_alias` (Alta signup/login, below),
   `build_app`, `generate_3d` (2D polygon extruded to a 3D mesh, Live Maker

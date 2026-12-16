@@ -3,6 +3,8 @@
 // only when its API actually returned one, otherwise used/total stay null
 // with a plain reason. Nothing here spends quota to measure quota (no
 // probe completions/emails); read-only usage/health endpoints only.
+import { configStatus, resolveConfig } from './config.mjs';
+
 const TIMEOUT_MS = 4000;
 
 function entry(id, label, patch = {}) {
@@ -10,7 +12,7 @@ function entry(id, label, patch = {}) {
     id, label,
     configured: false,
     used: null, total: null, unit: null,
-    note: 'unknown',
+    note: 'unknown', missingEnv: [], afrazStep: null,
     ...patch,
   };
 }
@@ -28,9 +30,10 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 async function renderQuota(env, fetchFn) {
   const e = entry('render', 'Render');
-  const url = env.NEOI_RUNNER_URL;
-  e.configured = Boolean(url || env.RENDER_API_KEY);
-  if (!e.configured) { e.note = 'unknown — runner not configured'; return e; }
+  const c = resolveConfig(env);
+  const url = c.neoiRunnerUrl;
+  e.configured = Boolean(url || c.renderApiKey);
+  if (!e.configured) { e.note = 'unknown — runner not configured'; e.missingEnv = ['NEOI_RUNNER_URL']; e.afrazStep = 'Afraz step: set NEOI_RUNNER_URL in Vercel Production env (Render neoi-runner URL), then redeploy.'; return e; }
   // Render exposes no instance-hours usage API on the free plan; the
   // runner health check is status, not usage, and is labelled as such.
   if (url) {
@@ -48,7 +51,8 @@ async function renderQuota(env, fetchFn) {
 
 async function groqQuota(env) {
   const e = entry('groq', 'Groq');
-  e.configured = Boolean(env.GROQ_API_KEY);
+  e.configured = Boolean(resolveConfig(env).groqApiKey);
+  if (!e.configured) { e.missingEnv = ['GROQ_API_KEY']; e.afrazStep = 'Afraz step: paste GROQ_API_KEY in Vercel Production env, then redeploy.'; }
   // Groq has no usage endpoint; limits arrive as headers on completions,
   // and spending a completion just to read them would waste quota.
   e.note = e.configured
@@ -59,8 +63,8 @@ async function groqQuota(env) {
 
 async function elevenLabsQuota(env, fetchFn) {
   const e = entry('elevenlabs', 'ElevenLabs');
-  e.configured = Boolean(env.ELEVENLABS_API_KEY);
-  if (!e.configured) { e.note = 'unknown — not configured'; return e; }
+  e.configured = Boolean(resolveConfig(env).elevenLabsApiKey);
+  if (!e.configured) { e.note = 'unknown — not configured'; e.missingEnv = ['ELEVENLABS_API_KEY']; e.afrazStep = 'Afraz step: paste ELEVENLABS_API_KEY in Vercel Production env, then redeploy.'; return e; }
   try {
     const { ok, status, data } = await getJson(
       fetchFn, 'https://api.elevenlabs.io/v1/user/subscription',
@@ -84,7 +88,8 @@ async function elevenLabsQuota(env, fetchFn) {
 
 async function kaggleQuota(env, fetchFn) {
   const e = entry('kaggle', 'Kaggle GPU');
-  e.configured = Boolean(env.KAGGLE_API_TOKEN || (env.KAGGLE_USERNAME && env.KAGGLE_KEY));
+  e.configured = resolveConfig(env).kaggleReady;
+  if (!e.configured) { e.missingEnv = ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']; e.afrazStep = 'Afraz step: paste KAGGLE_API_TOKEN in Vercel Production env, then redeploy.'; }
   if (!env.KAGGLE_API_TOKEN) {
     e.note = e.configured
       ? 'unknown — GPU quota needs the Kaggle API token (MCP), username/key cannot read it'
@@ -126,7 +131,9 @@ async function kaggleQuota(env, fetchFn) {
 
 async function lightningQuota(env) {
   const e = entry('lightning', 'Lightning AI');
-  e.configured = Boolean(env.LIGHTNING_API_KEY || env.LIGHTNING_WORKER_URL);
+  const c = resolveConfig(env);
+  e.configured = Boolean(c.lightningApiKey || c.lightningWorkerUrl);
+  if (!e.configured) { e.missingEnv = ['LIGHTNING_WORKER_URL', 'LIGHTNING_WORKER_TOKEN']; e.afrazStep = 'Afraz step: start Lightning Studio, deploy worker, set LIGHTNING_WORKER_URL + LIGHTNING_WORKER_TOKEN on Render.'; }
   e.note = e.configured
     ? 'unknown — no Lightning usage API wired'
     : 'unknown — no Lightning credential configured on the server';
@@ -136,7 +143,7 @@ async function lightningQuota(env) {
 async function agentMailQuota(env, fetchFn) {
   const e = entry('agentmail', 'AgentMail');
   e.configured = Boolean(env.AGENTMAIL_API_KEY && env.AGENTMAIL_INBOX_ID);
-  if (!e.configured) { e.note = 'unknown — not configured'; return e; }
+  if (!e.configured) { e.note = 'unknown — not configured'; e.missingEnv = [!env.AGENTMAIL_API_KEY && 'AGENTMAIL_API_KEY', !env.AGENTMAIL_INBOX_ID && 'AGENTMAIL_INBOX_ID'].filter(Boolean); e.afrazStep = 'Afraz step: paste AGENTMAIL_API_KEY + AGENTMAIL_INBOX_ID in Vercel Production env, then redeploy.'; return e; }
   try {
     const { ok, status, data } = await getJson(
       fetchFn,
@@ -165,7 +172,7 @@ export async function collectQuota(env = process.env, fetchFn = fetch) {
     lightningQuota(env),
     agentMailQuota(env, fetchFn),
   ]);
-  return { generatedAt: new Date().toISOString(), services };
+  return { generatedAt: new Date().toISOString(), services, configMissing: configStatus(env).missing };
 }
 
 /** Plain-text form for the tiny-os Quota app: Label|used|total|unit|note */
@@ -175,7 +182,7 @@ export function quotaText(quota) {
     s.used ?? '',
     s.total ?? '',
     s.unit ?? '',
-    String(s.note).replace(/[|\n]/g, ' '),
+    String(s.afrazStep ? `${s.note} — ${s.afrazStep}` : s.note).replace(/[|\n]/g, ' '),
   ].join('|'));
   return `${lines.join('\n')}\n`;
 }

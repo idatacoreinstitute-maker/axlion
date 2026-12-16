@@ -658,7 +658,7 @@ export default function Animatus({ ownerId, model, externalProject, onSaveFile, 
       <section className="panel animatus-panel">
         <div className="panel-head">
           <div>
-            <h2>Animatus</h2>
+            <h2>Animatus 2.1</h2>
             <p className="muted">
               Grolo's animator sibling: animation in HTML/TSX/CSS + canvas, rendered
               instantly in your browser. <strong>Animatus = code/canvas, instant.</strong>{' '}

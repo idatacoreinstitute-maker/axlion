@@ -1,0 +1,233 @@
+// Branded Axlion model picker catalog.
+//
+// Exact display names (Afraz correction 2026-12-16):
+//   Chat:    Axlion Spark 3.1, Axlion Nemo, Axlion Dextram 3.2
+//   Create:  Grolo Formian 2.0 (video — NOT MiniCAD), Grolo Stillmin
+//            (images), Grolo Vono (voice), Animatus 2.1 (animation)
+//   Invented: Sonaris (music), Audion (hearing), Sculptor (MiniCAD),
+//            Mendex (Self-Heal), Veyra (Alta)
+//
+// Honesty rule: a brand is a picker label/preset, never a claim that a
+// new foundation model exists. Every entry names the real underlying
+// model/engine and route it actually uses. Chat brands send the exact
+// Groq model id the chat function already allowlists; create brands
+// open the real app that does that work (they are not chat models and
+// never pretend to answer in COMMS). Grolo Stillmin has a real image
+// composer in Model Cluster (Kaggle Z-Image-Turbo submit/poll).
+// Sonaris is honestly UNAVAILABLE: music generation is not wired, so
+// picking it opens Model Cluster's Sonaris panel, which says so and
+// names Afraz's next step instead of faking a song.
+// Veyra is Alta: Alta has no standalone entry, it appears only on
+// Sign Up / Log In pages, so picking Veyra opens the Browser.
+
+export const BRANDED_MODELS = [
+  {
+    id: 'axlion-spark-3-1',
+    label: 'Axlion Spark 3.1',
+    kind: 'chat',
+    role: 'GPT everyday',
+    underlying: 'openai/gpt-oss-20b',
+    underlyingLabel: 'GPT-OSS-20B via Groq',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Axlion Spark 3.1 is the everyday GPT: the open GPT-OSS-20B model on Groq for fast daily chat — not ChatGPT and not an OpenAI API model.',
+  },
+  {
+    id: 'axlion-nemo',
+    label: 'Axlion Nemo',
+    kind: 'chat',
+    role: 'GPT strongest · tier above Axlion Spark 3.1',
+    underlying: 'openai/gpt-oss-120b',
+    underlyingLabel: 'GPT-OSS-120B via Groq',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Axlion Nemo is one tier above Axlion Spark 3.1 and the strongest GPT route in Axlion: the open GPT-OSS-120B model on Groq for heavier reasoning — not ChatGPT, not an OpenAI API model, and not a new foundation model. Axlion Dextram 3.2 (Qwen) stays the coder.',
+  },
+  {
+    id: 'axlion-dextram-3-2',
+    label: 'Axlion Dextram 3.2',
+    kind: 'chat',
+    role: 'Qwen coder',
+    underlying: 'qwen/qwen3.8-27b',
+    underlyingLabel: 'Qwen3.8-27B via Groq',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Axlion Dextram 3.2 is the Qwen coder: Qwen3.8-27B on Groq, the default chat + tools + code model.',
+  },
+  {
+    id: 'grolo-formian-2-0',
+    label: 'Grolo Formian 2.0',
+    kind: 'app',
+    role: 'Video',
+    underlying: 'Wan2.1-T2V-14B',
+    underlyingLabel: 'Wan2.1-T2V-14B INT4/NF4 on Kaggle T4 x2',
+    route: 'cluster',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy.',
+    note: 'Grolo Formian 2.0 is video, not MiniCAD and not chat: Wan2.1-T2V-14B on Kaggle, max 20s. Picking it opens the Grolo composer in Model Cluster. MiniCAD is Sculptor.',
+  },
+  {
+    id: 'grolo-stillmin',
+    label: 'Grolo Stillmin',
+    kind: 'app',
+    role: 'Images',
+    underlying: 'Z-Image-Turbo (Grolo image)',
+    underlyingLabel: 'Z-Image-Turbo on Kaggle T4 (smoke verified)',
+    route: 'cluster',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy. First composer submit is the live verification (smoke notebook already verified).',
+    note: 'Grolo Stillmin is images: Z-Image-Turbo on Kaggle T4 (bf16, smoke verified 832x480). Picking it opens the Stillmin composer in Model Cluster: prompt in, queued Kaggle job, finished PNG back. Cold runs take minutes (model download/load), not seconds.',
+  },
+  {
+    id: 'grolo-vono',
+    label: 'Grolo Vono',
+    kind: 'app',
+    role: 'Voice',
+    underlying: 'ElevenLabs',
+    underlyingLabel: 'ElevenLabs Daniel, eleven_turbo_v2_5',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes ELEVENLABS_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Grolo Vono is voice: ElevenLabs (Daniel, eleven_turbo_v2_5) spoken replies in COMMS and character dialogue in Grolo. Picking it returns to COMMS; turn on spoken replies there.',
+  },
+  {
+    id: 'animatus-2-1',
+    label: 'Animatus 2.1',
+    kind: 'app',
+    role: 'Animation',
+    underlying: 'Animatus',
+    underlyingLabel: 'Animatus scene spec + paint studio',
+    route: 'animatus',
+    availability: 'ready',
+    afrazStep: 'No Afraz step: runs in-browser.',
+    note: 'Animatus 2.1 opens Animatus: AI scene specs painted frame by frame on canvas, instant in-browser, no Kaggle queue.',
+  },
+  {
+    id: 'sonaris',
+    label: 'Sonaris',
+    kind: 'app',
+    role: 'Music',
+    underlying: 'Open-license music dataset (prep)',
+    underlyingLabel: '855-track open-license manifest prep · generation UNAVAILABLE',
+    route: 'cluster',
+    availability: 'unavailable',
+    afrazStep: 'Afraz step: approve downloading the 855-track dataset + filling pop/sad/phonk gaps, then approve a training/model choice. No env var makes Sonaris work yet.',
+    note: 'Sonaris is music and is UNAVAILABLE: the open-license dataset (855 tracks selected: rock, sad, hi-fi, lo-fi, pop, Brazilian phonk) is prep only — no audio downloaded, no model trained, generation not wired. Picking it opens the Sonaris panel in Model Cluster, which says exactly that and does not fake a song.',
+  },
+  {
+    id: 'audion',
+    label: 'Audion',
+    kind: 'app',
+    role: 'Hearing',
+    underlying: 'Web Audio analysis',
+    underlyingLabel: 'On-device FFT / tempo / pitch / spectrogram analysis',
+    route: 'hearing',
+    availability: 'ready',
+    afrazStep: 'No Afraz step: runs on-device.',
+    note: 'Audion is hearing: on-device audio analysis (FFT, tempo, pitch, spectrogram, transcript alignment) in the Hearing app. Nothing is uploaded.',
+  },
+  {
+    id: 'sculptor',
+    label: 'Sculptor',
+    kind: 'app',
+    role: 'MiniCAD',
+    underlying: 'MiniCAD 3D',
+    underlyingLabel: 'MiniCAD 3D editor + validated scene specs',
+    route: 'minicad',
+    availability: 'ready',
+    afrazStep: 'No Afraz step: runs in-browser.',
+    note: 'Sculptor is MiniCAD: it opens the MiniCAD 3D editor. Shapes are validated specs rendered in WebGL, not a separate foundation model. Grolo Formian 2.0 is video, not MiniCAD.',
+  },
+  {
+    id: 'mendex',
+    label: 'Mendex',
+    kind: 'app',
+    role: 'Self-Heal',
+    underlying: 'Self-Heal Break Lab',
+    underlyingLabel: 'Self-Heal deterministic checks + Pass/No inbox',
+    route: 'selfheal',
+    availability: 'ready',
+    afrazStep: 'No Afraz step: Pass/No inbox only, never auto-applies.',
+    note: 'Mendex is Self-Heal: Axlion attacks safe surfaces, confirmed findings go to your Pass/No inbox, and no patch is ever auto-applied.',
+  },
+  {
+    id: 'veyra',
+    label: 'Veyra',
+    kind: 'app',
+    role: 'Alta',
+    underlying: 'Alta controlled login',
+    underlyingLabel: 'Alta alias/OAuth picker on Sign Up / Log In pages',
+    route: 'browser',
+    availability: 'ready',
+    afrazStep: 'If ADDY_API_KEY is missing, Alta alias creation is unavailable (OAuth picker still opens): Afraz pastes ADDY_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Veyra is Alta: Alta has no standalone entry — it appears only when a Sign Up or Log In button is clicked. Picking Veyra opens the Browser; open a signup/login page there and Alta offers the alias/OAuth picker.',
+  },
+];
+
+export const BRANDED_MODEL_IDS = BRANDED_MODELS.map((m) => m.id);
+
+/** Earlier picker ids stored in prefs, mapped to the exact-name
+ * roster so an old selection lands on the same real engine:
+ * Spark/Spark3.1 -> Axlion Spark 3.1, Nemo/GPT/Gravon -> Axlion Nemo,
+ * Dextram/Dextram3.2/Qwen -> Axlion Dextram 3.2, Grolo/Formian/
+ * Formian2 -> Grolo Formian 2.0 (video, not MiniCAD), Stillmin ->
+ * Grolo Stillmin, Vono -> Grolo Vono, Auricle -> Audion. Chordex
+ * (old orchestra label, retired) -> Axlion Dextram 3.2 default. */
+export const LEGACY_BRANDED_MODEL_IDS = {
+  spark: 'axlion-spark-3-1',
+  'spark-3-1': 'axlion-spark-3-1',
+  nemo: 'axlion-nemo',
+  gpt: 'axlion-nemo',
+  gravon: 'axlion-nemo',
+  dextram: 'axlion-dextram-3-2',
+  'dextram-3-2': 'axlion-dextram-3-2',
+  qwen: 'axlion-dextram-3-2',
+  grolo: 'grolo-formian-2-0',
+  formian: 'grolo-formian-2-0',
+  'formian-2': 'grolo-formian-2-0',
+  stillmin: 'grolo-stillmin',
+  vono: 'grolo-vono',
+  auricle: 'audion',
+  chordex: 'axlion-dextram-3-2',
+};
+
+export function brandedModelById(id) {
+  const canonical = LEGACY_BRANDED_MODEL_IDS[id] ?? id;
+  return BRANDED_MODELS.find((m) => m.id === canonical) ?? null;
+}
+
+/** Chat brand whose underlying Groq model matches, else Axlion
+ * Dextram 3.2 (Qwen) default. */
+export function brandForChatModel(model) {
+  return (
+    BRANDED_MODELS.find((m) => m.kind === 'chat' && m.underlying === model)?.id ??
+    'axlion-dextram-3-2'
+  );
+}
+
+/** Stored picker value may be missing/garbage/legacy (old prefs):
+ * legacy ids resolve to their exact-name brand, anything else falls
+ * back to the brand matching the stored raw chat model. */
+export function normalizeBrandedModel(value, fallbackChatModel) {
+  return brandedModelById(value)?.id ?? brandForChatModel(fallbackChatModel);
+}
+
+/**
+ * What picking a brand does. Chat brands only change the exact Groq
+ * model sent to /api/chat; app brands navigate to the real app and
+ * leave the last chat model untouched.
+ */
+export function brandedSelectionAction(id) {
+  const entry = brandedModelById(id) ?? brandedModelById('axlion-dextram-3-2');
+  if (entry.kind === 'chat') {
+    return { type: 'chat', id: entry.id, model: entry.underlying, note: entry.note, availability: entry.availability, afrazStep: entry.afrazStep };
+  }
+  return { type: 'app', id: entry.id, view: entry.route, note: entry.note, availability: entry.availability, afrazStep: entry.afrazStep };
+}
+
+export function brandedOptionLabel(entry) {
+  return `${entry.label} — ${entry.role} · ${entry.underlyingLabel}`;
+}

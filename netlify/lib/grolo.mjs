@@ -42,7 +42,7 @@ export function kaggleAuthHeaders(env = process.env) {
   return null;
 }
 
-async function kaggleFetch(path, { env = process.env, fetchFn = fetch, method = 'GET', body } = {}) {
+export async function kaggleFetch(path, { env = process.env, fetchFn = fetch, method = 'GET', body } = {}) {
   const auth = kaggleAuthHeaders(env);
   if (!auth) {
     const err = new Error(
@@ -83,9 +83,11 @@ async function kaggleFetch(path, { env = process.env, fetchFn = fetch, method = 
 }
 
 /** Split "owner/slug" and validate it is exactly the Grolo notebook. */
+export const STILLMIN_NOTEBOOK = 'idatacore/grolo-z-image-smoke';
+export const KAGGLE_NOTEBOOK_ALLOWLIST = [GROLO_NOTEBOOK, STILLMIN_NOTEBOOK];
 export function parseNotebookSlug(slug = GROLO_NOTEBOOK) {
   const [userName, kernelSlug] = String(slug).split('/');
-  if (!userName || !kernelSlug || slug !== GROLO_NOTEBOOK) {
+  if (!userName || !kernelSlug || !KAGGLE_NOTEBOOK_ALLOWLIST.includes(slug)) {
     throw new Error(`Refusing to operate on unexpected Kaggle notebook: ${slug}`);
   }
   return { userName, kernelSlug };
@@ -316,10 +318,11 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
 }
 
 /** Push a new private GPU version. Returns Kaggle's response JSON. */
-export async function pushGroloNotebook(notebook, metadata = {}, { env = process.env, fetchFn = fetch } = {}) {
+export async function pushKaggleNotebook(slug, notebook, metadata = {}, { env = process.env, fetchFn = fetch } = {}) {
+  parseNotebookSlug(slug);
   const body = {
-    slug: GROLO_NOTEBOOK,
-    newTitle: metadata.title || 'grolov2.ipynb',
+    slug,
+    newTitle: metadata.title || slug.split('/')[1],
     text: JSON.stringify(notebook),
     language: 'python',
     kernelType: 'notebook',
@@ -343,10 +346,13 @@ export async function pushGroloNotebook(notebook, metadata = {}, { env = process
   const data = await kaggleFetch('/kernels/push', { env, fetchFn, method: 'POST', body });
   if (data?.error || data?.hasError) {
     throw new Error(
-      `Kaggle kernels/push rejected the Grolo job: ${data.error?.message || data.error || JSON.stringify(data).slice(0, 500)}`,
+      `Kaggle kernels/push rejected the job for ${slug}: ${data.error?.message || data.error || JSON.stringify(data).slice(0, 500)}`,
     );
   }
   return data ?? {};
+}
+export async function pushGroloNotebook(notebook, metadata = {}, opts = {}) {
+  return pushKaggleNotebook(GROLO_NOTEBOOK, notebook, { title: 'grolov2.ipynb', ...metadata }, opts);
 }
 
 export function encodeJobId({ version = null, submittedAt = Date.now() } = {}) {
@@ -408,7 +414,7 @@ async function kaggleRpc(service, payload, opts) {
  * Kaggle), classic REST status as fallback. Returns
  * { status, videoUrl?, error?, version?, files? }.
  */
-export async function getGroloJobStatus(job, { env = process.env, fetchFn = fetch } = {}) {
+export async function getKaggleJobStatus(job, { env = process.env, fetchFn = fetch, pickFile = pickVideoFile, kind = 'mp4', urlKey = 'videoUrl', nameKey = 'videoFileName' } = {}) {
   const { userName, kernelSlug } = parseNotebookSlug(job.slug);
   let rawStatus = null;
   let failureMessage = '';
@@ -443,7 +449,7 @@ export async function getGroloJobStatus(job, { env = process.env, fetchFn = fetc
     return {
       status,
       version,
-      error: failureMessage || `Kaggle session for ${GROLO_NOTEBOOK} ended in ERROR. Check the notebook log on Kaggle.`,
+      error: failureMessage || `Kaggle session for ${job.slug} ended in ERROR. Check the notebook log on Kaggle.`,
     };
   }
   if (status !== 'done') return { status, version };
@@ -464,18 +470,22 @@ export async function getGroloJobStatus(job, { env = process.env, fetchFn = fetc
       error: `Kaggle session completed but listing its output failed: ${err.message}`,
     };
   }
-  const video = pickVideoFile(files);
+  const video = pickFile(files);
   if (!video) {
     const names = files.map((f) => f.fileName || f.file_name || f.name).filter(Boolean);
     return {
       status: 'failed',
       version,
       error:
-        `Kaggle session completed but no .mp4 was in its output` +
+        `Kaggle session completed but no .${kind} was in its output` +
         (names.length ? ` (files: ${names.slice(0, 20).join(', ')})` : '') +
         '. Check the notebook log on Kaggle.',
       ...(log ? { logTail: String(log).slice(-1000) } : {}),
     };
   }
-  return { status: 'done', version, videoUrl: video.url, videoFileName: video.name };
+  return { status: 'done', version, [urlKey]: video.url, [nameKey]: video.name };
+}
+
+export async function getGroloJobStatus(job, opts = {}) {
+  return getKaggleJobStatus(job, opts);
 }

@@ -204,7 +204,7 @@ export default function SelfHeal({
         <div className="panel-head">
           <div>
             <h2>
-              Self-Heal · Break Lab{' '}
+              Mendex · Self-Heal Break Lab{' '}
               {pending.length > 0 && (
                 <span className="badge badge-failed">{pending.length} in inbox</span>
               )}

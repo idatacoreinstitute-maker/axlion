@@ -6,6 +6,7 @@
 // sends the x-axlion-access-code header, so nothing changes for Afraz.
 import { json, secretStatus, accessGate, GROQ_MODELS, GROLO_MAX_DURATION_SECONDS } from '../lib/shared.mjs';
 import { configuredProviders } from '../lib/providers.mjs';
+import { brandedConfigStatus, configStatus } from '../lib/config.mjs';
 
 export async function handler(event) {
   if (event.httpMethod !== 'GET') {
@@ -18,6 +19,10 @@ export async function handler(event) {
     secrets: secretStatus(),
     groqModels: GROQ_MODELS,
     aiProviders: configuredProviders(),
+    // Names-only config everywhere: cluster/picker/settings read
+    // this; missingEnv + afrazStep name exactly what Afraz must do.
+    config: configStatus(),
+    brandedModels: brandedConfigStatus(),
     grolo: {
       notebook: 'idatacore/grolov2-ipynb',
       maxDurationSeconds: GROLO_MAX_DURATION_SECONDS,
@@ -26,6 +31,18 @@ export async function handler(event) {
       // Kaggle), push private GPU version, poll session output.
       kaggleSubmissionWired: true,
       dialogueDelivery: 'elevenlabs-server-side-embedded-in-notebook',
+    },
+    stillmin: {
+      notebook: 'idatacore/grolo-z-image-smoke',
+      model: 'Z-Image-Turbo bf16 on Kaggle T4',
+      composerWired: true,
+      submitRoute: '/api/stillmin-submit',
+      statusRoute: '/api/stillmin-status',
+    },
+    sonaris: {
+      availability: 'unavailable',
+      note: 'Music generation is not wired: 855-track open-license manifest prep only, no audio downloaded, no model trained.',
+      afrazStep: brandedConfigStatus().find((m) => m.id === 'sonaris')?.afrazStep,
     },
   });
 }

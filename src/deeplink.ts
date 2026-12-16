@@ -64,10 +64,10 @@ export const ASTRAOS_IS_LINUX_LABEL =
   'security code gate still applies.';
 
 export const DEEP_LINK_LABELS: Record<DeepLinkApp, string> = {
-  animatus: 'Animatus',
-  minicad: 'MiniCAD 3D',
+  animatus: 'Animatus 2.1',
+  minicad: 'Sculptor',
   neois: 'Neois',
-  selfheal: 'Self-Heal',
+  selfheal: 'Mendex',
   appstore: 'App Store',
   browser: 'Browser',
   terminal: 'Terminal',
@@ -75,7 +75,7 @@ export const DEEP_LINK_LABELS: Record<DeepLinkApp, string> = {
   settings: 'Settings',
   cluster: 'Model Cluster',
   maker: 'Live Maker',
-  hearing: 'Hearing',
+  hearing: 'Audion',
 };
 
 // MCP visible view links (Afraz 2026-12-15): ?app=<app>&s=<payload>
@@ -164,7 +164,7 @@ export function mcpViewSummary(payload: ViewLinkPayload): McpViewSummary | null 
     case 'selfheal':
       return {
         kind: 'selfheal',
-        title: 'Self-Heal checks',
+        title: 'Mendex Self-Heal checks',
         body: `${String(payload.passed ?? '?')}/${String(payload.total ?? '?')} passed, ${String(payload.failed ?? '?')} failed.`,
       };
     case 'chat':

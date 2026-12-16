@@ -97,6 +97,13 @@ import SelfHeal from './SelfHeal';
 import Neois from './Neois';
 import ClusterOrchestration from './ClusterOrchestration';
 import Hearing from './Hearing';
+import ModelPicker from './ModelPicker';
+import { STILLMIN_SIZES, validateStillminRequest } from '../shared/stillminValidation.mjs';
+import {
+  brandForChatModel,
+  brandedSelectionAction,
+  normalizeBrandedModel,
+} from '../shared/modelPicker.mjs';
 import LinuxApp, { preloadAstraOS } from './LinuxApp';
 import { writeQuotaToVirtualSsd } from './quotaWriter';
 import AppStore from './AppStore';
@@ -149,16 +156,16 @@ const VIEW_LABELS: Record<View, string> = {
   astraos: 'AstraOS',
   cluster: 'Model Cluster',
   browser: 'Browser',
-  animatus: 'Animatus',
-  selfheal: 'Self-Heal',
+  animatus: 'Animatus 2.1',
+  selfheal: 'Mendex',
   neois: 'Neois',
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
   linux: 'AstraOS',
   appstore: 'App Store',
-  minicad: 'MiniCAD 3D',
-  hearing: 'Hearing',
+  minicad: 'Sculptor',
+  hearing: 'Audion',
   settings: 'Settings',
 };
 
@@ -282,6 +289,13 @@ export default function App() {
       : '',
   );
   const [groloError, setGroloError] = useState<string | null>(null);
+  // Grolo Stillmin image composer (Z-Image-Turbo on Kaggle)
+  const [stillminPrompt, setStillminPrompt] = useState('');
+  const [stillminSize, setStillminSize] = useState('832x480');
+  const [stillminSeed, setStillminSeed] = useState(42);
+  const [stillminJob, setStillminJob] = useState<{
+    status: string; imageUrl?: string; error?: string; prompt?: string;
+  } | null>(null);
 
   // Live Maker draft
   const [makerName, setMakerName] = useState('Hexagon');
@@ -643,6 +657,25 @@ export default function App() {
     } catch { /* history unavailable; view still switched */ }
   }
 
+  // Branded model picker, exact names: Axlion Spark 3.1 / Axlion
+  // Nemo / Axlion Dextram 3.2 switch the exact Groq model; create
+  // brands (Grolo Formian 2.0 video — not MiniCAD, Grolo Stillmin
+  // images, Grolo Vono voice, Animatus 2.1, Sonaris music, Audion
+  // hearing, Sculptor MiniCAD, Mendex Self-Heal, Veyra Alta) open
+  // the real app and leave the last chat model untouched. The
+  // notice names the real underlying engine — no fake models.
+  function selectBrandedModel(id: string) {
+    const action = brandedSelectionAction(id);
+    if (action.type === 'chat') {
+      setPrefs({ ...prefsRef.current, brandedModel: action.id, model: action.model as GroqModel });
+    } else {
+      setPrefs({ ...prefsRef.current, brandedModel: action.id });
+      go(action.view as View);
+    }
+    setNotice(action.note);
+  }
+  const brandedModel = normalizeBrandedModel(prefs.brandedModel, prefs.model);
+
   function newChat() {
     setActiveChatId(null);
     setInput('');
@@ -898,6 +931,41 @@ export default function App() {
       }
     } catch (err) {
       setGroloError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function submitStillminComposer() {
+    const checked = validateStillminRequest({
+      prompt: stillminPrompt, size: stillminSize, seed: stillminSeed,
+    });
+    if ('error' in checked) {
+      setStillminJob({ status: 'failed', error: checked.error });
+      return;
+    }
+    setStillminJob({ status: 'queued', prompt: checked.value.prompt });
+    try {
+      const data = await callFunction<{ jobId: string }>('stillmin-submit', {
+        body: { prompt: checked.value.prompt, size: checked.value.size, seed: checked.value.seed },
+      });
+      setStillminJob({ status: 'running', prompt: checked.value.prompt });
+      for (let attempt = 0; attempt < 40; attempt++) {
+        await new Promise((r) => setTimeout(r, 30_000));
+        const st = await callFunction<{ status: string; imageUrl?: string; error?: string }>(
+          'stillmin-status', { query: `?jobId=${encodeURIComponent(data.jobId)}` },
+        );
+        if (st.status === 'done' && st.imageUrl) {
+          setStillminJob({ status: 'done', imageUrl: st.imageUrl, prompt: checked.value.prompt });
+          return;
+        }
+        if (st.status === 'failed') {
+          setStillminJob({ status: 'failed', error: st.error || 'Stillmin job failed.', prompt: checked.value.prompt });
+          return;
+        }
+        setStillminJob({ status: st.status, prompt: checked.value.prompt });
+      }
+      setStillminJob({ status: 'failed', error: 'Stopped polling after 20 minutes. Check Kaggle directly.', prompt: checked.value.prompt });
+    } catch (err) {
+      setStillminJob({ status: 'failed', error: err instanceof Error ? err.message : String(err), prompt: checked.value.prompt });
     }
   }
 
@@ -2257,6 +2325,7 @@ export default function App() {
           (GROQ_MODELS as readonly string[]).includes(args.model)
         ) {
           next.model = args.model as GroqModel;
+          next.brandedModel = brandForChatModel(next.model);
         }
         setPrefs(next);
         return JSON.stringify({ preferences: next });
@@ -2490,7 +2559,7 @@ export default function App() {
 
   const clusterNodes = [
     {
-      name: 'Qwen3.8-27B',
+      name: 'Axlion Dextram 3.2 · Qwen3.8-27B',
       role: 'Chat + tools · Groq',
       model: 'qwen/qwen3.8-27b',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
@@ -2499,7 +2568,7 @@ export default function App() {
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'GPT-OSS-120B',
+      name: 'Axlion Nemo · GPT-OSS-120B',
       role: 'Chat + tools · Groq',
       model: 'openai/gpt-oss-120b',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
@@ -2508,7 +2577,7 @@ export default function App() {
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'GPT-OSS-20B',
+      name: 'Axlion Spark 3.1 · GPT-OSS-20B',
       role: 'Chat + tools · Groq',
       model: 'openai/gpt-oss-20b',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
@@ -2524,7 +2593,7 @@ export default function App() {
       note: 'Planned in-browser fallback. Not downloaded or running in this build — nothing is faked.',
     },
     {
-      name: 'Grolo',
+      name: 'Grolo Formian 2.0',
       role: 'Video Generation · Kaggle T4 x2 · max 20s',
       model: 'Wan2.1-T2V-14B',
       badge: secretBadge(status?.secrets.kaggleReady, 'KAGGLE_API_TOKEN'),
@@ -2534,7 +2603,7 @@ export default function App() {
         'server-side, pushes a private Kaggle GPU run, and polls for the finished clip.',
     },
     {
-      name: 'Animatus',
+      name: 'Animatus 2.1',
       role: 'Animator · HTML/TSX/CSS + canvas · instant',
       model: 'scene spec + paint studio',
       badge: <span className="badge badge-ok">ready in-browser</span>,
@@ -2588,7 +2657,43 @@ export default function App() {
             </section>
 
             <section className="panel">
-              <h2>Grolo video</h2>
+              <h2>Branded models — route + config</h2>
+              <p className="muted">
+                Every brand names its real engine and route. Config is names-only from
+                /api/status; secrets stay server-side. Missing config names Afraz's step.
+              </p>
+              {!status?.brandedModels && <p className="muted">Checking config… (Refresh status above)</p>}
+              <ul className="job-list">
+                {(status?.brandedModels ?? []).map((m) => (
+                  <li key={m.id} className="job-card">
+                    <div className="job-head">
+                      <strong>{m.label}</strong>
+                      <span className={`badge ${m.availability === 'unavailable' ? 'badge-failed' : m.configured ? 'badge-ok' : 'badge-missing'}`}>
+                        {m.availability === 'unavailable' ? 'UNAVAILABLE' : m.configured ? 'configured' : 'missing config'}
+                      </span>
+                    </div>
+                    <p className="muted small">{m.role} · route: {m.route} · {m.underlyingLabel}</p>
+                    {m.missingEnv.length > 0 && <p className="error-note">Missing: {m.missingEnv.join(', ')}</p>}
+                    {m.afrazStep && <p className="muted small">{m.afrazStep}</p>}
+                  </li>
+                ))}
+              </ul>
+              {status?.config && status.config.missing.length > 0 && (
+                <>
+                  <h3 className="queue-title">Missing config — Afraz steps</h3>
+                  <ul>
+                    {status.config.missing.map((g) => (
+                      <li key={g.id} className="muted small">
+                        <strong>{g.label}</strong>: {g.missingEnv.join(', ')} — {g.afrazStep}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+
+            <section className="panel">
+              <h2>Grolo Formian 2.0</h2>
               <p className="muted">
                 Dense Wan2.1-T2V-14B, INT4/NF4, fp16 (~14GB), queued on Kaggle T4 x2 — not
                 in-browser, not a trained LoRA. 4 steps, guidance 1.0, stitched 81-frame
@@ -2679,6 +2784,61 @@ export default function App() {
                   ))}
                 </ul>
               )}
+            </section>
+            <section className="panel">
+              <h2>Grolo Stillmin</h2>
+              <p className="muted">
+                Images: Z-Image-Turbo bf16 on Kaggle T4 (smoke verified 832x480,
+                gen ~133s, cold total ~7 min with model load). Queue a prompt;
+                the finished PNG comes back here. No fake instant image.
+              </p>
+              <label className="field">
+                <span>Image prompt</span>
+                <textarea value={stillminPrompt} onChange={(e) => setStillminPrompt(e.target.value)}
+                  placeholder="A guy walking an orange cat in a sunny park…" rows={3} />
+              </label>
+              <div className="field-row">
+                <label className="field"><span>Size</span>
+                  <select value={stillminSize} onChange={(e) => setStillminSize(e.target.value)}>
+                    {STILLMIN_SIZES.map((sz) => <option key={sz.id} value={sz.id}>{sz.id}</option>)}
+                  </select>
+                </label>
+                <label className="field"><span>Seed</span>
+                  <input type="number" min={0} value={stillminSeed}
+                    onChange={(e) => setStillminSeed(Number(e.target.value))} />
+                </label>
+                <button className="primary-button" onClick={() => void submitStillminComposer()}>
+                  Queue Stillmin image
+                </button>
+              </div>
+              {stillminJob && (
+                <div className="job-card">
+                  <span className={`badge badge-${stillminJob.status}`}>{stillminJob.status}</span>
+                  {stillminJob.prompt && <p className="job-prompt">{stillminJob.prompt}</p>}
+                  {stillminJob.error && <p className="error-note">{stillminJob.error}</p>}
+                  {stillminJob.status === 'done' && stillminJob.imageUrl && (
+                    <>
+                      <img className="job-video" src={stillminJob.imageUrl} alt={stillminJob.prompt ?? 'Grolo Stillmin image'} />
+                      <p><a href={stillminJob.imageUrl} download>Download PNG</a></p>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <section className="panel">
+              <h2>Sonaris</h2>
+              <p className="error-note">UNAVAILABLE — music generation is not wired yet.</p>
+              <p className="muted">
+                Honest status: 855-track open-license manifest prep only
+                (rock 300, hi-fi 200, lo-fi 240, pop 65, sad 41, Brazilian phonk 9;
+                artist-disjoint 820 train / 35 val). No audio downloaded, no model
+                trained, no composer — Sonaris does not fake a song.
+              </p>
+              <p className="muted small">
+                Afraz step: approve downloading the 855 tracks + filling pop/sad/phonk
+                gaps, then approve a training/model choice. No env var makes Sonaris work yet.
+              </p>
             </section>
           </div>
         );
@@ -3325,16 +3485,7 @@ export default function App() {
 
               <label className="field">
                 <span>Preferred model</span>
-                <select
-                  value={prefs.model}
-                  onChange={(e) => setPrefs({ ...prefs, model: e.target.value as GroqModel })}
-                >
-                  {GROQ_MODELS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                <ModelPicker value={brandedModel} onSelect={selectBrandedModel} showNote brandedConfig={status?.brandedModels} />
               </label>
               <label className="check-field">
                 <input
@@ -3680,16 +3831,7 @@ export default function App() {
           {view === 'comms' && (
             <label className="model-picker">
               <span className="sr-only">Model</span>
-              <select
-                value={prefs.model}
-                onChange={(e) => setPrefs({ ...prefs, model: e.target.value as GroqModel })}
-              >
-                {GROQ_MODELS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <ModelPicker value={brandedModel} onSelect={selectBrandedModel} brandedConfig={status?.brandedModels} />
             </label>
           )}
         </header>

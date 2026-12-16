@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  brandedConfigStatus, configStatus, firstEnv, resolveConfig,
+} from '../netlify/lib/config.mjs';
+import { collectQuota, quotaText } from '../netlify/lib/quota.mjs';
+import { handler as statusHandler } from '../netlify/functions/status.mjs';
+
+test('env fallback: supabase VITE twin, elastic alias, base url, kaggle pair', () => {
+  const c = resolveConfig({
+    VITE_SUPABASE_URL: 'https://x.supabase.co/',
+    VITE_SUPABASE_ANON_KEY: 'anon',
+    ELASTIC_EMAIL_API_KEY: 'e',
+    VERCEL_URL: 'axlion-git.vercel.app',
+    KAGGLE_USERNAME: 'u', KAGGLE_KEY: 'k',
+  });
+  assert.equal(c.supabaseUrl, 'https://x.supabase.co');
+  assert.equal(c.supabaseUrlSource, 'VITE_SUPABASE_URL');
+  assert.equal(c.supabaseAnonKeySource, 'VITE_SUPABASE_ANON_KEY');
+  assert.equal(c.elasticApiKeySource, 'ELASTIC_EMAIL_API_KEY');
+  assert.equal(c.baseUrl, 'https://axlion-git.vercel.app');
+  assert.equal(c.kaggleReady, true);
+  // Server names win over fallbacks; service role has no VITE twin.
+  const c2 = resolveConfig({
+    SUPABASE_URL: 'https://srv', VITE_SUPABASE_URL: 'https://vite',
+    VITE_SUPABASE_SERVICE_ROLE_KEY: 'nope',
+  });
+  assert.equal(c2.supabaseUrl, 'https://srv');
+  assert.equal(c2.supabaseServiceRoleKey, '');
+  assert.deepEqual(firstEnv({}, ['A', 'B']), { name: null, value: '' });
+});
+
+test('config status is names-only and names Afraz step for every gap', () => {
+  const env = {
+    GROQ_API_KEY: 'sentinel-groq', KAGGLE_API_TOKEN: 'sentinel-kaggle',
+    SUPABASE_SERVICE_ROLE_KEY: 'sentinel-service', AXLION_ACCESS_CODE: 'sentinel-code',
+  };
+  const status = configStatus(env);
+  const branded = brandedConfigStatus(env);
+  const blob = JSON.stringify({ status, branded });
+  for (const secret of Object.values(env)) assert.ok(!blob.includes(secret), secret);
+  for (const g of status.missing) {
+    assert.ok(g.missingEnv.length > 0, g.id);
+    assert.match(g.afrazStep, /Afraz step/, g.id);
+  }
+  const byId = Object.fromEntries(branded.map((m) => [m.id, m]));
+  assert.equal(byId['axlion-dextram-3-2'].configured, true);
+  assert.equal(byId['grolo-stillmin'].configured, true);
+  assert.equal(byId['grolo-stillmin'].route, 'cluster');
+  assert.equal(byId.sonaris.availability, 'unavailable');
+  assert.equal(byId.sonaris.configured, false);
+  assert.match(byId.sonaris.afrazStep, /approve downloading/);
+  assert.equal(byId['grolo-vono'].configured, false);
+  assert.deepEqual(byId['grolo-vono'].missingEnv, ['ELEVENLABS_API_KEY']);
+  assert.match(byId['grolo-vono'].afrazStep, /Afraz/);
+  assert.equal(byId.audion.configured, true);
+  assert.equal(byId.veyra.route, 'browser');
+});
+
+test('status endpoint exposes config + branded, gated, no values', async () => {
+  const old = { ...process.env };
+  process.env.AXLION_ACCESS_CODE = 'test-code';
+  process.env.GROQ_API_KEY = 'sentinel-groq';
+  try {
+    const noCode = await statusHandler({ httpMethod: 'GET', headers: {} });
+    assert.equal(noCode.statusCode, 401);
+    const ok = await statusHandler({
+      httpMethod: 'GET', headers: { 'x-axlion-access-code': 'test-code' },
+    });
+    assert.equal(ok.statusCode, 200);
+    assert.ok(!ok.body.includes('sentinel-groq'));
+    assert.ok(!ok.body.includes('test-code'));
+    const data = JSON.parse(ok.body);
+    assert.equal(data.brandedModels.length, 12);
+    assert.equal(data.stillmin.composerWired, true);
+    assert.equal(data.sonaris.availability, 'unavailable');
+    assert.ok(data.config.missing.every((g) => g.afrazStep));
+  } finally {
+    process.env = old;
+  }
+});
+
+test('quota carries missing env + Afraz step, text form included', async () => {
+  const q = await collectQuota({}, async () => { throw new Error('down'); });
+  for (const s of q.services) {
+    assert.equal(s.configured, false, s.id);
+    assert.ok(s.missingEnv.length > 0, s.id);
+    assert.match(s.afrazStep, /Afraz step/, s.id);
+  }
+  assert.match(quotaText(q), /Afraz step/);
+  assert.ok(q.configMissing.length > 0);
+});
+
+test('no secret env names in browser source except publishable supabase', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+    + readFileSync(new URL('../src/ModelPicker.tsx', import.meta.url), 'utf8');
+  // Env NAMES in missing-config UI are fine; values never are.
+  assert.doesNotMatch(app, /import\.meta\.env\.(?!VITE_SUPABASE)/);
+});
