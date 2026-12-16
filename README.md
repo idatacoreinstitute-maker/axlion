@@ -208,7 +208,7 @@ this is now an **Alta controlled login browser** — sessions persist so
 Axlion can stay logged in, controlled through Alta.
 
 `POST /api/browse` (security-code gated) launches headless Chromium
-server-side (`puppeteer-core` + `@sparticuz/chromium`, 1280x800), loads
+server-side (`puppeteer-core` + `@sparticuz/chromium`, 1280x720 (16:9 laptop)), loads
 the page, optionally clicks / types / scrolls, and returns a JPEG
 screenshot plus title, text excerpt, and links. The screenshot renders
 in the AstraOS Browser window — direct one-touch, no buttons or type

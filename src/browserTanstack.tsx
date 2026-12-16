@@ -219,12 +219,6 @@ export function BrowserTanstackShell(props: BrowserTanstackShellProps) {
           +
         </button>
       </div>
-      <p className="muted small browser-tanstack-note">
-        Tabs, history and page cache powered by TanStack Router + Query.
-        Cached pages: {cachedBrowseCount()} — switching back to a tab is
-        instant. TanStack Start itself is a web framework, not a browser
-        engine, so Epiphany inside AstraOS stays as it is.
-      </p>
     </QueryClientProvider>
   );
 }

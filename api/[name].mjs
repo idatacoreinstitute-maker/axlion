@@ -66,7 +66,20 @@ export default async function vercelHandler(req, res) {
     queryStringParameters: query,
     body: req.method === 'GET' || req.method === 'HEAD' ? null : await readBody(req),
   };
-  const result = await handler(event);
+  let result;
+  try {
+    result = await handler(event);
+  } catch (err) {
+    // Never leak Vercel's HTML error page to the client: it masks the
+    // real failure as "backend unreachable". Exact JSON instead.
+    res.statusCode = 500;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({
+      ok: false,
+      error: `Backend function ${name} crashed: ${err instanceof Error ? err.message : String(err)}`,
+    }));
+    return;
+  }
   res.statusCode = result.statusCode;
   for (const [key, value] of Object.entries(result.headers ?? {})) {
     res.setHeader(key, value);

@@ -285,7 +285,7 @@ export async function handler(event) {
     }
     // action 'scroll' / 'goto': the scroll restore above is the action.
 
-    const [title, text, links, oauthButtons, scrollY, screenshot] = await Promise.all([
+    const [title, text, links, oauthButtons, scrollY, firstShot] = await Promise.all([
       page.title(),
       page.evaluate(() => (document.body?.innerText || '').slice(0, 6000)),
       page.evaluate(() => {
@@ -313,6 +313,15 @@ export async function handler(event) {
       page.evaluate(() => Math.round(window.scrollY)),
       page.screenshot({ type: 'jpeg', quality: 70 }),
     ]);
+
+    // Host response cap (~4.5MB on Vercel): a dense 1280x720 JPEG can
+    // blow it and the whole browse dies as a non-JSON 413. Retake at
+    // lower quality until the base64 fits comfortably.
+    let screenshot = firstShot;
+    for (const quality of [45, 30, 18]) {
+      if (screenshot.length <= 1_800_000) break;
+      screenshot = await page.screenshot({ type: 'jpeg', quality });
+    }
 
     // Collect the updated session jar for the client to save on
     // Afraz's device. All cookies in the browser context (restored +

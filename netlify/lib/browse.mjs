@@ -19,7 +19,7 @@ import { isBlockedHost, validateBrowseUrl } from '../../shared/urlGuard.mjs';
 
 export { isBlockedHost, validateBrowseUrl };
 
-export const BROWSER_VIEWPORT = { width: 1280, height: 800 };
+export const BROWSER_VIEWPORT = { width: 1280, height: 720 };
 export const BROWSE_ACTIONS = ['goto', 'click', 'type', 'scroll', 'key'];
 // Direct one-touch typing (Afraz 2026-12-13): keystrokes go straight to
 // the page, no buttons/fields. Only these named keys may be pressed.
@@ -119,7 +119,7 @@ export function normalizeBrowseRequest(body) {
   }
 
   if (action === 'click' && !request.selector && request.x === undefined) {
-    return { error: 'click needs a selector or x/y coordinates in the 1280x800 view.' };
+    return { error: 'click needs a selector or x/y coordinates in the 1280x720 view.' };
   }
   if (action === 'type') {
     // Atomic multi-field type (Alta login): email + password must land

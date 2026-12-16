@@ -162,7 +162,7 @@ export interface StatusResponse {
  * is restored into Chromium per action, and the updated jar comes back
  * to be saved. Server stores nothing. Page content is untrusted data.
  */
-export const BROWSER_VIEWPORT = { width: 1280, height: 800 } as const;
+export const BROWSER_VIEWPORT = { width: 1280, height: 720 } as const;
 
 export interface BrowseSessionCookie {
   name: string;
@@ -428,8 +428,19 @@ export async function callFunction<T>(
     try {
       return { res, data: JSON.parse(text) };
     } catch {
-      // e.g. Vite dev server returning index.html for the function path.
-      throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+      // Server answered but not with JSON (Vercel HTML error page,
+      // payload-too-large, timeout, Vite dev index.html). Say exactly
+      // that with the status — never mask it as unreachable.
+      const snippet = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+      throw new Error(
+        `Backend function ${name} returned HTTP ${res.status} (not JSON)` +
+          (snippet ? `: ${snippet}` : '.') +
+          (res.status === 413
+            ? ' The page/response was too large for the host limit — try a lighter page.'
+            : res.status === 504
+              ? ' The function timed out — try again (warm Chromium is faster).'
+              : ''),
+      );
     }
   };
   const { res, data } = await attempt();

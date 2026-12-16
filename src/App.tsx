@@ -120,6 +120,7 @@ import { tweenProject, validateSceneSpec } from './animatus';
 import {
   BrowserTanstackShell,
   cacheBrowseResult,
+  cachedBrowseCount,
   cachedBrowseResult,
   navigateBrowserTab,
 } from './browserTanstack';
@@ -134,8 +135,7 @@ import {
   type BrowserHistory,
   type BrowserTab,
 } from '../shared/browserTabs.mjs';
-import { RecoRail, recordReco } from './recommend';
-import { PAGE_CATALOG } from '../shared/recommend.mjs';
+import { recordReco } from './recommend';
 import {
   GROLO_WEBP_FPS,
   downloadBlob,
@@ -3063,20 +3063,7 @@ export default function App() {
       case 'browser':
         return (
           <div className="panel-scroll" ref={browserPanelScrollRef}>
-            <section className="panel browser-panel">
-              <h2>Browser</h2>
-              <p className="muted">
-                Alta controlled login browser: the AI drives a headless Chromium on the
-                server, and you see the head — go IN and control the page directly below.
-                Alta handles Sign Up / Log In (you pick the alias and type the password
-                yourself in the Alta tab); the login session — cookies + localStorage —
-                is saved on this device only, behind your Axlion security code, so Axlion
-                stays logged in. The server stores nothing. Clicks swap the page in
-                place — no full refresh flash — though each action still runs on the
-                server with your session restored and takes a moment. OAuth buttons
-                on Sign Up / Log In pages appear in Alta next to the alias route.
-                Clearing the saved session logs you out.
-              </p>
+            <section className="panel browser-panel" aria-label="Browser">
               <BrowserTanstackShell
                 tabs={browserTabs}
                 activeTabId={activeBrowserTabId}
@@ -3091,76 +3078,6 @@ export default function App() {
                 onNewTab={newBrowserTab}
                 onBack={() => stepBrowserHistoryBy(-1)}
                 onForward={() => stepBrowserHistoryBy(1)}
-              />
-              {(() => {
-                const current = browserResult
-                  ? sessionStatusForUrl(sessionJar, browserResult.url)
-                  : null;
-                const sites = sessionOrigins(sessionJar);
-                return (
-                  <div className="browser-session" role="status">
-                    <p className="muted small">
-                      {current?.saved
-                        ? `Logged-in session saved for ${current.hostname} ` +
-                          `(${current.cookieCount} cookies${current.hasLocalStorage ? ' + localStorage' : ''}) on this device.`
-                        : current
-                          ? `No saved session for ${current.hostname} yet — Alta login will save one here.`
-                          : 'No page loaded yet.'}
-                      {sites.length > 0 && ` Saved sessions: ${sites.join(', ')}.`}
-                    </p>
-                    <div className="alta-actions">
-                      {current?.saved && browserResult && (
-                        <button
-                          className="ghost-button"
-                          type="button"
-                          disabled={browserLoading}
-                          onClick={() => {
-                            const cleared = clearSessionForUrl(sessionJarRef.current, browserResult.url);
-                            sessionJarRef.current = cleared;
-                            setSessionJar(cleared);
-                            setAltaNotice(`Logged out of ${current.hostname} — saved session cleared on this device.`);
-                            void runBrowse(
-                              { url: browserResult.url, action: 'goto', scrollY: 0, session: cleared },
-                              'internal',
-                            ).catch(() => null);
-                          }}
-                        >
-                          Log out / clear session for this site
-                        </button>
-                      )}
-                      {sites.length > 0 && (
-                        <button
-                          className="ghost-button danger"
-                          type="button"
-                          disabled={browserLoading}
-                          onClick={() => {
-                            if (!window.confirm('Clear ALL saved browser sessions? This logs Axlion out of every site on this device.')) return;
-                            sessionJarRef.current = EMPTY_SESSION;
-                            setSessionJar(EMPTY_SESSION);
-                            setAltaNotice('All saved browser sessions cleared — logged out everywhere on this device.');
-                          }}
-                        >
-                          Clear all sessions
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-              {altaNotice && <p className="muted" role="status">{altaNotice}</p>}
-              <RecoRail
-                ownerId={profile.ownerId}
-                title="Recommended pages"
-                candidates={[
-                  ...PAGE_CATALOG,
-                  ...browserHistory.entries.map((e) => ({
-                    id: e.url, title: e.title || e.url, tags: [],
-                  })),
-                ]}
-                excludeIds={browserResult ? [browserResult.url] : []}
-                onPick={(pick) => {
-                  void runBrowse({ url: pick.id, action: 'goto', scrollY: 0 }).catch(() => null);
-                }}
               />
               <form
                 className="field-row"
@@ -3185,14 +3102,11 @@ export default function App() {
                 </button>
               </form>
 
+              {altaNotice && <p className="muted" role="status">{altaNotice}</p>}
               {browserError && <p className="error-note" role="alert">{browserError}</p>}
 
               {browserResult ? (
                 <>
-                  <p className="browser-title">
-                    <strong>{browserResult.title || '(no title)'}</strong>
-                    <span className="muted small"> · {browserResult.url}</span>
-                  </p>
                   {/* Direct one-touch head: tap = click, swipe = scroll,
                       typing goes straight to the page. The transparent
                       input overlay exists only so the device keyboard
@@ -3218,7 +3132,7 @@ export default function App() {
                           {swap.underSrc && (
                             <img src={swap.underSrc} alt="" aria-hidden="true" draggable={false}
                               style={{ position: 'absolute', inset: 0, width: '100%', height: '100%',
-                                objectFit: 'cover', opacity: 1 }} />
+                                objectFit: 'contain', opacity: 1 }} />
                           )}
                           <img
                             src={swap.topSrc}
@@ -3281,10 +3195,6 @@ export default function App() {
                       }}
                     />
                   </div>
-                  <p className="muted small browser-hint">
-                    Tap to click · swipe to scroll · type to type
-                    {browserLoading ? ' · loading…' : ''}
-                  </p>
 
                   {browserResult.links.length > 0 && (
                     <details className="browser-links-details">
@@ -3320,12 +3230,88 @@ export default function App() {
                 </>
               ) : (
                 !browserLoading && (
-                  <p className="honest-note">
-                    No page loaded yet. Enter a URL and press Go — or ask Axlion in COMMS to
-                    browse a page, and the screenshot will appear here.
-                  </p>
+                  <div className="browser-head browser-head-empty" role="status">
+                    No page loaded
+                  </div>
                 )
               )}
+              <details className="browser-help">
+                <summary aria-label="Browser help">? Help</summary>
+                <p className="muted">
+                  Alta controlled login browser: the AI drives a headless Chromium on the
+                  server, and you see the head — go IN and control the page directly below.
+                  Alta handles Sign Up / Log In (you pick the alias and type the password
+                  yourself in the Alta tab); the login session — cookies + localStorage —
+                  is saved on this device only, behind your Axlion security code, so Axlion
+                  stays logged in. The server stores nothing. Clicks swap the page in
+                  place — no full refresh flash — though each action still runs on the
+                  server with your session restored and takes a moment. OAuth buttons
+                  on Sign Up / Log In pages appear in Alta next to the alias route.
+                  Clearing the saved session logs you out.
+                </p>
+                  <p className="muted small browser-hint">
+                    Tap to click · swipe to scroll · type to type
+                  </p>
+                  <p className="muted small browser-tanstack-note">
+                    Tabs, history and page cache powered by TanStack Router + Query —
+                    switching back to a tab is instant. Cached pages: {cachedBrowseCount()}.
+                  </p>
+                {(() => {
+                  const current = browserResult
+                    ? sessionStatusForUrl(sessionJar, browserResult.url)
+                    : null;
+                  const sites = sessionOrigins(sessionJar);
+                  return (
+                    <div className="browser-session" role="status">
+                      <p className="muted small">
+                        {current?.saved
+                          ? `Logged-in session saved for ${current.hostname} ` +
+                            `(${current.cookieCount} cookies${current.hasLocalStorage ? ' + localStorage' : ''}) on this device.`
+                          : current
+                            ? `No saved session for ${current.hostname} yet — Alta login will save one here.`
+                            : 'No page loaded yet.'}
+                        {sites.length > 0 && ` Saved sessions: ${sites.join(', ')}.`}
+                      </p>
+                      <div className="alta-actions">
+                        {current?.saved && browserResult && (
+                          <button
+                            className="ghost-button"
+                            type="button"
+                            disabled={browserLoading}
+                            onClick={() => {
+                              const cleared = clearSessionForUrl(sessionJarRef.current, browserResult.url);
+                              sessionJarRef.current = cleared;
+                              setSessionJar(cleared);
+                              setAltaNotice(`Logged out of ${current.hostname} — saved session cleared on this device.`);
+                              void runBrowse(
+                                { url: browserResult.url, action: 'goto', scrollY: 0, session: cleared },
+                                'internal',
+                              ).catch(() => null);
+                            }}
+                          >
+                            Log out / clear session for this site
+                          </button>
+                        )}
+                        {sites.length > 0 && (
+                          <button
+                            className="ghost-button danger"
+                            type="button"
+                            disabled={browserLoading}
+                            onClick={() => {
+                              if (!window.confirm('Clear ALL saved browser sessions? This logs Axlion out of every site on this device.')) return;
+                              sessionJarRef.current = EMPTY_SESSION;
+                              setSessionJar(EMPTY_SESSION);
+                              setAltaNotice('All saved browser sessions cleared — logged out everywhere on this device.');
+                            }}
+                          >
+                            Clear all sessions
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </details>
             </section>
           </div>
         );
