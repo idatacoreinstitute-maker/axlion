@@ -47,6 +47,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
   const [op, setOp] = useState('word-count');
   const [text, setText] = useState('');
   const [jobReason, setJobReason] = useState('');
+  const [heavyTitle,setHeavyTitle]=useState(''); const [heavyPrompt,setHeavyPrompt]=useState('');
 
   const roster = useMemo(
     () => neois.slice(0, NEOI_CLOUD_MAX_NEOS).map((n) => ({
@@ -84,6 +85,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
       case 'email.draft':
       case 'email.send': return { to, subject, body };
       case 'text.transform': return { op, text };
+      case 'heavy.task': return { title: heavyTitle, prompt: heavyPrompt, maxMinutes: 240, checkpointEveryMinutes: 15 };
       default: return {};
     }
   }
@@ -181,7 +183,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
             </label>
             <label className="field">
               <span>Tool</span>
-              <select value={tool} onChange={(e) => setTool(e.target.value)}>
+              <select value={tool} onChange={(e) => { setTool(e.target.value); setLane(e.target.value==='heavy.task'?'heavy':'route1'); }}>
                 {Object.entries(NEOI_CLOUD_TOOLS).map(([name, meta]) => (
                   <option key={name} value={name}>{meta.label} ({name})</option>
                 ))}
@@ -193,6 +195,9 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
                 <option value="route1">Route 1 (Vercel + Supabase)</option>
                 <option value="runner" disabled={!NEOI_CLOUD_TOOLS[tool]?.runner}>
                   Render runner (longer jobs)
+                </option>
+                <option value="heavy" disabled={tool!=='heavy.task'}>
+                  Heavy: Render → Lightning Studio (checkpoint/4h restart)
                 </option>
               </select>
             </label>
@@ -249,6 +254,10 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
               </label>
             </>
           )}
+          {tool === 'heavy.task' && (<>
+            <label className="field"><span>Heavy title</span><input value={heavyTitle} onChange={(e)=>setHeavyTitle(e.target.value)} /></label>
+            <label className="field"><span>Heavy prompt (checkpoints survive 4h Lightning restart; not verified live)</span><textarea value={heavyPrompt} onChange={(e)=>setHeavyPrompt(e.target.value)} rows={4} /></label>
+          </>)}
           {tool === 'text.transform' && (
             <>
               <label className="field">
@@ -298,6 +307,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
                 {JSON.stringify(job.args).slice(0, 300)}
                 {job.reason ? ` · ${job.reason}` : ''}
               </p>
+              {job.checkpoint && <p className="muted small">Checkpoint #{job.checkpoint.seq} · attempt {job.attempts??0} · {job.checkpoint.step}: {job.checkpoint.summary}</p>}
               {job.error && <p className="error-note">{job.error}</p>}
               {job.output && <pre className="file-content">{job.output}</pre>}
               {job.status === 'pending-approval' && (
@@ -306,7 +316,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
                     className="primary-button" disabled={busy}
                     onClick={() => void decide(job.id, true)}
                   >
-                    Approve{job.lane === 'runner' ? ' (Render runner)' : ' + run'}
+                    Approve{job.lane === 'runner' ? ' (Render runner)' : job.lane==='heavy' ? ' (Heavy → Lightning)' : ' + run'}
                   </button>
                   <button
                     className="ghost-button danger" disabled={busy}

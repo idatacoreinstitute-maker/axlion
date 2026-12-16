@@ -12,7 +12,7 @@ export const NEOI_CLOUD_PROFILE: {
   display: string; label: string;
 };
 export const NEOI_CLOUD_NOTE: string;
-export const NEOI_CLOUD_TOOLS: Record<string, { label: string; runner: boolean }>;
+export const NEOI_CLOUD_TOOLS: Record<string, { label: string; runner: boolean; heavy?: boolean }>;
 export const NEOI_CLOUD_TOOL_NAMES: string[];
 export const NEOI_CLOUD_LANES: string[];
 export const NEOI_CLOUD_JOB_STATUSES: string[];
@@ -26,6 +26,8 @@ export interface NeoiCloudJob {
   id: string; neoiId: string; tool: string; args: Record<string, unknown>;
   reason: string; lane: string; status: string; output: string;
   error: string; outputHash: string; claimedBy: string;
+  checkpoint?: {seq:number;step:string;summary:string;next:string;updatedAt:number}|null;
+  attempts?: number; leaseExpiresAt?: number; sessionDeadlineAt?: number;
   createdAt: number; updatedAt: number;
 }
 export interface NeoiCloudDraft {
@@ -122,3 +124,9 @@ export function stateToRows(
 export function rowsToState(
   rows: Record<string, Record<string, unknown>[]>, ownerId: string,
 ): SharedComputerState;
+export const NEOI_HEAVY_SESSION_MS:number; export const NEOI_HEAVY_LEASE_MS:number;
+export function claimHeavyJob(state:SharedComputerState,workerId:string,now?:number):{state:SharedComputerState;job:NeoiCloudJob|null}|{error:string};
+export function checkpointHeavyJob(state:SharedComputerState,jobId:string,workerId:string,checkpoint:Record<string,unknown>,now?:number):{state:SharedComputerState;job:NeoiCloudJob}|{error:string};
+export function requeueHeavyJob(state:SharedComputerState,jobId:string,workerId:string,reason?:string,now?:number):{state:SharedComputerState;job:NeoiCloudJob}|{error:string};
+export function completeHeavyJob(state:SharedComputerState,jobId:string,workerId:string,result:{output?:string},now?:number):{state:SharedComputerState;job:NeoiCloudJob}|{error:string};
+export function failHeavyJob(state:SharedComputerState,jobId:string,workerId:string,error:string,now?:number):{state:SharedComputerState;job:NeoiCloudJob}|{error:string};

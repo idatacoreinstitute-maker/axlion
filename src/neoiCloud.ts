@@ -43,7 +43,7 @@ export interface NeoiCloudStatus {
   emailConfigured?: boolean;
   emailProvider?: string | null;
   emailMissingEnv?: string[];
-  runnerWakeNote: string;
+  runnerWakeNote: string; heavyLane?: {configured:boolean;verified:boolean;note:string};
 }
 
 export interface NeoiCloudResponse {
@@ -173,12 +173,11 @@ export async function approveFamilyJob(
   }
   const approved = approveJob(state, jobId);
   if ('error' in approved) throw new Error(approved.error);
-  if (approved.job.lane === 'runner') {
+  if (approved.job.lane === 'runner' || approved.job.lane === 'heavy') {
     saveLocalFamilyComputer(ownerId, approved.state);
     return {
       state: approved.state, job: approved.job,
-      wakeNote: 'Local fallback mode: runner jobs need cloud mode (Supabase signed in) ' +
-        'so the Render runner can claim them. This job stays approved-queued on this device.',
+      wakeNote: 'Local fallback: runner/heavy jobs need cloud mode (Supabase signed in) so Render can claim them. Stays approved-queued on this device.',
     };
   }
   // Web tools in local mode run through the gated server route

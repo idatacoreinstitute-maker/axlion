@@ -62,7 +62,7 @@ test('allowlist only: raw shell and unknown tools rejected exactly', () => {
   }
   assert.deepEqual(Object.keys(NEOI_CLOUD_TOOLS).sort(), [
     'computer.status', 'email.draft', 'email.send', 'files.delete', 'files.list',
-    'files.read', 'files.write', 'text.transform', 'web.fetch', 'web.search',
+    'files.read', 'files.write', 'heavy.task', 'text.transform', 'web.fetch', 'web.search',
   ]);
 });
 

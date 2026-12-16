@@ -31,6 +31,7 @@ import {
   NEOI_CLOUD_PROFILE,
   NEOI_CLOUD_TOOLS,
   approveJob,
+  claimHeavyJob, checkpointHeavyJob, completeHeavyJob, failHeavyJob, requeueHeavyJob,
   claimRunnerJob,
   completeRunnerJob,
   createSharedComputer,
@@ -220,6 +221,8 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
       emailConfigured: emailCfg.configured,
       emailProvider: emailCfg.provider || null,
       emailMissingEnv: emailCfg.missing,
+      heavyLane: { configured: runnerConfigured(cfg), verified: false,
+        note: 'Heavy lane: Render orchestrator -> Lightning Studio via official SDK/API only (no UI auto-click). Checkpoint/resume across 4h free-Studio restart. NOT verified live; needs LIGHTNING_* env on Render + worker in Studio.' },
       runnerWakeNote: cfg.runnerUrl
         ? 'Render runner URL set; approving a runner job pings /healthz to wake it (~1 min from sleep).'
         : 'NEOI_RUNNER_URL not set yet; runner lane needs the Render deploy (see README).',
@@ -249,7 +252,7 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
   }
 
   // Runner lane: token auth, service-role scoped to the owner.
-  if (action.startsWith('runner-')) {
+  if (action.startsWith('runner-') || action.startsWith('heavy-')) {
     if (!runnerConfigured(cfg)) {
       return json(503, {
         error: 'Runner lane not configured on the server. Set SUPABASE_URL, SUPABASE_ANON_KEY, ' +
@@ -265,6 +268,19 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
     const userId = cfg.ownerUserId;
     try {
       const state = await loadCloudState(cfg, fetchImpl, authToken, userId);
+      if (action.startsWith('heavy-')) {
+        const workerId=String(body.workerId ?? 'render-heavy');
+        let r;
+        if(action==='heavy-claim') r=claimHeavyJob(state,workerId);
+        else if(action==='heavy-checkpoint') r=checkpointHeavyJob(state,String(body.jobId??''),workerId,body.checkpoint??{});
+        else if(action==='heavy-requeue') r=requeueHeavyJob(state,String(body.jobId??''),workerId,String(body.reason??'session-restart'));
+        else if(action==='heavy-complete') r=completeHeavyJob(state,String(body.jobId??''),workerId,{output:body.output});
+        else if(action==='heavy-fail') r=failHeavyJob(state,String(body.jobId??''),workerId,String(body.error??''));
+        else return json(400,{error:`Unknown heavy action "${action}".`});
+        if(r.error) return json(400,{error:r.error});
+        if(r.job) await saveCloudState(cfg,fetchImpl,authToken,userId,r.state);
+        return json(200,{job:r.job});
+      }
       if (action === 'runner-claim') {
         const claimed = claimRunnerJob(state, String(body.runnerId ?? 'render-runner'));
         if (claimed.error) return json(400, { error: claimed.error });
@@ -343,7 +359,7 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
         if (approved.error) return json(400, { error: approved.error });
         state = approved.state;
         let wakeNote = '';
-        if (approved.job.lane === 'runner') {
+        if (approved.job.lane === 'runner' || approved.job.lane === 'heavy') {
           wakeNote = runnerConfigured(cfg)
             ? await wakeRunner(cfg, fetchImpl)
             : 'Runner lane is not configured on the server yet (see README); the job stays approved-queued.';
@@ -372,7 +388,7 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
       }
       default:
         return json(400, {
-          error: `Unknown neoi-cloud action "${action}". Allowed: status, state, sync-roster, propose, approve, execute, reject, tool, runner-claim, runner-complete, runner-fail.`,
+          error: `Unknown neoi-cloud action "${action}". Allowed: status, state, sync-roster, propose, approve, execute, reject, tool, runner-claim, runner-complete, runner-fail, heavy-claim, heavy-checkpoint, heavy-requeue, heavy-complete, heavy-fail.`,
         });
     }
   } catch (err) {

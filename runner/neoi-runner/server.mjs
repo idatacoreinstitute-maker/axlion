@@ -28,6 +28,16 @@ const TOKEN = process.env.NEOI_RUNNER_TOKEN || '';
 const RUNNER_ID = process.env.NEOI_RUNNER_ID || 'render-runner';
 const POLL_MS = Math.max(5000, Number(process.env.NEOI_POLL_MS || 20000));
 const JOB_TIMEOUT_MS = 120000;
+// Heavy lane (Render -> Lightning Studio). Legitimacy: Lightning
+// docs offer official SDK/CLI start/stop + service accounts for
+// automation, pricing says free Studio requires restart every 4h
+// and restart continues free. So restart via official API/SDK
+// only -- NEVER UI auto-click. Checkpoint/resume either way.
+// NOT verified live: needs LIGHTNING_WORKER_URL (worker running
+// inside Studio) + LIGHTNING_WORKER_TOKEN on Render.
+const LIGHTNING_WORKER_URL=(process.env.LIGHTNING_WORKER_URL||'').replace(/\/$/,'');
+const LIGHTNING_WORKER_TOKEN=process.env.LIGHTNING_WORKER_TOKEN||'';
+export const heavyConfigured=()=>Boolean(BASE&&TOKEN&&LIGHTNING_WORKER_URL);
 
 let lastJob = null;
 let busy = false;
@@ -72,11 +82,46 @@ export async function runOneJob(deps = {}) {
   }
 }
 
+
+/** One heavy dispatch: claim -> Lightning worker -> checkpoint/
+ * complete/requeue. Worker reply: {status:'done'|'checkpoint'|
+ * 'restart'|'failed', checkpoint?, output?, error?}. On restart
+ * (4h boundary) job requeues WITH checkpoint; next claim resumes. */
+export async function runOneHeavyJob(deps={}) {
+  const cloudFn=deps.cloud??cloud;
+  const dispatch=deps.dispatch??(async(job)=>{
+    const res=await fetch(`${LIGHTNING_WORKER_URL}/heavy`,{method:'POST',
+      headers:{'content-type':'application/json',...(LIGHTNING_WORKER_TOKEN?{authorization:`Bearer ${LIGHTNING_WORKER_TOKEN}`}:{})},
+      body:JSON.stringify({job,checkpoint:job.checkpoint??null,sessionDeadlineAt:job.sessionDeadlineAt})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(data.error||`Lightning worker failed (${res.status}).`);
+    return data;
+  });
+  if(!deps.dispatch && !heavyConfigured()) return {ran:false,reason:'heavy not configured'};
+  const {job}=await cloudFn('heavy-claim',{workerId:RUNNER_ID});
+  if(!job) return {ran:false};
+  try{
+    const r=await dispatch(job);
+    if(r.checkpoint) await cloudFn('heavy-checkpoint',{jobId:job.id,workerId:RUNNER_ID,checkpoint:r.checkpoint});
+    if(r.status==='done') await cloudFn('heavy-complete',{jobId:job.id,workerId:RUNNER_ID,output:r.output??''});
+    else if(r.status==='restart') await cloudFn('heavy-requeue',{jobId:job.id,workerId:RUNNER_ID,reason:'lightning-4h-session-restart'});
+    else if(r.status==='failed') await cloudFn('heavy-fail',{jobId:job.id,workerId:RUNNER_ID,error:r.error??'Lightning worker failed.'});
+    else if(r.status!=='checkpoint') throw new Error(`Lightning worker returned unknown status "${r.status}".`);
+    // 'checkpoint' alone: lease renewed by checkpoint; next poll re-dispatches/resumes.
+    lastJob={id:job.id,tool:job.tool,status:r.status,at:Date.now()};
+    return {ran:true,job,status:r.status};
+  }catch(err){
+    // Dispatch failure: requeue with checkpoint intact, never lose work.
+    await cloudFn('heavy-requeue',{jobId:job.id,workerId:RUNNER_ID,reason:`dispatch-failed: ${err?.message||err}`}).catch(()=>undefined);
+    return {ran:true,job,ok:false,error:err?.message||String(err)};
+  }
+}
 async function poll() {
   if (busy || !BASE || !TOKEN) return;
   busy = true;
   try {
     // Drain a small burst, then sleep until the next poll.
+    await runOneHeavyJob().catch(()=>undefined);
     for (let i = 0; i < 3; i++) {
       const result = await runOneJob();
       if (!result.ran) break;
@@ -98,7 +143,7 @@ const server = createServer((req, res) => {
       headless: true,
       display: 'none',
       tools: ['web.search', 'web.fetch', 'text.transform'],
-      configured: Boolean(BASE && TOKEN),
+      configured: Boolean(BASE && TOKEN), heavyConfigured: heavyConfigured(), heavyVerified: false,
       busy,
       lastJob,
       note: 'Render free: 512MB, sleeps after 15 min idle, ~1 min wake. State lives in Supabase.',

@@ -121,11 +121,11 @@ create table if not exists public.neoi_jobs (
   neoi_id text not null,
   tool text not null check (tool in (
     'files.list', 'files.read', 'files.write', 'files.delete',
-    'web.search', 'web.fetch', 'email.draft', 'text.transform',
-    'computer.status')),
+    'web.search', 'web.fetch', 'email.draft', 'email.send', 'text.transform',
+    'computer.status', 'heavy.task')),
   args jsonb not null default '{}'::jsonb,
   reason text not null default '',
-  lane text not null default 'route1' check (lane in ('route1', 'runner')),
+  lane text not null default 'route1' check (lane in ('route1', 'runner', 'heavy')),
   status text not null default 'pending-approval' check (status in (
     'pending-approval', 'approved', 'running', 'done',
     'rejected', 'failed')),
@@ -133,10 +133,23 @@ create table if not exists public.neoi_jobs (
   error text not null default '',
   output_hash text not null default '',
   claimed_by text not null default '',
+  checkpoint jsonb,
+  attempts int not null default 0,
+  lease_expires_at timestamptz,
+  session_deadline_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (user_id, id)
 );
+-- Heavy lane migration for existing installs (idempotent):
+alter table public.neoi_jobs add column if not exists checkpoint jsonb;
+alter table public.neoi_jobs add column if not exists attempts int not null default 0;
+alter table public.neoi_jobs add column if not exists lease_expires_at timestamptz;
+alter table public.neoi_jobs add column if not exists session_deadline_at timestamptz;
+alter table public.neoi_jobs drop constraint if exists neoi_jobs_lane_check;
+alter table public.neoi_jobs add constraint neoi_jobs_lane_check check (lane in ('route1','runner','heavy'));
+alter table public.neoi_jobs drop constraint if exists neoi_jobs_tool_check;
+alter table public.neoi_jobs add constraint neoi_jobs_tool_check check (tool in ('files.list','files.read','files.write','files.delete','web.search','web.fetch','email.draft','email.send','text.transform','computer.status','heavy.task'));
 
 create table if not exists public.neoi_drafts (
   id text not null,

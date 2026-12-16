@@ -466,6 +466,22 @@ that stays Afraz's call.
   and redeploy; (3) sign in under Settings so cloud mode turns
   on; (4) optional Render blueprint deploy + set its two env
   values in the Render dashboard. No card, no payment.
+  **Heavy lane (Render → Lightning Studio, NOT verified live):**
+  `heavy.task` jobs (Approve/Reject like all jobs) are claimed by
+  the Render runner as orchestrator and dispatched to a worker
+  inside a Lightning Studio (`runner/lightning-studio/worker.mjs`).
+  Checkpoints (seq/step/summary/next, in Supabase) survive the
+  free Studio 4-hour restart: at the boundary the job requeues
+  with its checkpoint and resumes, never from zero; lease expiry
+  also reclaims. Legitimacy checked 2026-12-15: Lightning pricing
+  says free Studios require restart every 4h and restart continues
+  free; official SDK/CLI offers studio start/stop and service
+  accounts exist for automation — so restart via official API/SDK
+  only, **never UI auto-click**. To wire live: re-run schema.sql
+  (heavy columns), set `LIGHTNING_WORKER_URL` +
+  `LIGHTNING_WORKER_TOKEN` on Render, run worker in Studio with
+  same token, plug a model/tool adapter (base worker only
+  checkpoints honestly). Until then heavy jobs stay approved-queued.
   **Real email send:** an approved `email.send` job really sends
   through a free provider, server-side only — **Brevo** primary
   (free 300/day, no card; verify one sender address, no domain

@@ -55,9 +55,12 @@ export const NEOI_CLOUD_TOOLS = {
   'email.send': { label: 'Send email (real, approval required)', runner: false },
   'text.transform': { label: 'Text transform', runner: true },
   'computer.status': { label: 'Computer status', runner: false },
+  'heavy.task': { label: 'Heavy task (Lightning Studio)', runner: false, heavy: true },
 };
 export const NEOI_CLOUD_TOOL_NAMES = Object.keys(NEOI_CLOUD_TOOLS);
-export const NEOI_CLOUD_LANES = ['route1', 'runner'];
+export const NEOI_CLOUD_LANES = ['route1', 'runner', 'heavy'];
+export const NEOI_HEAVY_SESSION_MS = 4*60*60*1000; // Lightning free Studio restart boundary
+export const NEOI_HEAVY_LEASE_MS = 15*60*1000;
 export const NEOI_CLOUD_JOB_STATUSES = [
   'pending-approval', 'approved', 'running', 'done', 'rejected', 'failed',
 ];
@@ -218,6 +221,13 @@ export function validateToolCall(neoiId, tool, args = {}) {
       }
       return { tool, args: { op, text } };
     }
+    case 'heavy.task': {
+      const title=str(a.title,160).trim(), prompt=str(a.prompt,12000).trim();
+      if(!title||!prompt) return {error:'Heavy task needs title and prompt.'};
+      const maxMinutes=Math.min(1440,Math.max(15,Number(a.maxMinutes)||240));
+      const checkpointEveryMinutes=Math.min(60,Math.max(5,Number(a.checkpointEveryMinutes)||15));
+      return {tool,args:{title,prompt,maxMinutes,checkpointEveryMinutes}};
+    }
     case 'computer.status':
       return { tool, args: {} };
     default:
@@ -295,6 +305,9 @@ export function proposeJob(state, input, now = Date.now()) {
   if (lane === 'runner' && !NEOI_CLOUD_TOOLS[checked.tool].runner) {
     return { error: `${checked.tool} runs on route 1 (it touches shared state); the Render runner lane is for longer web/text jobs.` };
   }
+  if ((lane==='heavy') !== Boolean(NEOI_CLOUD_TOOLS[checked.tool].heavy)) {
+    return { error: lane==='heavy' ? 'Heavy lane is only for heavy.task.' : 'heavy.task must use the heavy lane (Render orchestrator -> Lightning Studio).' };
+  }
   const job = {
     id: input.id ?? neoiCloudId('job', now),
     neoiId: neoi.id,
@@ -306,7 +319,7 @@ export function proposeJob(state, input, now = Date.now()) {
     output: '',
     error: '',
     outputHash: '',
-    claimedBy: '',
+    claimedBy: '', checkpoint: null, attempts: 0, leaseExpiresAt: 0, sessionDeadlineAt: 0,
     createdAt: now,
     updatedAt: now,
   };
@@ -395,6 +408,52 @@ export function failRunnerJob(state, jobId, error, now = Date.now()) {
     'runner', 'job.failed', `${job.tool} failed on runner: ${str(error, 200)}`, now);
 }
 
+
+/** Heavy lane: Render orchestrator claims; Lightning does work.
+ * Checkpoint survives the 4h free-Studio restart. Restart is via
+ * official Lightning SDK/API only -- never UI auto-click. */
+export function claimHeavyJob(state, workerId, now=Date.now()) {
+  const job=state.jobs.find(j=>j.lane==='heavy' && (j.status==='approved' ||
+    (j.status==='running' && (j.leaseExpiresAt<=now || j.sessionDeadlineAt<=now))));
+  if(!job) return {state,job:null};
+  const resumed=job.status==='running';
+  const r=transitionJob(state,job.id,[job.status],{status:'running',
+    claimedBy:str(workerId,80)||'render-heavy',attempts:(job.attempts||0)+1,
+    leaseExpiresAt:now+NEOI_HEAVY_LEASE_MS,sessionDeadlineAt:now+NEOI_HEAVY_SESSION_MS,error:''},
+    'heavy','job.claimed',`Heavy ${resumed?'resumed from checkpoint':'claimed'} for ${job.neoiId}; session restart boundary in 4h.`,now);
+  return r.error?r:{state:r.state,job:r.job};
+}
+export function checkpointHeavyJob(state,jobId,workerId,checkpoint,now=Date.now()){
+  const job=state.jobs.find(j=>j.id===jobId);
+  if(!job||job.lane!=='heavy') return {error:'Heavy job not found.'};
+  if(job.status!=='running'||job.claimedBy!==workerId) return {error:'Checkpoint rejected: job not running under this worker (lease lost?).'};
+  const seq=Number(checkpoint?.seq)||0;
+  if(seq<=(job.checkpoint?.seq||0)) return {error:'Checkpoint seq must increase (stale/duplicate checkpoint).'};
+  const cp={seq,step:str(checkpoint?.step,200),summary:capCloudOutput(checkpoint?.summary??'',3000),
+    next:str(checkpoint?.next,1000),updatedAt:now};
+  return transitionJob(state,jobId,['running'],{checkpoint:cp,leaseExpiresAt:now+NEOI_HEAVY_LEASE_MS},
+    'heavy','job.checkpoint',`Checkpoint #${seq}: ${cp.step||cp.summary.slice(0,120)}`,now);
+}
+export function requeueHeavyJob(state,jobId,workerId,reason='session-restart',now=Date.now()){
+  const job=state.jobs.find(j=>j.id===jobId);
+  if(!job||job.lane!=='heavy') return {error:'Heavy job not found.'};
+  if(job.status!=='running'||job.claimedBy!==workerId) return {error:'Requeue rejected: worker does not hold this job.'};
+  return transitionJob(state,jobId,['running'],{status:'approved',claimedBy:'',leaseExpiresAt:0,sessionDeadlineAt:0},
+    'heavy','job.requeued',`Heavy job checkpointed and requeued (${str(reason,120)}); resumes after Lightning restart, not from zero.`,now);
+}
+export function completeHeavyJob(state,jobId,workerId,result,now=Date.now()){
+  const job=state.jobs.find(j=>j.id===jobId);
+  if(!job||job.lane!=='heavy'||job.claimedBy!==workerId) return {error:'Complete rejected: worker does not hold this heavy job.'};
+  const output=capCloudOutput(result?.output??'');
+  return transitionJob(state,jobId,['running'],{status:'done',output,outputHash:outputHash(output),error:'',leaseExpiresAt:0},
+    'heavy','job.done',`Heavy task done (output hash ${outputHash(output)}).`,now);
+}
+export function failHeavyJob(state,jobId,workerId,error,now=Date.now()){
+  const job=state.jobs.find(j=>j.id===jobId);
+  if(!job||job.lane!=='heavy'||job.claimedBy!==workerId) return {error:'Fail rejected: worker does not hold this heavy job.'};
+  return transitionJob(state,jobId,['running'],{status:'failed',error:capCloudOutput(error||'Heavy job failed.',1000),leaseExpiresAt:0},
+    'heavy','job.failed',`Heavy task failed: ${str(error,200)}`,now);
+}
 export function htmlToText(html) {
   return String(html ?? '')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -653,7 +712,7 @@ export async function executeApprovedJob(state, jobId, deps = {}) {
     return { error: `Job is ${job.status}; only approved jobs execute.` };
   }
   if (job.lane !== 'route1') {
-    return { error: 'Runner-lane jobs execute on the Render runner, not route 1.' };
+    return { error: job.lane==='heavy' ? 'Heavy jobs execute via Render orchestrator -> Lightning Studio, not route 1.' : 'Runner-lane jobs execute on the Render runner, not route 1.' };
   }
   let next = transitionJob(state, jobId, ['approved'],
     { status: 'running' }, 'route1', 'job.running',
@@ -708,6 +767,8 @@ export function parseSharedComputer(raw, ownerId, { keepRunning = false } = {}) 
       ...(!keepRunning && j.status === 'running'
         ? { status: 'failed', error: 'Execution session ended before output returned.' }
         : {}),
+      checkpoint: j.checkpoint && typeof j.checkpoint==='object' ? {seq:Number(j.checkpoint.seq)||0,step:str(j.checkpoint.step,200),summary:capCloudOutput(j.checkpoint.summary??'',3000),next:str(j.checkpoint.next,1000),updatedAt:Number(j.checkpoint.updatedAt)||0} : null,
+      attempts:Number(j.attempts)||0, leaseExpiresAt:Number(j.leaseExpiresAt)||0, sessionDeadlineAt:Number(j.sessionDeadlineAt)||0,
       output: capCloudOutput(j.output ?? ''),
       error: capCloudOutput(j.error ?? '', 1000),
     }));
@@ -742,7 +803,9 @@ export function stateToRows(state, userId) {
       id: j.id, user_id: userId, neoi_id: j.neoiId, tool: j.tool,
       args: j.args, reason: j.reason, lane: j.lane, status: j.status,
       output: j.output, error: j.error, output_hash: j.outputHash,
-      claimed_by: j.claimedBy,
+      claimed_by: j.claimedBy, checkpoint: j.checkpoint ?? null, attempts: j.attempts||0,
+      lease_expires_at: j.leaseExpiresAt?new Date(j.leaseExpiresAt).toISOString():null,
+      session_deadline_at: j.sessionDeadlineAt?new Date(j.sessionDeadlineAt).toISOString():null,
       created_at: new Date(j.createdAt || Date.now()).toISOString(),
       updated_at: new Date(j.updatedAt || Date.now()).toISOString(),
     })),
@@ -780,7 +843,7 @@ export function rowsToState(rows, ownerId) {
       id: j.id, neoiId: j.neoi_id, tool: j.tool, args: j.args ?? {},
       reason: j.reason ?? '', lane: j.lane, status: j.status,
       output: j.output ?? '', error: j.error ?? '',
-      outputHash: j.output_hash ?? '', claimedBy: j.claimed_by ?? '',
+      outputHash: j.output_hash ?? '', claimedBy: j.claimed_by ?? '', checkpoint:j.checkpoint??null, attempts:j.attempts||0, leaseExpiresAt:Date.parse(j.lease_expires_at)||0, sessionDeadlineAt:Date.parse(j.session_deadline_at)||0,
       createdAt: Date.parse(j.created_at) || 0,
       updatedAt: Date.parse(j.updated_at) || 0,
     })),
