@@ -206,7 +206,7 @@ test('pixel tiles: grid math + versioned key', () => {
   assert.equal(tiles.at(-1).w, 256);
   assert.equal(tiles.at(-1).h, 208);
   assert.deepEqual(desktopTileGrid(100, 100), [{ x: 0, y: 0, w: 100, h: 100, index: 0 }]);
-  assert.match(desktopTilesKey(1280, 720), /desktop-tiles@v3:.*:1280x720/);
+  assert.match(desktopTilesKey(1280, 720), /desktop-tiles@v5:.*:1280x720/);
   assert.match(frame, /desktop-tiles/);
   assert.match(frame, /createImageBitmap/);
   assert.match(linuxApp, /prefetchManifestIdle/);

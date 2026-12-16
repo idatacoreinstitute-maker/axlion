@@ -95,6 +95,7 @@ import {
 } from './deeplink';
 import SelfHeal from './SelfHeal';
 import Neois from './Neois';
+import ClusterOrchestration from './ClusterOrchestration';
 import LinuxApp, { preloadAstraOS } from './LinuxApp';
 import AppStore from './AppStore';
 import MiniCad, { type MiniCadExternal } from './MiniCad';
@@ -2544,6 +2545,7 @@ export default function App() {
       case 'cluster':
         return (
           <div className="panel-scroll">
+            <ClusterOrchestration ownerId={profile.ownerId} />
             <section className="panel">
               <div className="panel-head">
                 <div>

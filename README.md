@@ -35,7 +35,7 @@ taskbar (Start/Whisker menu, dock, Browser/App Store/Files/Terminal
 launchers, tray + clock), AstraOS bloom wallpaper, desktop icons.
 Desktop icons: Animatus, MiniCAD 3D, Neois, Self-Heal, Live Maker,
 Model Cluster (these open `https://axlion.vercel.app/?app=<name>`
-fullscreen in Epiphany; the Axlion security code gate applies),
+fullscreen in Lite Browser (reader engine, no JS — deep links show text; use Axlion Browser panel for full web); the Axlion security code gate applies),
 plus native Browser, App Store, Terminal, Files, Settings.
 
 **Deep links:** `?app=animatus|minicad|neois|selfheal|appstore|
@@ -45,8 +45,9 @@ tools (`open_app`, `animatus_create`, `self_heal_run`, `neois_run`,
 `browse_page`) use the same routes.
 
 **Honest limits:** first boot lazily downloads touched files from a
-~531 MB rootfs and uses ~1 GB guest RAM, so it is slow; Browser
-first launch reassembles the split 97 MB WebKit library. Nothing
+~304 MB slim rootfs (Epiphany/WebKit cut 2026-12-15; in-guest
+Browser is the 41 KB Lite Browser reader, no JS) and uses ~1 GB
+guest RAM, so it is slow. Nothing
 persists between boots yet — installed apps live in the guest
 until power off. Relay internet is a throttled public demo relay;
 fetch mode is HTTP/apk only. It is real Linux, not Windows and
@@ -301,6 +302,19 @@ Axlion needs to know what chats belong to who (Afraz, 2026-12-13):
 4. SmolLM2-360M — local fallback, q4, WebGPU/WASM — **not wired yet**, labelled as such
 5. Grolo — Video Generation, Kaggle T4 x2, max 20s
 6. Animatus — Animator, HTML/TSX/CSS + canvas, instant in-browser
+
+**Cluster text bar (orchestration):** one text bar at the top of Model
+Cluster runs the text models together row by row — 3 rows x 5 slots
+(Row 1 Understand, Row 2 Build, Row 3 Check + final; each slot has a
+lens like Goal, Draft or Accuracy). Honest slots: only three text
+models are wired, so the 15 slots are orchestration lanes that reuse
+Qwen3.8-27B / GPT-OSS-120B / GPT-OSS-20B or sit Off (no call). SmolLM2
+(not wired), Grolo (video) and Animatus (canvas) are not text slots.
+Lean preset = 5 real calls, Full = 15; slots in a row run staggered,
+the next row reads a capped digest of finished work, failures show
+exact errors, Stop aborts, and each slot names the model/provider that
+actually answered (fallback may substitute). Slot config persists per
+owner on this device.
 
 ## Animatus: animator (Grolo's sibling)
 
@@ -788,13 +802,13 @@ it is labelled that way in the app and never called Xubuntu.
   (204,162,260 bytes uploaded, 0 failures), CORS open,
   `ALPINE_ASSET_BASE_URL` in `src/linux.ts` points at
   `https://rkltuinjsjfhrkdcxtrh.supabase.co/storage/v1/object/public/axlion-linux`.
-  AstraOS boots from that base (`fs-astraos3.json`); Buildroot
+  AstraOS boots from that base (`fs-astraos5.json`, slim+Lite Browser); Buildroot
   remains the small terminal fallback on the boot screen. Cold
   boot lazily downloads touched files, so first boot takes
   minutes. **Fast boot** (2026-12-13, Afraz: "load WAYYYY
   faster"): boot restores a saved v86 desktop snapshot
-  (`astraos-state-v3.bin.gz`, guest RAM only — no codes/keys
-  inside; Epiphany/App Store closed) instead of emulating the
+  (`astraos-state-v5.bin.gz`, guest RAM only — no codes/keys
+  inside; Browser/App Store closed) instead of emulating the
   whole startup, a service worker (`public/astraos-sw.js`)
   cache-first caches immutable rootfs blobs/fs json/driver so
   repeat boots fetch ~nothing, and hovering/touching the
@@ -825,7 +839,7 @@ it is labelled that way in the app and never called Xubuntu.
   cache API, so translated code blocks cannot be cached across
   boots without forking v86 — the snapshot is the precomputed
   boot. The guest image carries an AstraOS-themed Xfce
-  desktop with Browser (Epiphany, multi-tab) and a graphical
+  desktop with Lite Browser (multi-tab reader, no JS) and a graphical
   App Store (apk) inside; guest networking is the internet-mode
   selector above. Inside Alpine the package store is `apk` —
   Flathub dropped 32-bit builds, so Flatpak commands are for
@@ -997,3 +1011,15 @@ Signals live only in localStorage (`axlionReco:<owner>`, capped 300,
 query strings stripped), never sent to any server/model/analytics.
 Every pick explains why; dismiss (×), Reset learning, and Turn off
 are in the rail. Logic: `shared/recommend.mjs`.
+
+## AstraOS virtual SSD (local)
+Persistent guest disk backed by IndexedDB (`axlion-astraos-ssd`) on
+this device, 4 GB virtual capacity capped by the browser storage
+quota in the used/total UI. Files live in the guest at `~/ssd`:
+injected on boot via v86 `create_file`, extracted on Sync / Power
+off via serial `find` + `read_file`, so AstraOS file pickers and
+save dialogs use the SSD only. The 💾 SSD panel is a file manager
+for the SSD only; real device files move only through the explicit
+Import from device / Export to device actions. Everything outside
+`~/ssd` still resets at power off. Logic: `shared/virtualSsd.mjs`,
+store/sync: `src/virtualSsd.ts`, UI: `src/VirtualSsdPanel.tsx`.

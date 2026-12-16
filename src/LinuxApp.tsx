@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import SnakeGame from './SnakeGame';
 import PrecomputedDesktop from './PrecomputedDesktop';
+import VirtualSsdPanel from './VirtualSsdPanel';
+import {
+  ensureSsdSeed,
+  extractSsdFromGuest,
+  injectSsdToGuest,
+  type SsdEmulator,
+} from './virtualSsd';
 import {
   cacheManifest,
   decodePrecomputedAssets,
@@ -223,6 +230,9 @@ export default function LinuxApp({
   const [snapshotMode, setSnapshotMode] = useState(false);
   const [blackWatchdog, setBlackWatchdog] = useState(false);
   const [showSnake, setShowSnake] = useState(false);
+  const [showSsd, setShowSsd] = useState(false);
+  const [ssdNote, setSsdNote] = useState('');
+  const ssdInjectedBootRef = useRef(0);
   const [cacheProgress, setCacheProgress] = useState<PrefetchProgress | null>(null);
   useEffect(() => subscribePrefetchProgress(setCacheProgress), []);
   const [fixerBusy, setFixerBusy] = useState(false);
@@ -316,6 +326,28 @@ export default function LinuxApp({
     }, 3000);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [desktopReady]);
+
+  // Virtual SSD: inject IndexedDB files into guest ~/ssd once
+  // per boot when the desktop paints, so AstraOS pickers/save
+  // dialogs work on the SSD. Failure is labelled, never faked.
+  useEffect(() => {
+    if (!desktopReady || imageId !== 'alpine-xfce') return;
+    if (ssdInjectedBootRef.current === bootCount) return;
+    ssdInjectedBootRef.current = bootCount;
+    void (async () => {
+      try {
+        await ensureSsdSeed();
+        const emu = emuRef.current as SsdEmulator | null;
+        if (!emu) return;
+        const result = await injectSsdToGuest(emu);
+        setSsdNote(result.errors.length
+          ? `${result.note} ${result.errors[0]}`
+          : result.note);
+      } catch (e) {
+        setSsdNote(`SSD inject failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })();
+  }, [desktopReady, imageId, bootCount]);
 
   useEffect(() => () => {
     registerLinuxCommandSender(null);
@@ -484,7 +516,19 @@ export default function LinuxApp({
     }
   }
 
-  function stop() {
+  async function stop() {
+    // Sync guest ~/ssd back to IndexedDB before power off so
+    // saved files persist. Bounded: a silent shell never hangs
+    // power off, and the note says exactly what happened.
+    const emu = emuRef.current as SsdEmulator | null;
+    if (emu && imageId === 'alpine-xfce' && state === 'running') {
+      try {
+        const result = await extractSsdFromGuest(emu, undefined, 5000);
+        setSsdNote(result.note);
+      } catch (e) {
+        setSsdNote(`SSD sync before power off failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     try { emuRef.current?.stop(); emuRef.current?.destroy?.(); } catch { /* already gone */ }
     emuRef.current = null;
     setDesktopReady(false);
@@ -570,6 +614,14 @@ export default function LinuxApp({
           onClick={() => setShowSerial((s) => !s)}
         >
           ⌨ Terminal
+        </button>
+        <button
+          type="button"
+          className="astraos-overlay-btn"
+          aria-pressed={showSsd}
+          onClick={() => setShowSsd((s) => !s)}
+        >
+          💾 SSD
         </button>
         <button
           type="button"
@@ -716,13 +768,37 @@ export default function LinuxApp({
               </button>
             </div>
             <p className="muted small">
-              Nothing is saved between boots yet. Installed apps live
-              in the guest until power off.
+              Files in ~/ssd persist on the virtual SSD (IndexedDB,
+              this device) between boots. Installed apps and
+              everything outside ~/ssd still reset at power off.
             </p>
+            {ssdNote && <p className="muted small" role="status">{ssdNote}</p>}
           </div>
         </div>
       )}
       {running && error && <p className="error-note astraos-linux-error">{error}</p>}
+
+      {showSsd && (
+        <VirtualSsdPanel
+          guestRunning={state === 'running' && alpine}
+          syncNote={ssdNote}
+          onSyncFromGuest={async () => {
+            const emu = emuRef.current as SsdEmulator | null;
+            if (!emu) return;
+            const result = await extractSsdFromGuest(emu);
+            setSsdNote(result.errors.length
+              ? `${result.note} ${result.errors[0]}` : result.note);
+          }}
+          onInjectToGuest={async () => {
+            const emu = emuRef.current as SsdEmulator | null;
+            if (!emu) return;
+            await ensureSsdSeed();
+            const result = await injectSsdToGuest(emu);
+            setSsdNote(result.errors.length
+              ? `${result.note} ${result.errors[0]}` : result.note);
+          }}
+        />
+      )}
 
       {showSerial && (
         <div className="astraos-serial-drawer">

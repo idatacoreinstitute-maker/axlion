@@ -131,7 +131,7 @@ Rules:
 - AstraOS: the real Linux desktop (Alpine 3.25 + Win11-feel Xfce
   shell inside the guest, 32-bit) booted fullscreen in the tab by
   the v86 x86-to-WebAssembly translator driver when the user taps
-  AstraOS, with Browser (Epiphany, multi-tab), a graphical App
+  AstraOS, with Lite Browser (multi-tab reader, no JS; full web via Browser panel), a graphical App
   Store (real apk installs), and Axlion app desktop icons inside;
   Buildroot terminal is the offline fallback.
   It is NOT Xubuntu (current Xubuntu is 64-bit only; translators run

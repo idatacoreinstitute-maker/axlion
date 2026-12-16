@@ -317,7 +317,7 @@ export const PRECOMPUTED_APP_FRAMES: PrecomputedAppFrame[] = [
   { label: 'App Store', title: 'AstraOS App Store', glyph: '🛍', hue: 225,
     lines: ['Featured · Internet · Games · Media', 'Real apk installs inside AstraOS'] },
   { label: 'Browser', title: 'Browser — AstraOS start', glyph: '🌐', hue: 200,
-    lines: ['AstraOS start page', 'Epiphany · multi-tab · real Linux browser'] },
+    lines: ['AstraOS start page', 'Lite Browser · multi-tab · reader engine (no JS)'] },
   { label: 'Settings', title: 'Settings', glyph: '⚙', hue: 220,
     lines: ['Appearance · Display · Sound', 'Network · Keyboard · About AstraOS'] },
 ];
@@ -344,7 +344,7 @@ export interface CacheManifestEntry {
   bytes: number;
   hash: string | null;
 }
-// GENERATED sizes from fs-astraos3 export (stat, 2026-12-14).
+// GENERATED sizes from fs-astraos5 slim export (stat, 2026-12-15).
 export const ASTRAOS_WARM_BLOB_SIZES: Record<string, number> = {
   'ed9b8169d4.bin': 245360, '7dcc5155d5.bin': 743232,
   'e021f138d5.bin': 286, '38792677e5.bin': 13584,
@@ -352,8 +352,8 @@ export const ASTRAOS_WARM_BLOB_SIZES: Record<string, number> = {
   '9fa4b5d8c1.bin': 8439380, '2ff58b6380.bin': 5289312,
   '1906fa8a47.bin': 13392,
 };
-export const ASTRAOS_FS_JSON_BYTES = 690292;
-export const ASTRAOS_SNAPSHOT_PART_BYTES = 27109628;
+export const ASTRAOS_FS_JSON_BYTES = 539758;
+export const ASTRAOS_SNAPSHOT_PART_BYTES = [28000000, 26166512];
 export function cacheManifest(): CacheManifestEntry[] {
   const entries: CacheManifestEntry[] = [
     { url: LINUX_IMAGE.libUrl, kind: 'driver', priority: 0, bytes: LINUX_IMAGE.sizes.lib, hash: null },
@@ -361,9 +361,9 @@ export function cacheManifest(): CacheManifestEntry[] {
     { url: LINUX_IMAGE.biosUrl, kind: 'bios', priority: 1, bytes: LINUX_IMAGE.sizes.bios, hash: null },
     { url: LINUX_IMAGE.vgaBiosUrl, kind: 'bios', priority: 1, bytes: LINUX_IMAGE.sizes.vgaBios, hash: null },
     { url: `${ALPINE_ASSET_BASE_URL}/${ASTRAOS_FS_JSON_FILE}`, kind: 'fs-json', priority: 1, bytes: ASTRAOS_FS_JSON_BYTES, hash: null },
-    ...ASTRAOS_SNAPSHOT_PART_URLS.map((url) => ({
+    ...ASTRAOS_SNAPSHOT_PART_URLS.map((url, i) => ({
       url, kind: 'snapshot' as const, priority: 2,
-      bytes: ASTRAOS_SNAPSHOT_PART_BYTES, hash: null,
+      bytes: ASTRAOS_SNAPSHOT_PART_BYTES[i] ?? 0, hash: null,
     })),
     ...astraosWarmBlobUrls().map((url, i) => {
       const file = ASTRAOS_WARM_BLOB_FILES[i];

@@ -112,7 +112,7 @@ export const ALPINE_ASSET_BASE_URL = ALPINE_PLANNED_ASSET_BASE_URL;
 export const ALPINE_HOSTING_NOTE =
   'AstraOS Linux (Alpine 3.25, 32-bit) is hosted on Supabase ' +
   'Storage and boots from this page: AstraOS-themed Xfce desktop ' +
-  'with Browser (Epiphany, multi-tab) and a graphical App Store ' +
+  'with Lite Browser (multi-tab reader, no JS; slim image) and a graphical App Store ' +
   '(apk) inside the guest. Buildroot below is the small ' +
   'terminal fallback.';
 export const ALPINE_IMAGE = {
@@ -469,7 +469,7 @@ export function appendSerialLog(log: string, chunk: string): string {
 //     button registers the service worker and prefetches the
 //     driver + fs json + snapshot into cache. Chat-only users
 //     download nothing.
-export const ASTRAOS_SNAPSHOT_VERSION = 'v3';
+export const ASTRAOS_SNAPSHOT_VERSION = 'v5';
 export const ASTRAOS_SNAPSHOT_FILE = `astraos-state-${ASTRAOS_SNAPSHOT_VERSION}.bin.gz`;
 export const ASTRAOS_SNAPSHOT_URL =
   `${ALPINE_ASSET_BASE_URL}/${ASTRAOS_SNAPSHOT_FILE}`;
@@ -479,7 +479,7 @@ export const ASTRAOS_SNAPSHOT_PART_URLS = [
   `${ASTRAOS_SNAPSHOT_URL}.part00`,
   `${ASTRAOS_SNAPSHOT_URL}.part01`,
 ];
-export const ASTRAOS_FS_JSON_FILE = 'fs-astraos3.json';
+export const ASTRAOS_FS_JSON_FILE = 'fs-astraos5.json';
 export const ASTRAOS_BLOB_CACHE = `astraos-blobs-${ASTRAOS_SNAPSHOT_VERSION}`;
 export const ASTRAOS_SNAPSHOT_CACHE = `astraos-snapshot-${ASTRAOS_SNAPSHOT_VERSION}`;
 export const ASTRAOS_SW_URL = '/astraos-sw.js';
@@ -614,7 +614,7 @@ export function shouldFlushSerial(
 // the desktop paints (idle, sequential): Terminal/Files/Mousepad/
 // App Store + their big libs, so first launch does not stall on
 // 9p blob fetches. WebKit parts (~96MB) deliberately excluded.
-// GENERATED from fs-astraos3 export; regenerate on guest change.
+// GENERATED from fs-astraos5 export (slim+Lite Browser, warm blobs unchanged); regenerate on guest change.
 export const ASTRAOS_WARM_BLOB_FILES: string[] = [
   'ed9b8169d4.bin',
   '7dcc5155d5.bin',

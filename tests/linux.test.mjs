@@ -109,7 +109,7 @@ test('chat tool can open linux; prompt carries the Xubuntu verdict', () => {
   assert.match(chat, /NOT Xubuntu/);
   assert.doesNotMatch(chat, /No network inside Linux yet/);
   assert.match(chat, /Alpine 3\.25/);
-  assert.match(chat, /Epiphany, multi-tab/);
+  assert.match(chat, /Lite Browser/);
   assert.match(chat, /graphical apk App Store/);
   assert.match(chat, /never promise a speed/);
   assert.match(chat, /HTTPS sites do not/);
@@ -127,13 +127,13 @@ test('README documents distro, translator, sizes, and limits', () => {
   assert.match(readme, /relay\.widgetry\.org/);
   assert.match(readme, /\/api\/netproxy/);
   assert.match(readme, /allowlist-only/);
-  assert.match(readme, /Epiphany, multi-tab/);
+  assert.match(readme, /Lite Browser/);
 });
 
 test('alpine xfce image: built, selector present, hosted on Supabase', () => {
   assert.equal(ALPINE_IMAGE.label, 'AstraOS Linux (Alpine 3.25 + Xfce)');
   assert.match(ALPINE_HOSTING_NOTE, /AstraOS-themed Xfce/);
-  assert.match(ALPINE_HOSTING_NOTE, /Epiphany, multi-tab/);
+  assert.match(ALPINE_HOSTING_NOTE, /Lite Browser/);
   assert.match(ALPINE_HOSTING_NOTE, /graphical App Store \(apk\)/);
   assert.equal(ALPINE_IMAGE.memoryMb, 1024);
   assert.ok(ALPINE_IMAGE.rootfsBytes > 150 * 1024 * 1024);
@@ -255,7 +255,7 @@ test('snapshot config is versioned and hosted beside rootfs', async () => {
 
 test('service worker caches only immutable AstraOS assets', () => {
   const sw = readFileSync(new URL('../public/astraos-sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /astraos-blobs-v3/);
+  assert.match(sw, /astraos-blobs-v5/);
   assert.match(sw, /axlion-linux\//);
   assert.match(sw, /cache-first|Cache-first/);
   assert.match(sw, /clients\.claim/);
@@ -299,8 +299,8 @@ test('display modes: speed paints 22% fewer pixels than quality', async () => {
   assert.ok(ratio > 0.77 && ratio < 0.79, String(ratio));
   assert.match(astraosCmdline('speed'), /astraos_res=1024x600/);
   assert.match(astraosCmdline('quality'), /astraos_res=1024x768/);
-  assert.equal(ASTRAOS_SNAPSHOT_VERSION, 'v3');
-  assert.equal(ASTRAOS_FS_JSON_FILE, 'fs-astraos3.json');
+  assert.equal(ASTRAOS_SNAPSHOT_VERSION, 'v5');
+  assert.equal(ASTRAOS_FS_JSON_FILE, 'fs-astraos5.json');
   const warm = astraosWarmBlobUrls();
   assert.ok(warm.length >= 5 && warm.every((u) => u.includes('/rootfs-flat/') && u.endsWith('.bin')));
   const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');

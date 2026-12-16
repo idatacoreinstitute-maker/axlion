@@ -957,3 +957,75 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .reco-pick-main { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; padding: 0.45rem 0.65rem; background: none; border: 0; cursor: pointer; text-align: left; max-width: 240px; }
 .reco-pick-title { font-weight: 600; }
 .reco-dismiss { border: 0; border-left: 1px solid var(--border, #d8dee6); background: none; cursor: pointer; padding: 0 0.5rem; }
+
+/* AstraOS virtual SSD file manager (IndexedDB guest disk) */
+.astraos-ssd-panel {
+  background: var(--bg); border-top: 1px solid var(--border);
+  padding: 0.6rem 0.8rem; max-height: 55dvh; overflow-y: auto;
+  position: relative; z-index: 6;
+}
+.astraos-ssd-head { display: flex; gap: 0.6rem; align-items: baseline; }
+.astraos-ssd-bar {
+  height: 10px; border-radius: 6px; margin: 0.45rem 0 0.3rem;
+  background: rgba(127,160,200,0.18); overflow: hidden;
+}
+.astraos-ssd-bar > div {
+  height: 100%; background: #4a90d9; border-radius: 6px;
+  transition: width 0.25s ease;
+}
+.astraos-ssd-files { list-style: none; margin: 0.5rem 0; padding: 0; }
+.astraos-ssd-files li {
+  display: flex; gap: 0.5rem; align-items: center;
+  padding: 0.3rem 0; border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+/* Model Cluster text bar orchestration: 3 rows x 5 honest slots */
+.cluster-textbar { display: flex; gap: 0.75rem; align-items: stretch; margin-top: 1rem; }
+.cluster-textbar textarea {
+  flex: 1; resize: vertical; line-height: 1.5; border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0.75rem 0.9rem; background: var(--surface);
+  color: inherit; font: inherit;
+}
+.cluster-presets {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.75rem;
+}
+.cluster-presets .muted { flex: 1 1 260px; }
+.cluster-row { margin-top: 1.25rem; }
+.cluster-row h3 { margin: 0 0 0.6rem; }
+.cluster-grid {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem;
+}
+.cluster-slot {
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 0.8rem;
+  background: var(--surface); display: flex; flex-direction: column; gap: 0.5rem;
+  align-items: stretch; min-width: 0;
+}
+.cluster-slot-off { opacity: 0.62; }
+.cluster-slot-running { border-color: var(--accent); }
+.cluster-slot-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 0.4rem;
+}
+.cluster-slot select {
+  width: 100%; border: 1px solid var(--border); border-radius: 10px;
+  padding: 0.4rem 0.5rem; background: var(--bg); color: inherit; font: inherit;
+  font-size: 0.85rem;
+}
+.cluster-slot-output {
+  margin: 0; white-space: pre-wrap; word-break: break-word; line-height: 1.5;
+  font-size: 0.9rem; max-height: 220px; overflow-y: auto;
+}
+.cluster-slot .error-note { margin: 0; }
+.cluster-final {
+  margin-top: 1.5rem; border: 1px solid var(--accent); border-radius: var(--radius);
+  padding: 1rem 1.1rem; background: var(--accent-soft, var(--surface));
+}
+.cluster-final h3 { margin: 0; }
+.cluster-final-text { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
+@media (max-width: 900px) {
+  .cluster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .cluster-grid { grid-template-columns: minmax(0, 1fr); }
+  .cluster-textbar { flex-direction: column; }
+}

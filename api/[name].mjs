@@ -14,6 +14,7 @@ import { handler as appstore } from '../netlify/functions/appstore.mjs';
 import { handler as netproxy } from '../netlify/functions/netproxy.mjs';
 import { handler as mcp } from '../netlify/functions/mcp.mjs';
 import { handler as neoiCloud } from '../netlify/functions/neoi-cloud.mjs';
+import { handler as splitCompute } from '../netlify/functions/split-compute.mjs';
 
 const HANDLERS = {
   status,
@@ -26,6 +27,7 @@ const HANDLERS = {
   netproxy,
   mcp,
   'neoi-cloud': neoiCloud,
+  'split-compute': splitCompute,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
 };
