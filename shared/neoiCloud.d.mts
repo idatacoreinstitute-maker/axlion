@@ -27,7 +27,7 @@ export interface NeoiCloudJob {
   reason: string; lane: string; status: string; output: string;
   error: string; outputHash: string; claimedBy: string;
   checkpoint?: {seq:number;step:string;summary:string;next:string;updatedAt:number}|null;
-  attempts?: number; leaseExpiresAt?: number; sessionDeadlineAt?: number;
+  checkpointRequestedAt?: number; attempts?: number; leaseExpiresAt?: number; sessionDeadlineAt?: number;
   createdAt: number; updatedAt: number;
 }
 export interface NeoiCloudDraft {
@@ -126,6 +126,7 @@ export function rowsToState(
 ): SharedComputerState;
 export const NEOI_HEAVY_SESSION_MS:number; export const NEOI_HEAVY_LEASE_MS:number;
 export function claimHeavyJob(state:SharedComputerState,workerId:string,now?:number):{state:SharedComputerState;job:NeoiCloudJob|null}|{error:string};
+export function requestHeavyCheckpoint(state:SharedComputerState,jobId:string,now?:number):{state:SharedComputerState;job:NeoiCloudJob}|{error:string};
 export function checkpointHeavyJob(state:SharedComputerState,jobId:string,workerId:string,checkpoint:Record<string,unknown>,now?:number):{state:SharedComputerState;job:NeoiCloudJob}|{error:string};
 export function requeueHeavyJob(state:SharedComputerState,jobId:string,workerId:string,reason?:string,now?:number):{state:SharedComputerState;job:NeoiCloudJob}|{error:string};
 export function completeHeavyJob(state:SharedComputerState,jobId:string,workerId:string,result:{output?:string},now?:number):{state:SharedComputerState;job:NeoiCloudJob}|{error:string};
