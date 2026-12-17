@@ -584,7 +584,7 @@ export default function LinuxApp({
         <button type="button" className="astraos-overlay-btn" onClick={onExit}>
           ← Chat
         </button>
-        <span className="astraos-overlay-title">★ AstraOS</span>
+        <span className="astraos-overlay-title"><img className="astraos-logo-inline" src="/astraos-logo.svg" alt="" aria-hidden="true" />AstraOS</span>
         <span className="astraos-overlay-status" role="status">
           {bootOverlay ? bootStageLabel(log) : linuxStatusLine(state)}
         </span>
@@ -715,7 +715,7 @@ export default function LinuxApp({
       {bootOverlay && !alpine && (
         <div className="astraos-loading-screen" role="status" aria-label="AstraOS loading">
           <div className="astraos-loading-card">
-            <h2>★ AstraOS</h2>
+            <h2><img className="astraos-logo-inline" src="/astraos-logo.svg" alt="" aria-hidden="true" />AstraOS</h2>
             <div className="astraos-boot-spinner" aria-hidden="true" />
             <p className="astraos-boot-stage">{bootStageLabel(log)}</p>
             <SnakeGame key={bootCount} active={bootOverlay && !hidden} />
@@ -735,7 +735,7 @@ export default function LinuxApp({
       {!running && (
         <div className="astraos-boot-screen" role="status">
           <div className="astraos-boot-card">
-            <h2>★ AstraOS</h2>
+            <h2><img className="astraos-logo-inline" src="/astraos-logo.svg" alt="" aria-hidden="true" />AstraOS</h2>
             <p>{ASTRAOS_IS_LINUX_LABEL}</p>
             <p className="muted">
               {alpine

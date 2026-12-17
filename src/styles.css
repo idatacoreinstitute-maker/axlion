@@ -593,7 +593,11 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .astraos-button-glyph {
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; border-radius: 8px; flex: 0 0 auto;
-  background: var(--accent-soft); color: var(--accent); font-size: 0.95rem;
+  background: #fff; border: 1px solid var(--border);
+}
+.astraos-button-logo { width: 22px; height: 22px; display: block; }
+.astraos-logo-inline {
+  width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 0.35em;
 }
 /* AstraOS = real Linux fullscreen (no web OS shell). Sidebar and
    menu hide; only the minimal overlay sits above the guest. */

@@ -117,7 +117,7 @@ export const PRECOMPUTED_DESKTOP_ICONS: PrecomputedDesktopIcon[] = [
 ];
 
 export const PRECOMPUTED_TASKBAR_APPS: PrecomputedDesktopIcon[] = [
-  { label: 'Start', glyph: '★', hue: 210 },
+  { label: 'Start', glyph: '∞', hue: 210 },
   { label: 'Browser', glyph: '🌐', hue: 200 },
   { label: 'App Store', glyph: '🛍', hue: 225 },
   { label: 'Files', glyph: '🗂', hue: 45 },
