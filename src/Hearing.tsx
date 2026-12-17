@@ -154,9 +154,9 @@ export default function Hearing({
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Audion</h2>
+            <h2>Audion 1.0</h2>
             <p className="muted">
-              Audion hearing — Web Audio FFT on this device: loudness, pitch, tempo, spectrogram,
+              Audion 1.0 hearing — Web Audio FFT on this device: loudness, pitch, tempo, spectrogram,
               key — and a representation the AI can reason over. Nothing is uploaded.
             </p>
           </div>

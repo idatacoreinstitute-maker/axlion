@@ -35,7 +35,7 @@ const readme = read('../README.md');
 
 test('minicad is a deep-link app, labelled', () => {
   assert.equal(DEEP_LINK_APPS.includes('minicad'), true);
-  assert.equal(DEEP_LINK_LABELS.minicad, 'Sculptor');
+  assert.equal(DEEP_LINK_LABELS.minicad, 'Sculptor 1.5');
   assert.equal(viewFromSearch('?app=minicad'), 'minicad');
   assert.match(app, /case 'minicad':/);
   assert.match(app, /<MiniCad/);

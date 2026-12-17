@@ -3,16 +3,16 @@
 // gated, never deploys), Deep Qwen->120B review->Qwen patch->gate (4).
 export const DEXTRAM_MODELS={coder:'qwen/qwen3.8-27b',reviewer:'openai/gpt-oss-120b'};
 export const DEXTRAM_TIERS=[
- {id:'dextram-forge',label:'Dextram Forge',strategy:'forge',oneLiner:'Codes + self-check + fix · Qwen ×3 calls',calls:3,steps:[
+ {id:'dextram-forge',label:'Dextram Forge 3.2',strategy:'forge',oneLiner:'Codes + self-check + fix · Qwen ×3 calls',calls:3,steps:[
   {key:'draft',label:'Draft code (Qwen)',model:DEXTRAM_MODELS.coder},
   {key:'check',label:'Check code (Qwen)',model:DEXTRAM_MODELS.coder},
   {key:'fix',label:'Fix + final code (Qwen)',model:DEXTRAM_MODELS.coder}]},
- {id:'dextram-ship',label:'Dextram Ship',strategy:'ship',oneLiner:'Forge + deploy plan · Qwen ×4 calls, approval-gated',calls:4,steps:[
+ {id:'dextram-ship',label:'Dextram Ship 3.2',strategy:'ship',oneLiner:'Forge + deploy plan · Qwen ×4 calls, approval-gated',calls:4,steps:[
   {key:'draft',label:'Draft code (Qwen)',model:DEXTRAM_MODELS.coder},
   {key:'check',label:'Check code (Qwen)',model:DEXTRAM_MODELS.coder},
   {key:'fix',label:'Fix + final code (Qwen)',model:DEXTRAM_MODELS.coder},
   {key:'deploy-plan',label:'Deploy plan (Qwen)',model:DEXTRAM_MODELS.coder}]},
- {id:'dextram-deep',label:'Dextram Deep',strategy:'deep',oneLiner:'Cluster coding · Qwen → 120B review → Qwen patch + gate (4 calls)',calls:4,steps:[
+ {id:'dextram-deep',label:'Dextram Deep 3.2',strategy:'deep',oneLiner:'Cluster coding · Qwen → 120B review → Qwen patch + gate (4 calls)',calls:4,steps:[
   {key:'draft',label:'Draft code (Qwen)',model:DEXTRAM_MODELS.coder},
   {key:'review',label:'Review architecture (GPT-OSS-120B)',model:DEXTRAM_MODELS.reviewer},
   {key:'patch',label:'Patch code (Qwen)',model:DEXTRAM_MODELS.coder},

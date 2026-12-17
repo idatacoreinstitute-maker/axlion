@@ -1,6 +1,7 @@
 export interface BrandedModel {
   id: string;
   label: string;
+  version: string;
   kind: 'chat' | 'app';
   role: string;
   oneLiner?: string;

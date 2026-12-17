@@ -52,7 +52,7 @@ export async function handler(event) {
     },
     vono: {
       availability: 'unavailable',
-      model: 'Grolo Vono own-voice LoRA (planned, open-license audio)',
+      model: 'Grolo Vono 0.1 own-voice LoRA (planned, open-license audio)',
       note: 'Vono is not trained or wired yet. ElevenLabs Daniel is the external voice route for spoken replies and Grolo character dialogue today; ElevenLabs is not Vono.',
       afrazStep: brandedConfigStatus().find((m) => m.id === 'grolo-vono')?.afrazStep,
     },

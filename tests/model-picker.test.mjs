@@ -14,13 +14,19 @@ test('picker lists the exact display names in order', () => {
   assert.deepEqual(
     BRANDED_MODELS.map((m) => m.label),
     [
-      'Axlion Spark 3.1', 'Axlion Nemo', 'Axlion Dextram 3.2',
-      'Grolo Formian 2.0', 'Grolo Stillmin', 'Grolo Vono',
-      'Animatus 2.1', 'Sonaris', 'Audion', 'Sculptor', 'Mendex', 'Veyra',
-      'Vexeno I', 'Vexeno II', 'Vexeno III', 'Vexeno IV',
-      'Dextram Forge', 'Dextram Ship', 'Dextram Deep',
+      'Axlion Spark 3.1', 'Axlion Nemo 3.3', 'Axlion Dextram 3.2',
+      'Grolo Formian 2.0', 'Grolo Stillmin 1.0', 'Grolo Vono 0.1',
+      'Animatus 2.1', 'Sonaris 0.1', 'Audion 1.0', 'Sculptor 1.5', 'Mendex 1.0', 'Veyra 1.0',
+      'Vexeno I 1.0', 'Vexeno II 1.0', 'Vexeno III 1.0', 'Vexeno IV 1.0',
+      'Dextram Forge 3.2', 'Dextram Ship 3.2', 'Dextram Deep 3.2',
     ],
   );
+  // Every model carries a version; Afraz-chosen ones kept exactly,
+  // unavailable Vono/Sonaris honestly 0.1 pre-release.
+  assert.deepEqual(BRANDED_MODELS.map((m) => m.version),
+    ['3.1','3.3','3.2','2.0','1.0','0.1','2.1','0.1','1.0','1.5','1.0','1.0',
+     '1.0','1.0','1.0','1.0','3.2','3.2','3.2']);
+  for (const m of BRANDED_MODELS) assert.ok(m.label.endsWith(m.version), m.id);
   assert.deepEqual(
     BRANDED_MODELS.map((m) => m.role),
     [
@@ -75,7 +81,7 @@ test('create brands open real apps, never fake a chat model', () => {
   assert.match(brandedModelById('grolo-formian-2-0').underlyingLabel, /Wan2\.1-T2V-14B/);
   assert.match(brandedModelById('grolo-formian-2-0').note, /video, not MiniCAD/);
   assert.equal(brandedSelectionAction('grolo-formian-2-0').view, 'cluster');
-  assert.match(brandedModelById('sculptor').note, /Sculptor is MiniCAD/);
+  assert.match(brandedModelById('sculptor').note, /Sculptor 1\.5 is MiniCAD/);
   assert.match(brandedModelById('grolo-stillmin').underlyingLabel, /Z-Image/);
   assert.match(brandedModelById('grolo-stillmin').note, /Stillmin composer/);
   assert.equal(brandedModelById('grolo-stillmin').availability, 'ready');
@@ -108,7 +114,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
   assert.equal(brandedSelectionAction('vexeno-iv').model, undefined);
   // Picker one-liners: label + how it decides + call count, one line.
   assert.equal(brandedOptionLabel(brandedModelById('vexeno-i')),
-    'Vexeno I — Decides careful · one GPT-OSS-120B call');
+    'Vexeno I 1.0 — Decides careful · one GPT-OSS-120B call');
   assert.match(brandedOptionLabel(brandedModelById('vexeno-ii')), /verification.*3 calls/);
   assert.match(brandedOptionLabel(brandedModelById('vexeno-iii')), /Cluster debate.*4 calls/);
   assert.match(brandedOptionLabel(brandedModelById('vexeno-iv')), /Full orchestration.*15 calls/);
@@ -118,7 +124,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
     assert.match(brandedModelById(id).afrazStep, /GROQ_API_KEY/, id);
   }
   // Honesty: real engines named, not new models, not ChatGPT.
-  assert.match(brandedModelById('vexeno-i').note, /Same engine as Axlion Nemo/);
+  assert.match(brandedModelById('vexeno-i').note, /Same engine as Axlion Nemo 3\.3/);
   assert.match(brandedModelById('vexeno-i').note, /not ChatGPT/);
   assert.match(brandedModelById('vexeno-ii').underlyingLabel, /Qwen3\.8-27B verifies/);
   assert.match(brandedModelById('vexeno-iii').note, /argue their own decision in parallel/);
@@ -181,16 +187,16 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.match(app, /selectBrandedModel/);
   assert.match(app, /next\.brandedModel = brandForChatModel\(next\.model\)/);
   assert.match(app, /animatus: 'Animatus 2\.1'/);
-  assert.match(app, /selfheal: 'Mendex'/);
-  assert.match(app, /minicad: 'Sculptor'/);
-  assert.match(app, /hearing: 'Audion'/);
+  assert.match(app, /selfheal: 'Mendex 1\.0'/);
+  assert.match(app, /minicad: 'Sculptor 1\.5'/);
+  assert.match(app, /hearing: 'Audion 1\.0'/);
   assert.match(app, /<h2>Grolo Formian 2\.0<\/h2>/);
-  assert.match(app, /<h2>Grolo Stillmin<\/h2>/);
+  assert.match(app, /<h2>Grolo Stillmin 1\.0<\/h2>/);
   assert.match(app, /Queue Stillmin image/);
-  assert.match(app, /<h2>Grolo Vono<\/h2>/);
+  assert.match(app, /<h2>Grolo Vono 0\.1<\/h2>/);
   assert.match(app, /UNAVAILABLE — own voice model is not trained yet/);
   assert.match(app, /external ElevenLabs, Daniel — not Vono/);
-  assert.match(app, /<h2>Sonaris<\/h2>/);
+  assert.match(app, /<h2>Sonaris 0\.1<\/h2>/);
   assert.match(app, /UNAVAILABLE — music generation is not wired/);
   assert.match(app, /brandedConfig=\{status\?\.brandedModels\}/);
   assert.match(app, /Missing config — Afraz steps/);
@@ -200,6 +206,6 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.match(picker, /Axlion Spark 3\.1/);
   assert.match(picker, /Grolo Formian 2\.0 \(video,\s*\n \* not MiniCAD\)/);
   const deeplink = readFileSync(new URL('../src/deeplink.ts', import.meta.url), 'utf8');
-  assert.match(deeplink, /minicad: 'Sculptor'/);
-  assert.match(deeplink, /hearing: 'Audion'/);
+  assert.match(deeplink, /minicad: 'Sculptor 1\.5'/);
+  assert.match(deeplink, /hearing: 'Audion 1\.0'/);
 });

@@ -553,9 +553,9 @@ export default function MiniCad({
       <section className="panel minicad-panel">
         <div className="panel-head">
           <div>
-            <h2>Sculptor</h2>
+            <h2>Sculptor 1.5</h2>
             <p className="muted">
-              Sculptor is MiniCAD 3D: 3D presets + a mini CAD editor in real WebGL. Drag to spin,
+              Sculptor 1.5 is MiniCAD 3D: 3D presets + a mini CAD editor in real WebGL. Drag to spin,
               pinch or scroll to zoom, tap a part to select it — or hit
               Press &amp; sculpt and deform the mesh with your finger. {MINICAD_HONESTY}
             </p>

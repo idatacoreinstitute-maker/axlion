@@ -1,11 +1,15 @@
 // Branded Axlion model picker catalog.
 //
 // Exact display names (Afraz correction 2026-12-16):
-//   Chat:    Axlion Spark 3.1, Axlion Nemo, Axlion Dextram 3.2
-//   Create:  Grolo Formian 2.0 (video — NOT MiniCAD), Grolo Stillmin
-//            (images), Grolo Vono (voice), Animatus 2.1 (animation)
-//   Invented: Sonaris (music), Audion (hearing), Sculptor (MiniCAD),
-//            Mendex (Self-Heal), Veyra (Alta)
+//   Chat:    Axlion Spark 3.1, Axlion Nemo 3.3, Axlion Dextram 3.2
+//   Create:  Grolo Formian 2.0 (video — NOT MiniCAD), Grolo Stillmin 1.0
+//            (images), Grolo Vono 0.1 (voice), Animatus 2.1 (animation)
+//   Invented: Sonaris 0.1 (music), Audion 1.0 (hearing), Sculptor 1.5
+//            (MiniCAD), Mendex 1.0 (Self-Heal), Veyra 1.0 (Alta)
+//   Versions: Afraz-chosen Spark 3.1 / Dextram 3.2 / Formian 2.0 /
+//            Animatus 2.1 kept exactly; the rest invented 2026-12-17
+//            (0.1 = unavailable/pre-release, honest). Every entry
+//            carries a `version` field; ids unchanged for stored prefs.
 //   Vexeno decides: I careful 120B (1 call), II verification
 //            (120B -> Qwen checks -> 120B final, 3 calls), III
 //            cluster debate (120B/Qwen/20B argue, 120B judges,
@@ -34,7 +38,7 @@
 export const BRANDED_MODELS = [
   {
     id: 'axlion-spark-3-1',
-    label: 'Axlion Spark 3.1',
+    label: 'Axlion Spark 3.1', version: '3.1',
     kind: 'chat',
     role: 'GPT everyday',
     underlying: 'openai/gpt-oss-20b',
@@ -46,7 +50,7 @@ export const BRANDED_MODELS = [
   },
   {
     id: 'axlion-nemo',
-    label: 'Axlion Nemo',
+    label: 'Axlion Nemo 3.3', version: '3.3',
     kind: 'chat',
     role: 'GPT strongest · tier above Axlion Spark 3.1',
     underlying: 'openai/gpt-oss-120b',
@@ -54,11 +58,11 @@ export const BRANDED_MODELS = [
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Axlion Nemo is one tier above Axlion Spark 3.1 and the strongest GPT route in Axlion: the open GPT-OSS-120B model on Groq for heavier reasoning — not ChatGPT, not an OpenAI API model, and not a new foundation model. Axlion Dextram 3.2 (Qwen) stays the coder.',
+    note: 'Axlion Nemo 3.3 is one tier above Axlion Spark 3.1 and the strongest GPT route in Axlion: the open GPT-OSS-120B model on Groq for heavier reasoning — not ChatGPT, not an OpenAI API model, and not a new foundation model. Axlion Dextram 3.2 (Qwen) stays the coder.',
   },
   {
     id: 'axlion-dextram-3-2',
-    label: 'Axlion Dextram 3.2',
+    label: 'Axlion Dextram 3.2', version: '3.2',
     kind: 'chat',
     role: 'Qwen coder',
     underlying: 'qwen/qwen3.8-27b',
@@ -70,7 +74,7 @@ export const BRANDED_MODELS = [
   },
   {
     id: 'grolo-formian-2-0',
-    label: 'Grolo Formian 2.0',
+    label: 'Grolo Formian 2.0', version: '2.0',
     kind: 'app',
     role: 'Video',
     underlying: 'Wan2.1-T2V-14B',
@@ -78,11 +82,11 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy.',
-    note: 'Grolo Formian 2.0 is video, not MiniCAD and not chat: Wan2.1-T2V-14B on Kaggle, max 20s. Picking it opens the Grolo composer in Model Cluster. MiniCAD is Sculptor.',
+    note: 'Grolo Formian 2.0 is video, not MiniCAD and not chat: Wan2.1-T2V-14B on Kaggle, max 20s. Picking it opens the Grolo composer in Model Cluster. MiniCAD is Sculptor 1.5.',
   },
   {
     id: 'grolo-stillmin',
-    label: 'Grolo Stillmin',
+    label: 'Grolo Stillmin 1.0', version: '1.0',
     kind: 'app',
     role: 'Images',
     underlying: 'Z-Image-Turbo (Grolo image)',
@@ -90,23 +94,23 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy. First composer submit is the live verification (smoke notebook already verified).',
-    note: 'Grolo Stillmin is images: Z-Image-Turbo on Kaggle T4 (bf16, smoke verified 832x480). Picking it opens the Stillmin composer in Model Cluster: prompt in, queued Kaggle job, finished PNG back. Cold runs take minutes (model download/load), not seconds.',
+    note: 'Grolo Stillmin 1.0 is images: Z-Image-Turbo on Kaggle T4 (bf16, smoke verified 832x480). Picking it opens the Stillmin composer in Model Cluster: prompt in, queued Kaggle job, finished PNG back. Cold runs take minutes (model download/load), not seconds.',
   },
   {
     id: 'grolo-vono',
-    label: 'Grolo Vono',
+    label: 'Grolo Vono 0.1', version: '0.1',
     kind: 'app',
     role: 'Own voice · training',
-    underlying: 'Grolo Vono own-voice LoRA (planned, open-license audio)',
+    underlying: 'Grolo Vono 0.1 own-voice LoRA (planned, open-license audio)',
     underlyingLabel: 'Own-voice LoRA on open-license audio · UNAVAILABLE — not trained yet',
     route: 'cluster',
     availability: 'unavailable',
     afrazStep: 'Afraz step: approve the open-license voice dataset + Vono LoRA training plan and a GPU training block. No env var makes Vono work yet; ELEVENLABS_API_KEY only enables the external ElevenLabs voice route, which is not Vono.',
-    note: 'Grolo Vono is Axlion own voice model: an own-voice LoRA to be trained on open-license audio. It is UNAVAILABLE — not trained or wired yet, and it does not fake a voice. ElevenLabs Daniel is the external voice route used today for spoken replies and Grolo character dialogue; ElevenLabs is not Vono. Picking Vono opens its panel in Model Cluster.',
+    note: 'Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA to be trained on open-license audio. It is UNAVAILABLE — not trained or wired yet, and it does not fake a voice. ElevenLabs Daniel is the external voice route used today for spoken replies and Grolo character dialogue; ElevenLabs is not Vono. Picking Vono opens its panel in Model Cluster.',
   },
   {
     id: 'animatus-2-1',
-    label: 'Animatus 2.1',
+    label: 'Animatus 2.1', version: '2.1',
     kind: 'app',
     role: 'Animation',
     underlying: 'Animatus',
@@ -118,19 +122,19 @@ export const BRANDED_MODELS = [
   },
   {
     id: 'sonaris',
-    label: 'Sonaris',
+    label: 'Sonaris 0.1', version: '0.1',
     kind: 'app',
     role: 'Music',
     underlying: 'Open-license music dataset (prep)',
     underlyingLabel: '855-track open-license manifest prep · generation UNAVAILABLE',
     route: 'cluster',
     availability: 'unavailable',
-    afrazStep: 'Afraz step: approve downloading the 855-track dataset + filling pop/sad/phonk gaps, then approve a training/model choice. No env var makes Sonaris work yet.',
-    note: 'Sonaris is music and is UNAVAILABLE: the open-license dataset (855 tracks selected: rock, sad, hi-fi, lo-fi, pop, Brazilian phonk) is prep only — no audio downloaded, no model trained, generation not wired. Picking it opens the Sonaris panel in Model Cluster, which says exactly that and does not fake a song.',
+    afrazStep: 'Afraz step: approve downloading the 855-track dataset + filling pop/sad/phonk gaps, then approve a training/model choice. No env var makes Sonaris 0.1 work yet.',
+    note: 'Sonaris 0.1 is music and is UNAVAILABLE: the open-license dataset (855 tracks selected: rock, sad, hi-fi, lo-fi, pop, Brazilian phonk) is prep only — no audio downloaded, no model trained, generation not wired. Picking it opens the Sonaris panel in Model Cluster, which says exactly that and does not fake a song.',
   },
   {
     id: 'audion',
-    label: 'Audion',
+    label: 'Audion 1.0', version: '1.0',
     kind: 'app',
     role: 'Hearing',
     underlying: 'Web Audio analysis',
@@ -138,11 +142,11 @@ export const BRANDED_MODELS = [
     route: 'hearing',
     availability: 'ready',
     afrazStep: 'No Afraz step: runs on-device.',
-    note: 'Audion is hearing: on-device audio analysis (FFT, tempo, pitch, spectrogram, transcript alignment) in the Hearing app. Nothing is uploaded.',
+    note: 'Audion 1.0 is hearing: on-device audio analysis (FFT, tempo, pitch, spectrogram, transcript alignment) in the Hearing app. Nothing is uploaded.',
   },
   {
     id: 'sculptor',
-    label: 'Sculptor',
+    label: 'Sculptor 1.5', version: '1.5',
     kind: 'app',
     role: 'MiniCAD',
     underlying: 'MiniCAD 3D',
@@ -150,11 +154,11 @@ export const BRANDED_MODELS = [
     route: 'minicad',
     availability: 'ready',
     afrazStep: 'No Afraz step: runs in-browser.',
-    note: 'Sculptor is MiniCAD: it opens the MiniCAD 3D editor. Shapes are validated specs rendered in WebGL, not a separate foundation model. Grolo Formian 2.0 is video, not MiniCAD.',
+    note: 'Sculptor 1.5 is MiniCAD: it opens the MiniCAD 3D editor. Shapes are validated specs rendered in WebGL, not a separate foundation model. Grolo Formian 2.0 is video, not MiniCAD.',
   },
   {
     id: 'mendex',
-    label: 'Mendex',
+    label: 'Mendex 1.0', version: '1.0',
     kind: 'app',
     role: 'Self-Heal',
     underlying: 'Self-Heal Break Lab',
@@ -162,11 +166,11 @@ export const BRANDED_MODELS = [
     route: 'selfheal',
     availability: 'ready',
     afrazStep: 'No Afraz step: Pass/No inbox only, never auto-applies.',
-    note: 'Mendex is Self-Heal: Axlion attacks safe surfaces, confirmed findings go to your Pass/No inbox, and no patch is ever auto-applied.',
+    note: 'Mendex 1.0 is Self-Heal: Axlion attacks safe surfaces, confirmed findings go to your Pass/No inbox, and no patch is ever auto-applied.',
   },
   {
     id: 'veyra',
-    label: 'Veyra',
+    label: 'Veyra 1.0', version: '1.0',
     kind: 'app',
     role: 'Alta',
     underlying: 'Alta controlled login',
@@ -174,11 +178,11 @@ export const BRANDED_MODELS = [
     route: 'browser',
     availability: 'ready',
     afrazStep: 'If ADDY_API_KEY is missing, Alta alias creation is unavailable (OAuth picker still opens): Afraz pastes ADDY_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Veyra is Alta: Alta has no standalone entry — it appears only when a Sign Up or Log In button is clicked. Picking Veyra opens the Browser; open a signup/login page there and Alta offers the alias/OAuth picker.',
+    note: 'Veyra 1.0 is Alta: Alta has no standalone entry — it appears only when a Sign Up or Log In button is clicked. Picking Veyra opens the Browser; open a signup/login page there and Alta offers the alias/OAuth picker.',
   },
   {
     id: 'vexeno-i',
-    label: 'Vexeno I',
+    label: 'Vexeno I 1.0', version: '1.0',
     kind: 'chat',
     role: 'Decides · careful 120B',
     oneLiner: 'Decides careful · one GPT-OSS-120B call',
@@ -187,11 +191,11 @@ export const BRANDED_MODELS = [
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno I decides careful: one GPT-OSS-120B call on Groq with a careful decision prompt (options, main risk, one decision, next action). Same engine as Axlion Nemo, not a new model and not ChatGPT. Decision only, no Axlion tools.',
+    note: 'Vexeno I 1.0 decides careful: one GPT-OSS-120B call on Groq with a careful decision prompt (options, main risk, one decision, next action). Same engine as Axlion Nemo 3.3, not a new model and not ChatGPT. Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-ii',
-    label: 'Vexeno II',
+    label: 'Vexeno II 1.0', version: '1.0',
     kind: 'chat',
     role: 'Decides · verification',
     oneLiner: 'Decides + verification · 120B → Qwen checks → 120B final (3 calls)',
@@ -200,11 +204,11 @@ export const BRANDED_MODELS = [
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno II decides with verification: GPT-OSS-120B drafts the decision, Qwen3.8-27B checks it for wrong facts, missed options and risks, then GPT-OSS-120B gives the corrected final. 3 real calls on Groq, not a new model. Decision only, no Axlion tools.',
+    note: 'Vexeno II 1.0 decides with verification: GPT-OSS-120B drafts the decision, Qwen3.8-27B checks it for wrong facts, missed options and risks, then GPT-OSS-120B gives the corrected final. 3 real calls on Groq, not a new model. Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-iii',
-    label: 'Vexeno III',
+    label: 'Vexeno III 1.0', version: '1.0',
     kind: 'chat',
     role: 'Decides · cluster debate',
     oneLiner: 'Cluster debate · 120B vs Qwen vs 20B, 120B judges (4 calls)',
@@ -213,11 +217,11 @@ export const BRANDED_MODELS = [
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno III is a cluster debate: GPT-OSS-120B, Qwen3.8-27B and GPT-OSS-20B each argue their own decision in parallel, then GPT-OSS-120B judges one winner. 4 real calls on Groq, not a new model and not ChatGPT. Decision only, no Axlion tools.',
+    note: 'Vexeno III 1.0 is a cluster debate: GPT-OSS-120B, Qwen3.8-27B and GPT-OSS-20B each argue their own decision in parallel, then GPT-OSS-120B judges one winner. 4 real calls on Groq, not a new model and not ChatGPT. Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-iv',
-    label: 'Vexeno IV',
+    label: 'Vexeno IV 1.0', version: '1.0',
     kind: 'app',
     role: 'Decides · full orchestration',
     oneLiner: 'Full orchestration · Model Cluster 3×5 Full (15 calls)',
@@ -226,31 +230,31 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno IV is full orchestration: picking it opens Model Cluster with every slot on (Full preset, 3 rows × 5 slots = 15 real calls reusing the Dextram/Nemo/Spark engines). It is not a single bigger model, and 15 calls can hit free-tier rate limits.',
+    note: 'Vexeno IV 1.0 is full orchestration: picking it opens Model Cluster with every slot on (Full preset, 3 rows × 5 slots = 15 real calls reusing the Dextram/Nemo/Spark engines). It is not a single bigger model, and 15 calls can hit free-tier rate limits.',
   },
   {
-    id: 'dextram-forge', label: 'Dextram Forge', kind: 'chat',
+    id: 'dextram-forge', label: 'Dextram Forge 3.2', version: '3.2', kind: 'chat',
     role: 'Codes · self-check + fix', oneLiner: 'Codes + self-check + fix · Qwen ×3 calls',
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B via Groq, draft/check/fix passes',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Dextram Forge is an effort preset on Axlion Dextram 3.2 engine (Qwen3.8-27B): draft, static self-check, fix. 3 calls, not a new model, and the check is not a test run.',
+    note: 'Dextram Forge 3.2 is an effort preset on Axlion Dextram 3.2 engine (Qwen3.8-27B): draft, static self-check, fix. 3 calls, not a new model, and the check is not a test run.',
   },
   {
-    id: 'dextram-ship', label: 'Dextram Ship', kind: 'chat',
+    id: 'dextram-ship', label: 'Dextram Ship 3.2', version: '3.2', kind: 'chat',
     role: 'Codes · forge + deploy plan', oneLiner: 'Forge + deploy plan · Qwen ×4 calls, approval-gated',
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B via Groq + approval-gated deploy planner',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy. Deploy itself needs Afraz approval of exact target + URL.',
-    note: 'Dextram Ship is Forge plus a deploy plan (secret scan, free target, approval question, verify-live). 4 Qwen calls. It never deploys by itself and never claims deployed.',
+    note: 'Dextram Ship 3.2 is Forge plus a deploy plan (secret scan, free target, approval question, verify-live). 4 Qwen calls. It never deploys by itself and never claims deployed.',
   },
   {
-    id: 'dextram-deep', label: 'Dextram Deep', kind: 'chat',
+    id: 'dextram-deep', label: 'Dextram Deep 3.2', version: '3.2', kind: 'chat',
     role: 'Codes · cluster review', oneLiner: 'Cluster coding · Qwen → 120B review → Qwen patch + gate (4 calls)',
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B drafts/patches, GPT-OSS-120B reviews, via Groq',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Dextram Deep is cluster coding: Qwen drafts, GPT-OSS-120B reviews architecture, Qwen patches and gates. 4 calls on existing engines, not a bigger coder model.',
+    note: 'Dextram Deep 3.2 is cluster coding: Qwen drafts, GPT-OSS-120B reviews architecture, Qwen patches and gates. 4 calls on existing engines, not a bigger coder model.',
   },
 ];
 

@@ -172,15 +172,15 @@ const VIEW_LABELS: Record<View, string> = {
   cluster: 'Model Cluster',
   browser: 'Browser',
   animatus: 'Animatus 2.1',
-  selfheal: 'Mendex',
+  selfheal: 'Mendex 1.0',
   neois: 'Neois',
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
   linux: 'AstraOS',
   appstore: 'App Store',
-  minicad: 'Sculptor',
-  hearing: 'Audion',
+  minicad: 'Sculptor 1.5',
+  hearing: 'Audion 1.0',
   settings: 'Settings',
 };
 
@@ -2688,7 +2688,7 @@ export default function App() {
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'Axlion Nemo · GPT-OSS-120B',
+      name: 'Axlion Nemo 3.3 · GPT-OSS-120B',
       role: 'Chat + tools · Groq',
       model: 'openai/gpt-oss-120b',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
@@ -2906,7 +2906,7 @@ export default function App() {
               )}
             </section>
             <section className="panel">
-              <h2>Grolo Stillmin</h2>
+              <h2>Grolo Stillmin 1.0</h2>
               <p className="muted">
                 Images: Z-Image-Turbo bf16 on Kaggle T4 (smoke verified 832x480,
                 gen ~133s, cold total ~7 min with model load). Queue a prompt;
@@ -2947,10 +2947,10 @@ export default function App() {
             </section>
 
             <section className="panel">
-              <h2>Grolo Vono</h2>
+              <h2>Grolo Vono 0.1</h2>
               <p className="error-note">UNAVAILABLE — own voice model is not trained yet.</p>
               <p className="muted">
-                Grolo Vono is Axlion own voice model: an own-voice LoRA to be
+                Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA to be
                 trained on open-license audio. No Vono voice is wired, and
                 nothing here fakes one. ElevenLabs Daniel is the external
                 voice route used today for spoken replies and Grolo character
@@ -2963,7 +2963,7 @@ export default function App() {
             </section>
 
             <section className="panel">
-              <h2>Sonaris</h2>
+              <h2>Sonaris 0.1</h2>
               <p className="error-note">UNAVAILABLE — music generation is not wired yet.</p>
               <p className="muted">
                 Honest status: 855-track open-license manifest prep only

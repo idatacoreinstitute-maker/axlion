@@ -129,36 +129,36 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   `openai/gpt-oss-20b` (picker in the COMMS header).
 - Branded model picker (COMMS header + Settings), exact display names:
   Axlion Spark 3.1 (GPT everyday = GPT-OSS-20B/Groq, not ChatGPT),
-  Axlion Nemo (GPT strongest, one tier above Axlion Spark 3.1 =
+  Axlion Nemo 3.3 (GPT strongest, one tier above Axlion Spark 3.1 =
   GPT-OSS-120B/Groq), Axlion Dextram 3.2 (Qwen coder =
   Qwen3.8-27B/Groq), Grolo Formian 2.0 (video, not MiniCAD =
-  Wan2.1-T2V-14B/Kaggle, opens Model Cluster composer), Grolo Stillmin
+  Wan2.1-T2V-14B/Kaggle, opens Model Cluster composer), Grolo Stillmin 1.0
   (images = Z-Image-Turbo bf16 on Kaggle T4; real composer in Model
   Cluster — `POST /api/stillmin-submit` queues the smoke-verified
   private notebook `idatacore/grolo-z-image-smoke`, `GET
   /api/stillmin-status` polls for the PNG; cold run ~7 min, first
-  composer submit is the live verification), Grolo Vono
+  composer submit is the live verification), Grolo Vono 0.1
   (own voice, **UNAVAILABLE**: own-voice LoRA on open-license audio,
   not trained/wired yet; opens the Vono panel in Model Cluster.
   ElevenLabs Daniel is the external voice route for spoken replies +
   Grolo dialogue today — not Vono), Animatus 2.1 (opens
-  Animatus), Sonaris (music, **UNAVAILABLE**: 855-track open-license
+  Animatus), Sonaris 0.1 (music, **UNAVAILABLE**: 855-track open-license
   manifest prep only, no audio downloaded, no model trained, no
   composer; opens the Sonaris panel in Model Cluster, which says so
-  and names Afraz's step), Audion (hearing,
-  opens Hearing), Sculptor (MiniCAD, opens MiniCAD 3D), Mendex
-  (Self-Heal, opens the Break Lab), Veyra (Alta; no standalone entry,
+  and names Afraz's step), Audion 1.0 (hearing,
+  opens Hearing), Sculptor 1.5 (MiniCAD, opens MiniCAD 3D), Mendex 1.0
+  (Self-Heal, opens the Break Lab), Veyra 1.0 (Alta; no standalone entry,
   opens Browser where Alta appears on Sign Up / Log In). Specialty
-  Vexeno decides (picker one-liners, `shared/vexeno.mjs`): Vexeno I
-  careful 120B (one GPT-OSS-120B call), Vexeno II verification
-  (120B decides, Qwen checks, 120B finals; 3 calls), Vexeno III
+  Vexeno decides (picker one-liners, `shared/vexeno.mjs`): Vexeno I 1.0
+  careful 120B (one GPT-OSS-120B call), Vexeno II 1.0 verification
+  (120B decides, Qwen checks, 120B finals; 3 calls), Vexeno III 1.0
   cluster debate (120B/Qwen/20B argue, 120B judges; 4 calls) — I-III
-  decide in COMMS without tools — and Vexeno IV full orchestration
+  decide in COMMS without tools — and Vexeno IV 1.0 full orchestration
   (opens Model Cluster on the Full preset, 3 rows × 5 slots = 15
   calls; not a single bigger model). Dextram codes ladder
-  (`shared/dextramTiers.mjs`): Dextram Forge (Qwen draft/check/fix,
-  3 calls), Dextram Ship (Forge + approval-gated deploy plan,
-  4 calls, never deploys itself), Dextram Deep (Qwen draft,
+  (`shared/dextramTiers.mjs`): Dextram Forge 3.2 (Qwen draft/check/fix,
+  3 calls), Dextram Ship 3.2 (Forge + approval-gated deploy plan,
+  4 calls, never deploys itself), Dextram Deep 3.2 (Qwen draft,
   GPT-OSS-120B review, Qwen patch + gate, 4 calls) — effort
   presets in COMMS, no tools, never fake test/deploy results.
   Lightning shared deploy: one "Deploy Lightning worker (shared)"

@@ -65,9 +65,9 @@ export const ASTRAOS_IS_LINUX_LABEL =
 
 export const DEEP_LINK_LABELS: Record<DeepLinkApp, string> = {
   animatus: 'Animatus 2.1',
-  minicad: 'Sculptor',
+  minicad: 'Sculptor 1.5',
   neois: 'Neois',
-  selfheal: 'Mendex',
+  selfheal: 'Mendex 1.0',
   appstore: 'App Store',
   browser: 'Browser',
   terminal: 'Terminal',
@@ -75,7 +75,7 @@ export const DEEP_LINK_LABELS: Record<DeepLinkApp, string> = {
   settings: 'Settings',
   cluster: 'Model Cluster',
   maker: 'Live Maker',
-  hearing: 'Audion',
+  hearing: 'Audion 1.0',
 };
 
 // MCP visible view links (Afraz 2026-12-15): ?app=<app>&s=<payload>
@@ -164,7 +164,7 @@ export function mcpViewSummary(payload: ViewLinkPayload): McpViewSummary | null 
     case 'selfheal':
       return {
         kind: 'selfheal',
-        title: 'Mendex Self-Heal checks',
+        title: 'Mendex 1.0 Self-Heal checks',
         body: `${String(payload.passed ?? '?')}/${String(payload.total ?? '?')} passed, ${String(payload.failed ?? '?')} failed.`,
       };
     case 'chat':

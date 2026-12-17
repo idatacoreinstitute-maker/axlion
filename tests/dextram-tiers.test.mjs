@@ -4,7 +4,7 @@ import { DEXTRAM_TIERS, runDextram, dextramStepPrompt } from '../shared/dextramT
 import { lightningDeployPlan } from '../shared/lightningDeploy.mjs';
 import { brandedModelById, brandedOptionLabel } from '../shared/modelPicker.mjs';
 test('Forge/Ship/Deep ladders honest engines + calls',()=>{
- assert.deepEqual(DEXTRAM_TIERS.map(t=>[t.label,t.calls]),[['Dextram Forge',3],['Dextram Ship',4],['Dextram Deep',4]]);
+ assert.deepEqual(DEXTRAM_TIERS.map(t=>[t.label,t.calls]),[['Dextram Forge 3.2',3],['Dextram Ship 3.2',4],['Dextram Deep 3.2',4]]);
  assert.deepEqual(DEXTRAM_TIERS[2].steps.map(s=>s.model),['qwen/qwen3.8-27b','openai/gpt-oss-120b','qwen/qwen3.8-27b','qwen/qwen3.8-27b']);
  for(const t of DEXTRAM_TIERS){assert.match(brandedOptionLabel(brandedModelById(t.id)),new RegExp(t.label));assert.equal(brandedModelById(t.id).availability,'ready');}
  assert.match(brandedModelById('dextram-ship').note,/never deploys/);
