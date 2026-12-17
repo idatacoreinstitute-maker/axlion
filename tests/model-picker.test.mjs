@@ -18,6 +18,7 @@ test('picker lists the exact display names in order', () => {
       'Grolo Formian 2.0', 'Grolo Stillmin', 'Grolo Vono',
       'Animatus 2.1', 'Sonaris', 'Audion', 'Sculptor', 'Mendex', 'Veyra',
       'Vexeno I', 'Vexeno II', 'Vexeno III', 'Vexeno IV',
+      'Dextram Forge', 'Dextram Ship', 'Dextram Deep',
     ],
   );
   assert.deepEqual(
@@ -30,6 +31,7 @@ test('picker lists the exact display names in order', () => {
       'Decides · verification',
       'Decides · cluster debate',
       'Decides · full orchestration',
+      'Codes · self-check + fix', 'Codes · forge + deploy plan', 'Codes · cluster review',
     ],
   );
   // Retired wrong names never come back as display labels.

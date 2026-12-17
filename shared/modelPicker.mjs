@@ -228,6 +228,30 @@ export const BRANDED_MODELS = [
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
     note: 'Vexeno IV is full orchestration: picking it opens Model Cluster with every slot on (Full preset, 3 rows × 5 slots = 15 real calls reusing the Dextram/Nemo/Spark engines). It is not a single bigger model, and 15 calls can hit free-tier rate limits.',
   },
+  {
+    id: 'dextram-forge', label: 'Dextram Forge', kind: 'chat',
+    role: 'Codes · self-check + fix', oneLiner: 'Codes + self-check + fix · Qwen ×3 calls',
+    underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B via Groq, draft/check/fix passes',
+    route: 'comms', availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Dextram Forge is an effort preset on Axlion Dextram 3.2 engine (Qwen3.8-27B): draft, static self-check, fix. 3 calls, not a new model, and the check is not a test run.',
+  },
+  {
+    id: 'dextram-ship', label: 'Dextram Ship', kind: 'chat',
+    role: 'Codes · forge + deploy plan', oneLiner: 'Forge + deploy plan · Qwen ×4 calls, approval-gated',
+    underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B via Groq + approval-gated deploy planner',
+    route: 'comms', availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy. Deploy itself needs Afraz approval of exact target + URL.',
+    note: 'Dextram Ship is Forge plus a deploy plan (secret scan, free target, approval question, verify-live). 4 Qwen calls. It never deploys by itself and never claims deployed.',
+  },
+  {
+    id: 'dextram-deep', label: 'Dextram Deep', kind: 'chat',
+    role: 'Codes · cluster review', oneLiner: 'Cluster coding · Qwen → 120B review → Qwen patch + gate (4 calls)',
+    underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B drafts/patches, GPT-OSS-120B reviews, via Groq',
+    route: 'comms', availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Dextram Deep is cluster coding: Qwen drafts, GPT-OSS-120B reviews architecture, Qwen patches and gates. 4 calls on existing engines, not a bigger coder model.',
+  },
 ];
 
 export const BRANDED_MODEL_IDS = BRANDED_MODELS.map((m) => m.id);

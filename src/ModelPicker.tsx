@@ -37,7 +37,8 @@ export default function ModelPicker({
   const selected = brandedModelById(value);
   const selectedConfig = brandedConfig?.find((m) => m.id === selected?.id);
   const specialty = BRANDED_MODELS.filter((m) => m.id.startsWith('vexeno-'));
-  const chat = BRANDED_MODELS.filter((m) => m.kind === 'chat' && !m.id.startsWith('vexeno-'));
+  const dextram = BRANDED_MODELS.filter((m) => m.id.startsWith('dextram-'));
+  const chat = BRANDED_MODELS.filter((m) => m.kind === 'chat' && !m.id.startsWith('vexeno-') && !m.id.startsWith('dextram-'));
   const create = BRANDED_MODELS.filter((m) => m.kind === 'app' && !m.id.startsWith('vexeno-'));
   return (
     <>
@@ -56,6 +57,13 @@ export default function ModelPicker({
         </optgroup>
         <optgroup label="Create (opens the app)">
           {create.map((m) => (
+            <option key={m.id} value={m.id}>
+              {brandedOptionLabel(m)}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label="Dextram codes">
+          {dextram.map((m) => (
             <option key={m.id} value={m.id}>
               {brandedOptionLabel(m)}
             </option>

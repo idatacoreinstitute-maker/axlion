@@ -176,6 +176,7 @@ interface ChatFunctionResponse {
   providerLabel?: string;
   message: { role: string; content: string | null; tool_calls?: ToolCall[] };
   vexeno?: { tier: string; label: string; callsMade: number; degraded: string };
+  dextram?: { tier: string; label: string; callsMade: number; degraded: string };
 }
 
 export default function App() {
@@ -2452,6 +2453,18 @@ export default function App() {
       const vexenoTier = normalizeBrandedModel(
         prefsRef.current.brandedModel, prefsRef.current.model,
       );
+      if (['dextram-forge', 'dextram-ship', 'dextram-deep'].includes(vexenoTier)) {
+        const data = await callFunction<ChatFunctionResponse>('chat', {
+          body: { mode: 'dextram', tier: vexenoTier, model: 'qwen/qwen3.8-27b', messages: chat.api },
+          signal: controller.signal,
+        });
+        const reply = (data.message.content ?? '').trim() || '(Dextram returned empty code.)';
+        persist({ ...chat, messages: [...chat.messages, { id: uid(), role: 'assistant', content: reply,
+          providerLabel: data.dextram ? `${data.dextram.label} · ${data.dextram.callsMade} calls · ${data.model}` : undefined }],
+          api: [...chat.api, { role: 'assistant', content: reply }] });
+        if (prefsRef.current.spokenReplies) void speak(reply);
+        return;
+      }
       if (['vexeno-i', 'vexeno-ii', 'vexeno-iii'].includes(vexenoTier)) {
         const data = await callFunction<ChatFunctionResponse>('chat', {
           body: { mode: 'vexeno', tier: vexenoTier, model: 'openai/gpt-oss-120b', messages: chat.api },

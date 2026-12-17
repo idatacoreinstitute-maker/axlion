@@ -22,6 +22,7 @@ import {
   type SharedComputerState,
 } from './neoiCloud';
 import LightningRestart from './LightningRestart';
+import LightningDeployButton from './LightningDeployButton';
 
 interface Props {
   ownerId: string;
@@ -146,6 +147,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
     <section className="panel">
       <h2>Shared family computer (cloud)</h2>
       <p className="muted">{NEOI_CLOUD_NOTE}</p>
+      <LightningDeployButton onNotice={onNotice} />
       <p className="muted small">
         {NEOI_CLOUD_PROFILE.label} · mode:{' '}
         <strong>{mode === 'cloud' ? 'Cloud (Supabase home/files/queue)' : 'Local fallback (this device)'}</strong>

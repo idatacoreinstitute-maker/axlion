@@ -155,7 +155,16 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   cluster debate (120B/Qwen/20B argue, 120B judges; 4 calls) — I-III
   decide in COMMS without tools — and Vexeno IV full orchestration
   (opens Model Cluster on the Full preset, 3 rows × 5 slots = 15
-  calls; not a single bigger model). Brands are
+  calls; not a single bigger model). Dextram codes ladder
+  (`shared/dextramTiers.mjs`): Dextram Forge (Qwen draft/check/fix,
+  3 calls), Dextram Ship (Forge + approval-gated deploy plan,
+  4 calls, never deploys itself), Dextram Deep (Qwen draft,
+  GPT-OSS-120B review, Qwen patch + gate, 4 calls) — effort
+  presets in COMMS, no tools, never fake test/deploy results.
+  Lightning shared deploy: one "Deploy Lightning worker (shared)"
+  button in the family-computer panel copies the worker start
+  command and opens Studios for Afraz to paste/run manually
+  (shared by all Neois/heavy jobs, no auto-click). Brands are
   presets; every option names its real underlying engine
   (`shared/modelPicker.mjs`). Create brands open their app and leave
   the last chat model untouched. Old picker ids in stored prefs

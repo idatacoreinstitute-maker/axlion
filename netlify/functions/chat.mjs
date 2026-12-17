@@ -7,6 +7,7 @@
 import { json, parseBody, accessGate, GROQ_MODELS } from '../lib/shared.mjs';
 import { runProviderChain } from '../lib/providers.mjs';
 import { runVexeno, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
+import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
 
 const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant. COMMS chat is the main view. AstraOS IS the real Linux desktop (Alpine 3.25, Windows 11-feel Xfce shell inside the guest) behind one sidebar button; it boots fullscreen. Axlion feature apps are desktop icons inside AstraOS and fullscreen deep links (?app=animatus, ?app=minicad, ?app=neois, ?app=selfheal, ?app=appstore, ?app=browser, ?app=terminal, ?app=files, ?app=settings, ?app=cluster, ?app=livemaker). There is no web OS shell.
 Be clear, warm, and concise. Use tools when they genuinely help.
@@ -770,6 +771,31 @@ async function handleVexeno(event, body) {
   }
 }
 
+// ---------- Dextram codes (Forge/Ship/Deep) ----------
+// Effort presets on Qwen (+120B review in Deep), no tools, Ship
+// plans deploy approval-gated and never deploys.
+async function handleDextram(event, body) {
+  const tier = dextramTier(body.tier);
+  if (!tier) return json(400, { error: 'Dextram tier must be dextram-forge, dextram-ship or dextram-deep.' });
+  const task = typeof body.question === 'string' && body.question.trim() ? body.question : vexenoQuestion(body.messages);
+  if (!task.trim()) return json(400, { error: 'Dextram needs a coding task.' });
+  const blocked = await accessGate(event); if (blocked) return blocked;
+  try {
+    const out = await runDextram({ tierId: tier.id, task, callStep: async (step, prompt) => {
+      const res = await runProviderChain({ requestedModel: step.model, timeoutMs: 60_000,
+        buildBody: (m) => ({ model: m, messages: [
+          { role: 'system', content: 'You are Dextram in Axlion, a coding tier. Never invent test or deploy results; say what was not run.' },
+          { role: 'user', content: prompt }], max_tokens: 1800, temperature: 0.3 }),
+        formatAttempt: (id, m, status, detail) => id === 'groq' ? plainGroqError(status, detail, m) : undefined });
+      return { output: res.message?.content ?? '', actualModel: res.model, providerLabel: res.providerLabel ?? res.provider ?? '' };
+    }});
+    const content = out.degraded ? `${out.text}\n\n${out.degraded}` : out.text;
+    return json(200, { model: out.model, providerLabel: out.providerLabel,
+      message: { role: 'assistant', content }, mode: 'dextram',
+      dextram: { tier: out.tier, label: out.label, strategy: out.strategy, callsMade: out.callsMade, degraded: out.degraded, steps: out.steps } });
+  } catch (err) { return json(err.noProvider ? 503 : 502, { error: err.message, attempts: err.attempts ?? [] }); }
+}
+
 export async function handler(event) {
   if (event.httpMethod !== 'POST') {
     return json(405, { error: 'Method not allowed. Use POST.' });
@@ -785,8 +811,9 @@ export async function handler(event) {
   }
   if (body.mode === 'neois') return handleNeois(event, body, model);
   if (body.mode === 'vexeno') return handleVexeno(event, body);
+  if (body.mode === 'dextram') return handleDextram(event, body);
   if (body.mode !== undefined && body.mode !== 'chat') {
-    return json(400, { error: `Unknown mode "${body.mode}". Allowed: chat, neois, vexeno.` });
+    return json(400, { error: `Unknown mode "${body.mode}". Allowed: chat, neois, vexeno, dextram.` });
   }
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
     return json(400, { error: 'messages must be a non-empty array.' });
