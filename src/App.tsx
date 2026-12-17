@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ALTA_EMAIL_SELECTOR,
   ALTA_PASSWORD_SELECTOR,
@@ -85,7 +85,6 @@ import {
   syncToSupabase,
   type SupabaseIdentity,
 } from './supabase';
-import Animatus from './Animatus';
 import {
   isDeepLinkApp,
   mcpViewSummary,
@@ -93,11 +92,7 @@ import {
   viewFromSearch,
   viewStateFromSearch,
 } from './deeplink';
-import SelfHeal from './SelfHeal';
-import Neois from './Neois';
-import ClusterOrchestration from './ClusterOrchestration';
 import { defaultClusterSlots } from '../shared/clusterOrchestration.mjs';
-import Hearing from './Hearing';
 import ModelPicker from './ModelPicker';
 import { STILLMIN_SIZES, validateStillminRequest } from '../shared/stillminValidation.mjs';
 import {
@@ -105,10 +100,8 @@ import {
   brandedSelectionAction,
   normalizeBrandedModel,
 } from '../shared/modelPicker.mjs';
-import LinuxApp, { preloadAstraOS } from './LinuxApp';
 import { writeQuotaToVirtualSsd } from './quotaWriter';
-import AppStore from './AppStore';
-import MiniCad, { type MiniCadExternal } from './MiniCad';
+import type { MiniCadExternal } from './MiniCad';
 import { modelToJson, validateMiniCadModel } from './minicad';
 import {
   parseLedger,
@@ -137,12 +130,33 @@ import {
 } from '../shared/browserTabs.mjs';
 import { recordReco } from './recommend';
 import {
+  filterPaletteItems,
+  movePaletteIndex,
+} from '../shared/commandPalette.mjs';
+
+import {
   GROLO_WEBP_FPS,
   downloadBlob,
   downloadOriginalMp4,
   exportFileName,
   videoToAnimatedWebpBlob,
 } from './mediaExport';
+
+// Heavy feature views load on first open, not with the chat shell:
+// COMMS paints from a much smaller first bundle, and each app's code
+// arrives only when Afraz actually opens it.
+const Animatus = lazy(() => import('./Animatus'));
+const SelfHeal = lazy(() => import('./SelfHeal'));
+const Neois = lazy(() => import('./Neois'));
+const ClusterOrchestration = lazy(() => import('./ClusterOrchestration'));
+const Hearing = lazy(() => import('./Hearing'));
+const AppStore = lazy(() => import('./AppStore'));
+const MiniCad = lazy(() => import('./MiniCad'));
+const LinuxApp = lazy(() => import('./LinuxApp'));
+
+function preloadAstraOS(): void {
+  void import('./LinuxApp').then((m) => m.preloadAstraOS());
+}
 
 const SHAPE_PRESETS: Record<string, [number, number][]> = {
   Hexagon: [[50, 8], [86, 29], [86, 71], [50, 92], [14, 71], [14, 29]],
@@ -206,6 +220,10 @@ export default function App() {
     mcpViewState ? mcpViewSummary(mcpViewState) : null,
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // ⌘K Quick jump command palette.
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const [paletteIndex, setPaletteIndex] = useState(0);
   const [chats, setChats] = useState<Chat[]>(() => load('chats', []));
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   // Deleted-chat tombstones: ids removed from the chat list. They stop
@@ -690,6 +708,59 @@ export default function App() {
     setEditingMessageId(null);
     go('comms');
   }
+
+  // ⌘K / Ctrl+K Quick jump: every app and chat, one search box.
+  // Only after the gate — the palette never exists on the lock screen.
+  interface PaletteAction {
+    id: string;
+    label: string;
+    hint: string;
+    keywords?: string;
+    run: () => void;
+  }
+  const paletteActions: PaletteAction[] = [
+    {
+      id: 'new-chat', label: 'New chat', hint: 'Start fresh',
+      keywords: 'create compose', run: newChat,
+    },
+    ...(Object.entries(VIEW_LABELS) as [View, string][])
+      .filter(([v]) => v !== 'linux')
+      .map(([v, label]) => ({
+        id: `view-${v}`,
+        label,
+        hint: v === 'astraos' ? 'Real Linux desktop' : 'Open app',
+        keywords: v === 'astraos' ? 'linux os desktop' : v,
+        run: () => go(v),
+      })),
+    ...visibleChats.map((c) => ({
+      id: `chat-${c.id}`,
+      label: c.title || 'Untitled chat',
+      hint: 'Chat',
+      keywords: 'conversation history',
+      run: () => { setActiveChatId(c.id); go('comms'); },
+    })),
+  ];
+  const paletteItems = filterPaletteItems(paletteActions, paletteQuery);
+  function runPaletteItem(item: PaletteAction | undefined) {
+    if (!item) return;
+    setPaletteOpen(false);
+    setPaletteQuery('');
+    setPaletteIndex(0);
+    item.run();
+  }
+  useEffect(() => {
+    function onPaletteKey(e: KeyboardEvent) {
+      if (gate !== 'unlocked') return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteQuery('');
+        setPaletteIndex(0);
+        setPaletteOpen((open) => !open);
+      }
+    }
+    window.addEventListener('keydown', onPaletteKey);
+    return () => window.removeEventListener('keydown', onPaletteKey);
+  }, [gate]);
 
   // Delete a chat from the list (Afraz): confirm first, remove locally
   // at once, and delete the Supabase row too when signed in so the
@@ -3771,10 +3842,72 @@ export default function App() {
         </div>
       )}
 
+      {paletteOpen && (
+        <div
+          className="palette-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick jump"
+          onClick={() => setPaletteOpen(false)}
+        >
+          <section className="palette-panel" onClick={(e) => e.stopPropagation()}>
+            <input
+              className="palette-input"
+              autoFocus
+              value={paletteQuery}
+              placeholder="Jump to an app or chat…"
+              aria-label="Search apps and chats"
+              onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIndex(0); }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setPaletteIndex((i) => movePaletteIndex(i, 1, paletteItems.length));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setPaletteIndex((i) => movePaletteIndex(i, -1, paletteItems.length));
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  runPaletteItem(paletteItems[paletteIndex]);
+                } else if (e.key === 'Escape') {
+                  setPaletteOpen(false);
+                }
+              }}
+            />
+            <div className="palette-list" role="listbox" aria-label="Quick jump results">
+              {paletteItems.length === 0 && (
+                <p className="palette-empty">Nothing matches “{paletteQuery.trim()}”.</p>
+              )}
+              {paletteItems.map((item, i) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={i === paletteIndex}
+                  className={`palette-item ${i === paletteIndex ? 'active' : ''}`}
+                  onMouseEnter={() => setPaletteIndex(i)}
+                  onClick={() => runPaletteItem(item)}
+                >
+                  <span>{item.label}</span>
+                  <span className="palette-hint">{item.hint}</span>
+                </button>
+              ))}
+            </div>
+            <p className="palette-foot">↑↓ move · Enter open · Esc close</p>
+          </section>
+        </div>
+      )}
+
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="brand">Axlion</div>
         <button className="new-chat" onClick={newChat}>
           + New chat
+        </button>
+        <button
+          className="new-chat quick-jump"
+          onClick={() => { setPaletteQuery(''); setPaletteIndex(0); setPaletteOpen(true); }}
+        >
+          <span>Quick jump</span>
+          <kbd>⌘K</kbd>
         </button>
 
         <div className="side-label">Chats</div>
@@ -4119,10 +4252,15 @@ export default function App() {
           </>
         )}
 
-        {view !== 'comms' && view !== 'astraos' && view !== 'linux' &&
-          renderAppContent(view)}
+        {view !== 'comms' && view !== 'astraos' && view !== 'linux' && (
+          <Suspense fallback={<div className="panel-scroll"><p className="muted">Loading…</p></div>}>
+            <div className="view-enter" key={view}>{renderAppContent(view)}</div>
+          </Suspense>
+        )}
         {osOpened && (
-          <LinuxApp onExit={() => go('comms')} hidden={view !== 'astraos'} />
+          <Suspense fallback={null}>
+            <LinuxApp onExit={() => go('comms')} hidden={view !== 'astraos'} />
+          </Suspense>
         )}
       </main>
     </div>

@@ -1058,3 +1058,69 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .hearing-transcript textarea { border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem; background: var(--bg); color: inherit; font: inherit; }
 .hearing-representation { white-space: pre-wrap; word-break: break-word; border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; background: var(--surface); font-size: 0.82rem; line-height: 1.5; overflow-x: auto; }
 .hearing-url { flex: 1 1 260px; border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.7rem; background: var(--bg); color: inherit; font: inherit; }
+
+/* ⌘K Quick jump + smoother motion (2026-12-17). Calm, short,
+   and fully off for reduced-motion. */
+.quick-jump {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.quick-jump kbd {
+  font: inherit; font-size: 0.78rem; color: var(--muted);
+  border: 1px solid var(--border); border-bottom-width: 2px;
+  border-radius: 6px; padding: 0.05rem 0.4rem; background: var(--surface);
+}
+.palette-overlay {
+  position: fixed; inset: 0; z-index: 80; display: flex;
+  align-items: flex-start; justify-content: center;
+  padding: 12dvh 1rem 1rem; background: rgba(31, 35, 33, 0.28);
+  animation: palette-fade 0.15s ease-out;
+}
+.palette-panel {
+  width: min(560px, 100%); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 20px;
+  box-shadow: 0 24px 70px rgba(31, 35, 33, 0.18);
+  padding: 0.6rem; animation: palette-pop 0.16s ease-out;
+}
+.palette-input {
+  width: 100%; padding: 0.8rem 0.9rem; border: none; outline: none;
+  background: transparent; font-size: 1.05rem;
+  border-bottom: 1px solid var(--border);
+}
+.palette-list {
+  display: flex; flex-direction: column; gap: 2px;
+  max-height: 46dvh; overflow-y: auto; padding-top: 0.4rem;
+}
+.palette-item {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 1rem; text-align: left; padding: 0.65rem 0.8rem; border: none;
+  border-radius: 12px; background: transparent; cursor: pointer;
+}
+.palette-item.active { background: var(--accent-soft); }
+.palette-hint { color: var(--muted); font-size: 0.82rem; white-space: nowrap; }
+.palette-empty { color: var(--muted); padding: 0.8rem; margin: 0; }
+.palette-foot {
+  color: var(--muted); font-size: 0.78rem; margin: 0;
+  padding: 0.55rem 0.8rem 0.3rem; border-top: 1px solid var(--border);
+}
+@keyframes palette-fade { from { opacity: 0; } }
+@keyframes palette-pop {
+  from { opacity: 0; transform: translateY(-6px) scale(0.99); }
+}
+@keyframes view-enter {
+  from { opacity: 0; transform: translateY(5px); }
+}
+.view-enter { display: contents; animation: view-enter 0.18s ease-out; }
+.message {
+  animation: view-enter 0.16s ease-out;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+.conversation, .panel-scroll, .palette-list { scroll-behavior: smooth; }
+button { transition: background 0.15s ease, transform 0.08s ease; }
+button:active { transform: scale(0.985); }
+@media (prefers-reduced-motion: reduce) {
+  .palette-overlay, .palette-panel, .view-enter, .message { animation: none; }
+  .conversation, .panel-scroll, .palette-list { scroll-behavior: auto; }
+  button { transition: none; }
+  button:active { transform: none; }
+}
