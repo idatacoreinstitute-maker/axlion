@@ -21,6 +21,7 @@
 // with a job that silently ignores the user's prompt.
 
 import { GROLO_MAX_DURATION_SECONDS, GROLO_NOTEBOOK } from './shared.mjs';
+import { buildGroloWatermarkCell } from './watermark.mjs';
 
 export const KAGGLE_API_BASE = 'https://www.kaggle.com/api/v1';
 export const GROLO_SEGMENT_SECONDS = 81 / 16; // 81 frames @ 16 fps = 5.0625s
@@ -190,7 +191,9 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
   // version, so the next submit pulls an already-transformed notebook.
   // Drop prior injected param cells; anchors below accept either the
   // original v26 shape or the already-transformed shape (idempotent).
-  nb.cells = nb.cells.filter((cell) => !cell?.metadata?.axlion_grolo_params);
+  nb.cells = nb.cells.filter(
+    (cell) => !cell?.metadata?.axlion_grolo_params && !cell?.metadata?.axlion_grolo_watermark,
+  );
   const segments = segmentsForDuration(params.GROLO_DURATION_SECONDS);
   const segmentTuple =
     '(' +
@@ -307,6 +310,17 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
     outputs: [],
     source: buildParamCell(params, dialogueAudioBase64),
   });
+  // Watermark postprocess (Settings toggle, default on) runs last over
+  // every MP4 when enabled; explicit GROLO_WATERMARK=false omits it.
+  if (params.GROLO_WATERMARK !== false) {
+    nb.cells.push({
+      cell_type: 'code',
+      execution_count: null,
+      metadata: { axlion_grolo_watermark: true },
+      outputs: [],
+      source: buildGroloWatermarkCell(),
+    });
+  }
   // Clear stale outputs so the pushed version runs clean top to bottom.
   for (const cell of nb.cells) {
     if (cell.cell_type === 'code') {

@@ -31,6 +31,12 @@ export async function handler(event) {
       // Kaggle), push private GPU version, poll session output.
       kaggleSubmissionWired: true,
       dialogueDelivery: 'elevenlabs-server-side-embedded-in-notebook',
+      watermark: {
+        text: 'Grolo', position: 'bottom-right',
+        appliedTo: 'every MP4 output in notebook postprocess when enabled (Settings toggle, default on; fails closed)',
+        optional: true, defaultOn: true,
+        metadata: 'Generated with Grolo (Axlion)',
+      },
     },
     stillmin: {
       notebook: 'idatacore/grolo-z-image-smoke',
@@ -38,6 +44,21 @@ export async function handler(event) {
       composerWired: true,
       submitRoute: '/api/stillmin-submit',
       statusRoute: '/api/stillmin-status',
+      watermark: {
+        text: 'Grolo Stillmin', position: 'bottom-right',
+        appliedTo: 'every image before save, plus PNG text chunks, when enabled (same Settings toggle, default on)',
+        optional: true, defaultOn: true,
+      },
+    },
+    vono: {
+      availability: 'unavailable',
+      model: 'Grolo Vono own-voice LoRA (planned, open-license audio)',
+      note: 'Vono is not trained or wired yet. ElevenLabs Daniel is the external voice route for spoken replies and Grolo character dialogue today; ElevenLabs is not Vono.',
+      afrazStep: brandedConfigStatus().find((m) => m.id === 'grolo-vono')?.afrazStep,
+    },
+    externalVoice: {
+      provider: 'ElevenLabs', voice: 'Daniel', model: 'eleven_turbo_v2_5',
+      note: 'External voice route only — not Grolo Vono.',
     },
     sonaris: {
       availability: 'unavailable',

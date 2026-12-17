@@ -9,6 +9,7 @@ export interface GroloRequestValue {
   durationSeconds: number;
   steps: number;
   dialogue: string;
+  watermark: boolean;
 }
 
 export declare function cleanGroloDialogue(raw: unknown): string;

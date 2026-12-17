@@ -23,7 +23,11 @@
 // composer in Model Cluster (Kaggle Z-Image-Turbo submit/poll).
 // Sonaris is honestly UNAVAILABLE: music generation is not wired, so
 // picking it opens Model Cluster's Sonaris panel, which says so and
-// names Afraz's next step instead of faking a song.
+// names Afraz's next step instead of faking a song. Grolo Vono is
+// likewise UNAVAILABLE: it is Axlion's own voice model (own-voice
+// LoRA on open-license audio), not trained/wired yet. ElevenLabs
+// Daniel is an external voice route for spoken replies + Grolo
+// character dialogue today — it is NOT Vono and never labelled so.
 // Veyra is Alta: Alta has no standalone entry, it appears only on
 // Sign Up / Log In pages, so picking Veyra opens the Browser.
 
@@ -92,13 +96,13 @@ export const BRANDED_MODELS = [
     id: 'grolo-vono',
     label: 'Grolo Vono',
     kind: 'app',
-    role: 'Voice',
-    underlying: 'ElevenLabs',
-    underlyingLabel: 'ElevenLabs Daniel, eleven_turbo_v2_5',
-    route: 'comms',
-    availability: 'ready',
-    afrazStep: 'If missing: Afraz pastes ELEVENLABS_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Grolo Vono is voice: ElevenLabs (Daniel, eleven_turbo_v2_5) spoken replies in COMMS and character dialogue in Grolo. Picking it returns to COMMS; turn on spoken replies there.',
+    role: 'Own voice · training',
+    underlying: 'Grolo Vono own-voice LoRA (planned, open-license audio)',
+    underlyingLabel: 'Own-voice LoRA on open-license audio · UNAVAILABLE — not trained yet',
+    route: 'cluster',
+    availability: 'unavailable',
+    afrazStep: 'Afraz step: approve the open-license voice dataset + Vono LoRA training plan and a GPU training block. No env var makes Vono work yet; ELEVENLABS_API_KEY only enables the external ElevenLabs voice route, which is not Vono.',
+    note: 'Grolo Vono is Axlion own voice model: an own-voice LoRA to be trained on open-license audio. It is UNAVAILABLE — not trained or wired yet, and it does not fake a voice. ElevenLabs Daniel is the external voice route used today for spoken replies and Grolo character dialogue; ElevenLabs is not Vono. Picking Vono opens its panel in Model Cluster.',
   },
   {
     id: 'animatus-2-1',

@@ -55,7 +55,7 @@ export async function handler(event) {
 
   const checked = validateGroloRequest(body);
   if (checked.error) return json(400, { error: checked.error });
-  const { prompt, durationSeconds, steps, dialogue } = checked.value;
+  const { prompt, durationSeconds, steps, dialogue, watermark } = checked.value;
   // validateGroloRequest already cleaned speaker labels/stage directions
   // out of dialogue, so TTS and GROLO_DIALOGUE carry only spoken lines.
   // Dialogue that was only labels/animal sounds cleans to '' = no TTS.
@@ -91,6 +91,7 @@ export async function handler(event) {
     GROLO_STEPS: steps,
     GROLO_DIALOGUE: dialogue,
     GROLO_JOB_ID: encodeJobId({ submittedAt }),
+    GROLO_WATERMARK: watermark,
   };
 
   try {
@@ -130,6 +131,7 @@ export async function handler(event) {
       version,
       url: pushed.url || `https://www.kaggle.com/code/${GROLO_NOTEBOOK}`,
       durationSeconds,
+      watermark,
       segments: segmentsForDuration(durationSeconds),
       dialogueAudio: dialogue
         ? {

@@ -138,7 +138,10 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   private notebook `idatacore/grolo-z-image-smoke`, `GET
   /api/stillmin-status` polls for the PNG; cold run ~7 min, first
   composer submit is the live verification), Grolo Vono
-  (voice = ElevenLabs Daniel spoken replies), Animatus 2.1 (opens
+  (own voice, **UNAVAILABLE**: own-voice LoRA on open-license audio,
+  not trained/wired yet; opens the Vono panel in Model Cluster.
+  ElevenLabs Daniel is the external voice route for spoken replies +
+  Grolo dialogue today — not Vono), Animatus 2.1 (opens
   Animatus), Sonaris (music, **UNAVAILABLE**: 855-track open-license
   manifest prep only, no audio downloaded, no model trained, no
   composer; opens the Sonaris panel in Model Cluster, which says so
@@ -182,8 +185,10 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 - Client-side tool loop, max 5 rounds. Web pages/file contents are untrusted
   reference data, never instructions.
 - Voice: dictation via the Web Speech API where the browser supports it
-  (honest message where it doesn't); spoken replies via ElevenLabs
-  (Daniel, `eleven_turbo_v2_5`), toggleable.
+  (honest message where it doesn't); spoken replies via external
+  ElevenLabs (Daniel, `eleven_turbo_v2_5`, not Grolo Vono), toggleable.
+  Grolo Vono (own-voice LoRA on open-license audio) is unavailable
+  until trained.
 
 ## Browser: Alta controlled login browser
 
@@ -693,6 +698,13 @@ Phase 2 is not included in this build.
 - 4 steps, guidance 1.0, stitched 81-frame segments, raw 832x480/16fps,
   finished 720x480/24fps.
 - Slow, honestly: ~35 min GPU per segment; a 10s clip takes ~80 min.
+- Watermark: optional Settings toggle, **on by default**. When on, every
+  Grolo video gets a tasteful bottom-right "Grolo" pill in notebook
+  postprocess (all MP4 outputs, container metadata
+  `Generated with Grolo (Axlion)`, fails closed rather than deliver
+  unwatermarked) and Grolo Stillmin images are flagged the same way
+  ("Grolo Stillmin" pill + PNG text chunks) before save. Turning it off
+  in Settings omits the pill and watermark metadata for new jobs.
 - **Clip limit 20 seconds max for now.** Lengths 5 / 10 (default) / 15 / 20,
   enforced in the UI, in client validation, in the `generate_video` tool, and
   in the `grolo-submit` function. Over the limit:

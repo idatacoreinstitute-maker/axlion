@@ -73,7 +73,7 @@ export function configStatus(env = process.env) {
       c.accessCode ? [] : ['AXLION_ACCESS_CODE'], pasteStep(['AXLION_ACCESS_CODE'])),
     group('groq', 'Groq chat', Boolean(c.groqApiKey),
       c.groqApiKey ? [] : ['GROQ_API_KEY'], pasteStep(['GROQ_API_KEY'])),
-    group('elevenlabs', 'ElevenLabs voice', Boolean(c.elevenLabsApiKey),
+    group('elevenlabs', 'ElevenLabs external voice (not Vono)', Boolean(c.elevenLabsApiKey),
       c.elevenLabsApiKey ? [] : ['ELEVENLABS_API_KEY'], pasteStep(['ELEVENLABS_API_KEY'])),
     group('kaggle', 'Kaggle GPU (Grolo/Stillmin)', c.kaggleReady,
       c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)'],
@@ -129,7 +129,8 @@ const BRAND_REQUIREMENTS = {
   chat: (c) => (c.groqApiKey ? [] : ['GROQ_API_KEY']),
   'grolo-formian-2-0': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   'grolo-stillmin': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
-  'grolo-vono': (c) => (c.elevenLabsApiKey ? [] : ['ELEVENLABS_API_KEY']),
+  // Grolo Vono is unavailable own-voice LoRA training; no env var
+  // enables it. ELEVENLABS_API_KEY is the external voice route only.
   veyra: (c) => (c.addyApiKey ? [] : ['ADDY_API_KEY']),
   // Vexeno IV opens Model Cluster on Full; its lanes call Groq, so it needs
   // the key even though it is an app-kind brand.

@@ -11,18 +11,22 @@
 import {
   STILLMIN_NOTEBOOK, getKaggleJobStatus, pushKaggleNotebook,
 } from './grolo.mjs';
+import {
+  GROLO_WATERMARK_METADATA, STILLMIN_WATERMARK_TEXT, stillminWatermarkPython,
+} from './watermark.mjs';
 
 export { STILLMIN_NOTEBOOK };
 
-export function buildStillminNotebook({ prompt, width, height, seed, steps, jobId }) {
+export function buildStillminNotebook({ prompt, width, height, seed, steps, jobId, watermark = true }) {
   const payload = Buffer.from(JSON.stringify({
-    prompt, width, height, seed, steps, jobId,
+    prompt, width, height, seed, steps, jobId, watermark: watermark !== false,
   }), 'utf8').toString('base64');
   const code = [
     '# Grolo Stillmin — injected by Axlion stillmin-submit. No secrets here.',
     'import base64, json, time',
     `_P = json.loads(base64.b64decode("${payload}").decode("utf-8"))`,
     'print("Stillmin job", _P["jobId"], _P["width"], "x", _P["height"], "seed", _P["seed"])',
+    ...(watermark !== false ? stillminWatermarkPython() : []),
     't0 = time.time()',
     'try:',
     '    from diffusers import ZImagePipeline',
@@ -42,10 +46,24 @@ export function buildStillminNotebook({ prompt, width, height, seed, steps, jobI
     'image = pipe(prompt=_P["prompt"], width=_P["width"], height=_P["height"],',
     '             num_inference_steps=_P["steps"], guidance_scale=0.0,',
     '             generator=torch.Generator("cuda").manual_seed(_P["seed"])).images[0]',
-    'image.save("/kaggle/working/stillmin.png")',
+    ...(watermark !== false ? [
+      '# Flagged like Grolo video (Settings toggle, default on): pill burned',
+      '# in before save, plus PNG text chunks naming the generator.',
+      'image = _grolo_watermark_image(image, "' + STILLMIN_WATERMARK_TEXT + '")',
+      'from PIL.PngImagePlugin import PngInfo',
+      '_pnginfo = PngInfo()',
+      '_pnginfo.add_text("Software", "' + GROLO_WATERMARK_METADATA + '")',
+      '_pnginfo.add_text("Comment", "' + GROLO_WATERMARK_METADATA + '")',
+      '_pnginfo.add_text("grolo_watermark", "' + STILLMIN_WATERMARK_TEXT + '")',
+      'image.save("/kaggle/working/stillmin.png", pnginfo=_pnginfo)',
+    ] : [
+      '# Grolo watermark turned off in Settings for this job.',
+      'image.save("/kaggle/working/stillmin.png")',
+    ]),
     'report = {"status": "success", "jobId": _P["jobId"], "load_s": load_s,',
     '          "gen_s": time.time() - t1, "size": [_P["width"], _P["height"]],',
-    '          "total_s": time.time() - t0}',
+    '          "total_s": time.time() - t0,',
+    '          "watermark": ' + (watermark !== false ? '"' + STILLMIN_WATERMARK_TEXT + '"' : 'False') + '}',
     'open("/kaggle/working/stillmin-report.json", "w").write(json.dumps(report))',
     'print(json.dumps(report))',
   ].join('\n');

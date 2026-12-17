@@ -163,5 +163,12 @@ export function validateGroloRequest(body) {
   // May become '' (e.g. only "Cat: meow") — that means ambience-only.
   const dialogue = cleanGroloDialogue(rawDialogue);
 
-  return { value: { prompt, durationSeconds, steps, dialogue } };
+  // Watermark is optional in Settings, default ON: only an explicit
+  // boolean false disables it; omitted/garbage never silently opts out.
+  if (input.watermark !== undefined && typeof input.watermark !== 'boolean') {
+    return { error: 'watermark must be true or false.' };
+  }
+  const watermark = input.watermark !== false;
+
+  return { value: { prompt, durationSeconds, steps, dialogue, watermark } };
 }

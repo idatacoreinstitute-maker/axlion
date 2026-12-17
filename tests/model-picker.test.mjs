@@ -24,7 +24,7 @@ test('picker lists the exact display names in order', () => {
     BRANDED_MODELS.map((m) => m.role),
     [
       'GPT everyday', 'GPT strongest · tier above Axlion Spark 3.1', 'Qwen coder',
-      'Video', 'Images', 'Voice', 'Animation', 'Music', 'Hearing',
+      'Video', 'Images', 'Own voice · training', 'Animation', 'Music', 'Hearing',
       'MiniCAD', 'Self-Heal', 'Alta',
       'Decides · careful 120B',
       'Decides · verification',
@@ -62,7 +62,7 @@ test('create brands open real apps, never fake a chat model', () => {
   ];
   assert.deepEqual(
     ids.map((id) => brandedSelectionAction(id).view),
-    ['cluster', 'cluster', 'comms', 'animatus', 'cluster', 'hearing',
+    ['cluster', 'cluster', 'cluster', 'animatus', 'cluster', 'hearing',
       'minicad', 'selfheal', 'browser'],
   );
   for (const id of ids) {
@@ -77,7 +77,12 @@ test('create brands open real apps, never fake a chat model', () => {
   assert.match(brandedModelById('grolo-stillmin').underlyingLabel, /Z-Image/);
   assert.match(brandedModelById('grolo-stillmin').note, /Stillmin composer/);
   assert.equal(brandedModelById('grolo-stillmin').availability, 'ready');
-  assert.match(brandedModelById('grolo-vono').underlyingLabel, /ElevenLabs/);
+  // Vono honesty: own-voice LoRA, unavailable; ElevenLabs external, not Vono.
+  assert.match(brandedModelById('grolo-vono').underlyingLabel, /Own-voice LoRA.*UNAVAILABLE/);
+  assert.doesNotMatch(brandedModelById('grolo-vono').underlying, /ElevenLabs/);
+  assert.equal(brandedModelById('grolo-vono').availability, 'unavailable');
+  assert.match(brandedModelById('grolo-vono').note, /ElevenLabs is not Vono/);
+  assert.match(brandedModelById('grolo-vono').afrazStep, /open-license voice dataset/);
   // Sonaris honesty: music generation not wired yet, no fake song.
   assert.match(brandedModelById('sonaris').note, /UNAVAILABLE/);
   assert.match(brandedModelById('sonaris').note, /does not fake/);
@@ -180,6 +185,9 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.match(app, /<h2>Grolo Formian 2\.0<\/h2>/);
   assert.match(app, /<h2>Grolo Stillmin<\/h2>/);
   assert.match(app, /Queue Stillmin image/);
+  assert.match(app, /<h2>Grolo Vono<\/h2>/);
+  assert.match(app, /UNAVAILABLE — own voice model is not trained yet/);
+  assert.match(app, /external ElevenLabs, Daniel — not Vono/);
   assert.match(app, /<h2>Sonaris<\/h2>/);
   assert.match(app, /UNAVAILABLE — music generation is not wired/);
   assert.match(app, /brandedConfig=\{status\?\.brandedModels\}/);

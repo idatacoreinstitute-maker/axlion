@@ -14,7 +14,7 @@ test('stillmin validation: prompt, sizes, seed', () => {
   assert.match(validateStillminRequest({ prompt: 'x', seed: -1 }).error, /seed/);
   const ok = validateStillminRequest({ prompt: ' a cat ', size: '1024x576', seed: 7 });
   assert.deepEqual(ok.value, {
-    prompt: 'a cat', size: '1024x576', width: 1024, height: 576, seed: 7, steps: 9,
+    prompt: 'a cat', size: '1024x576', width: 1024, height: 576, seed: 7, steps: 9, watermark: true,
   });
 });
 

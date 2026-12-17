@@ -24,5 +24,10 @@ export function validateStillminRequest(body = {}) {
   if (!Number.isInteger(seedRaw) || seedRaw < 0 || seedRaw > 2_147_483_647) {
     return { error: 'Stillmin seed must be a whole number from 0 to 2147483647.' };
   }
-  return { value: { prompt, size: size.id, width: size.width, height: size.height, seed: seedRaw, steps: 9 } };
+  if (body.watermark !== undefined && typeof body.watermark !== 'boolean') {
+    return { error: 'watermark must be true or false.' };
+  }
+  // Same Settings toggle as Grolo video, default ON.
+  const watermark = body.watermark !== false;
+  return { value: { prompt, size: size.id, width: size.width, height: size.height, seed: seedRaw, steps: 9, watermark } };
 }

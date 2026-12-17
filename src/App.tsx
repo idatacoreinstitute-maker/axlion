@@ -226,7 +226,7 @@ export default function App() {
   const [files, setFiles] = useState<AxlionFile[]>(() => load('files', []));
   const [jobs, setJobs] = useState<GroloJob[]>(() => load('jobs', []));
   const [prefs, setPrefs] = useState<Preferences>(() =>
-    load('prefs', { model: GROQ_MODELS[0], spokenReplies: false }),
+    load('prefs', { model: GROQ_MODELS[0], spokenReplies: false, groloWatermark: true }),
   );
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -662,7 +662,7 @@ export default function App() {
   // Branded model picker, exact names: Axlion Spark 3.1 / Axlion
   // Nemo / Axlion Dextram 3.2 switch the exact Groq model; create
   // brands (Grolo Formian 2.0 video — not MiniCAD, Grolo Stillmin
-  // images, Grolo Vono voice, Animatus 2.1, Sonaris music, Audion
+  // images, Grolo Vono own voice (unavailable), Animatus 2.1, Sonaris music, Audion
   // hearing, Sculptor MiniCAD, Mendex Self-Heal, Veyra Alta) open
   // the real app and leave the last chat model untouched. The
   // notice names the real underlying engine — no fake models.
@@ -860,6 +860,7 @@ export default function App() {
               durationSeconds: next.durationSeconds,
               steps: next.steps,
               dialogue: next.dialogue,
+              watermark: next.watermark !== false,
             },
           });
           const running: GroloJob = { ...next, status: 'running', backendJobId: data.jobId };
@@ -899,7 +900,8 @@ export default function App() {
           (j.status === 'queued' || j.status === 'running') &&
           j.prompt.trim().toLowerCase() === prompt.trim().toLowerCase() &&
           j.durationSeconds === durationSeconds &&
-          j.dialogue === dialogue,
+          j.dialogue === dialogue &&
+          (j.watermark !== false) === (prefsRef.current.groloWatermark !== false),
       );
       if (duplicate) return { job: duplicate, deduped: true };
       const job: GroloJob = {
@@ -909,6 +911,7 @@ export default function App() {
         durationSeconds,
         steps,
         dialogue,
+        watermark: prefsRef.current.groloWatermark !== false,
         status: 'queued',
         createdAt: Date.now(),
       };
@@ -944,6 +947,7 @@ export default function App() {
   async function submitStillminComposer() {
     const checked = validateStillminRequest({
       prompt: stillminPrompt, size: stillminSize, seed: stillminSeed,
+      watermark: prefsRef.current.groloWatermark !== false,
     });
     if ('error' in checked) {
       setStillminJob({ status: 'failed', error: checked.error });
@@ -952,7 +956,7 @@ export default function App() {
     setStillminJob({ status: 'queued', prompt: checked.value.prompt });
     try {
       const data = await callFunction<{ jobId: string }>('stillmin-submit', {
-        body: { prompt: checked.value.prompt, size: checked.value.size, seed: checked.value.seed },
+        body: { prompt: checked.value.prompt, size: checked.value.size, seed: checked.value.seed, watermark: checked.value.watermark },
       });
       setStillminJob({ status: 'running', prompt: checked.value.prompt });
       for (let attempt = 0; attempt < 40; attempt++) {
@@ -2859,6 +2863,22 @@ export default function App() {
             </section>
 
             <section className="panel">
+              <h2>Grolo Vono</h2>
+              <p className="error-note">UNAVAILABLE — own voice model is not trained yet.</p>
+              <p className="muted">
+                Grolo Vono is Axlion own voice model: an own-voice LoRA to be
+                trained on open-license audio. No Vono voice is wired, and
+                nothing here fakes one. ElevenLabs Daniel is the external
+                voice route used today for spoken replies and Grolo character
+                dialogue — ElevenLabs is not Vono.
+              </p>
+              <p className="muted small">
+                Afraz step: approve the open-license voice dataset + Vono LoRA
+                training plan and a GPU training block. No env var makes Vono work yet.
+              </p>
+            </section>
+
+            <section className="panel">
               <h2>Sonaris</h2>
               <p className="error-note">UNAVAILABLE — music generation is not wired yet.</p>
               <p className="muted">
@@ -3511,7 +3531,15 @@ export default function App() {
                   checked={prefs.spokenReplies}
                   onChange={(e) => setPrefs({ ...prefs, spokenReplies: e.target.checked })}
                 />
-                Speak replies aloud (ElevenLabs, Daniel, eleven_turbo_v2_5)
+                Speak replies aloud (external ElevenLabs, Daniel — not Vono)
+              </label>
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  checked={prefs.groloWatermark !== false}
+                  onChange={(e) => setPrefs({ ...prefs, groloWatermark: e.target.checked })}
+                />
+                Grolo watermark (bottom-right pill on Grolo videos + Stillmin images; on by default)
               </label>
 
               <h3 className="queue-title">Identity &amp; sync</h3>
@@ -4047,7 +4075,7 @@ export default function App() {
                   placeholder="Message Axlion…"
                   rows={1}
                 />
-                <label className="speak-toggle" title="Speak replies aloud (ElevenLabs, Daniel)">
+                <label className="speak-toggle" title="Speak replies aloud (external ElevenLabs, Daniel — not Vono)">
                   <input
                     type="checkbox"
                     checked={prefs.spokenReplies}

@@ -103,6 +103,8 @@ export interface GroloJob {
   durationSeconds: number;
   steps: number;
   dialogue: string;
+  /** Settings watermark toggle at queue time; undefined = on (default). */
+  watermark?: boolean;
   status: JobStatus;
   createdAt: number;
   /** Exact error from the backend, shown on the job. Never hidden. */
@@ -118,6 +120,8 @@ export interface Preferences {
    * keep `model` in sync; app brands leave the last chat model. */
   brandedModel?: string;
   spokenReplies: boolean;
+  /** Grolo/Stillmin watermark; undefined = on (default). */
+  groloWatermark?: boolean;
 }
 
 export interface SecretStatus {

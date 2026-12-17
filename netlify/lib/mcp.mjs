@@ -118,7 +118,7 @@ export const MCP_TOOLS = [
   {
     name: 'axlion_voice',
     description:
-      'Speak text with ElevenLabs (Daniel voice, eleven_turbo_v2_5). Returns base64 MP3 audio content. Max 1000 characters; spends ElevenLabs credits.',
+      'Speak text with external ElevenLabs (Daniel voice, eleven_turbo_v2_5) — not Grolo Vono, which is unavailable own-voice LoRA training. Returns base64 MP3 audio content. Max 1000 characters; spends ElevenLabs credits.',
     inputSchema: {
       type: 'object',
       properties: { text: { type: 'string', description: 'Text to speak (max 1000 chars).' } },
@@ -137,6 +137,7 @@ export const MCP_TOOLS = [
         prompt: { type: 'string', description: 'What happens in the clip.' },
         dialogue: { type: 'string', description: 'Optional line spoken by the character in the scene.' },
         seconds: { type: 'number', enum: [5, 10, 15, 20], description: 'Clip length. Default 10.' },
+        watermark: { type: 'boolean', description: 'Grolo watermark pill. Default true; false only when explicitly requested.' },
       },
       required: ['prompt'],
       additionalProperties: false,
@@ -234,7 +235,7 @@ export const MCP_TOOLS = [
 
 const FEATURES = [
   'chat (Groq, fixed model order)',
-  'voice (ElevenLabs Daniel)',
+  'external voice (ElevenLabs Daniel, not Vono; Vono own-voice LoRA unavailable)',
   'Grolo video (Kaggle T4 x2, 20s max)',
   'Animatus animator (scene spec JSON)',
   'MiniCAD 3D (model spec JSON, WebGL in app)',
@@ -438,13 +439,14 @@ export function createMcpHandler(deps = {}) {
       const prompt = str(args, 'prompt', { required: true, max: 2000 });
       const dialogue = str(args, 'dialogue', { max: 500 });
       const seconds = args?.seconds ?? args?.durationSeconds ?? 10;
-      const checked = validateGroloRequest({ prompt, dialogue, durationSeconds: seconds });
+      const checked = validateGroloRequest({ prompt, dialogue, durationSeconds: seconds, watermark: args?.watermark });
       if (checked.error) throw new Error(checked.error);
       const { statusCode, data } = await callInternal(handlers.groloSubmit, {
         body: {
           prompt: checked.value.prompt,
           dialogue: checked.value.dialogue,
           durationSeconds: checked.value.durationSeconds,
+          watermark: checked.value.watermark,
         },
       });
       if (statusCode !== 202 || !data?.jobId) {

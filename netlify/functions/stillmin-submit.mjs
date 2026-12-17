@@ -29,7 +29,7 @@ export async function handler(event) {
     return json(202, {
       ...result, status: 'queued', notebook: STILLMIN_NOTEBOOK,
       model: 'Z-Image-Turbo bf16 on Kaggle T4',
-      size: checked.value.size, seed: checked.value.seed,
+      size: checked.value.size, seed: checked.value.seed, watermark: checked.value.watermark,
       note: 'Stillmin cold runs take minutes (model load + generation). Poll stillmin-status.',
     });
   } catch (err) {
