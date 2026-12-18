@@ -251,6 +251,7 @@ export default function LinuxApp({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);
+  const hostCursorRef = useRef<HTMLDivElement | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
   const emuRef = useRef<V86Emulator | null>(null);
   const bootedOnceRef = useRef(false);
@@ -696,7 +697,12 @@ export default function LinuxApp({
         )}
       </div>
 
-      <div ref={stageRef} className="astraos-linux-stage">
+      <div ref={stageRef} className="astraos-linux-stage"
+        onPointerMove={(e) => { const el = hostCursorRef.current; if (!el) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          el.style.transform = `translate3d(${e.clientX - r.left}px,${e.clientY - r.top}px,0)`;
+          el.style.opacity = '1'; }}
+        onPointerLeave={() => { if (hostCursorRef.current) hostCursorRef.current.style.opacity = '0'; }}>
         <div
           ref={screenRef}
           className={`linux-screen astraos-linux-screen${guestScreen.graphical ? ' guest-graphical' : ' guest-text'}`}
@@ -712,6 +718,9 @@ export default function LinuxApp({
         >
           <div />
           <canvas />
+        </div>
+        <div ref={hostCursorRef} className="astraos-host-cursor" aria-hidden="true">
+          <svg width="22" height="30" viewBox="0 0 22 30"><path d="M2 1 L2 24 L8 18.5 L11.5 27 L15 25.5 L11.5 17 L19 17 Z" fill="#fff" stroke="#111" strokeWidth="1.6" strokeLinejoin="round"/></svg>
         </div>
       </div>
 
