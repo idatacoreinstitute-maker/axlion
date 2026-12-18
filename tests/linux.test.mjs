@@ -145,7 +145,7 @@ test('alpine xfce image: built, selector present, hosted on Supabase', () => {
   assert.equal(alpineHostingReady('https://example.com/img'), true);
   assert.equal(alpineHostingReady(ALPINE_ASSET_BASE_URL), ALPINE_ASSET_BASE_URL.startsWith('https://'));
   // Selector + disabled-until-hosted boot wiring.
-  assert.match(linuxApp, /Buildroot terminal fallback/);
+  assert.doesNotMatch(linuxApp, /Buildroot terminal fallback|AstraOS Alpine (full desktop)/);
   assert.match(linuxApp, /ASTRAOS_FS_JSON_FILE/);
   assert.match(linuxApp, /Boot AstraOS/);
   assert.match(linuxApp, /bzimage_initrd_from_filesystem/);

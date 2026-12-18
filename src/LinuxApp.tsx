@@ -70,7 +70,6 @@ import {
   type LinuxImageId,
   type LinuxNetMode,
 } from './linux';
-import { ASTRAOS_IS_LINUX_LABEL } from './deeplink';
 import { callFunction } from './lib';
 import { TERMINAL_FIXER_MODEL, TERMINAL_FIXER_MAX_STEPS, blockedFixerCommand, parseFixerReply, fixerPrompt } from './terminalFixer';
 
@@ -210,7 +209,7 @@ export default function LinuxApp({
   onExit: () => void;
   hidden?: boolean;
 }) {
-  const [imageId, setImageId] = useState<LinuxImageId>('alpine-xfce');
+  const [imageId, setImageId] = useState<LinuxImageId>('tiny-astraos');
   const [netMode, setNetMode] = useState<LinuxNetMode>('relay');
   const [state, setState] = useState<LinuxBootState>('off');
   const [error, setError] = useState('');
@@ -371,7 +370,7 @@ export default function LinuxApp({
   useEffect(() => {
     if (bootedOnceRef.current) return;
     bootedOnceRef.current = true;
-    void boot('alpine-xfce', 'relay', displayMode);
+    void boot('tiny-astraos', 'relay', displayMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -427,8 +426,8 @@ export default function LinuxApp({
     markerAtRef.current = 0;
     try {
       void registerAstraOSServiceWorker();
-      const alpine = image === 'alpine-xfce';
-      const tiny = image === 'tiny-astraos';
+      const alpine = false;
+      const tiny = true; void image;
       const tinyBlob = async (url: string) => {
         const t = await (await fetch(url)).text();
         const bin = atob(t.replace(/\s/g, ''));
@@ -750,7 +749,7 @@ export default function LinuxApp({
         <div className="astraos-boot-screen" role="status">
           <div className="astraos-boot-card">
             <h2><img className="astraos-logo-inline" src="/astraos-logo.svg" alt="" aria-hidden="true" />AstraOS</h2>
-            <p>{ASTRAOS_IS_LINUX_LABEL}</p>
+            <p>Tiny AstraOS (2.6 MB) — the only AstraOS.</p>
             <p className="muted">
               {imageId === 'tiny-astraos'
                 ? TINY_IMAGE.note
@@ -783,14 +782,8 @@ export default function LinuxApp({
               >
                 {state === 'error' ? 'Boot again' : 'Boot AstraOS'}
               </button>
-              <button type="button" className="ghost-button" onClick={() => setImageId('alpine-xfce')}>
-                AstraOS Alpine (full desktop)
-              </button>
               <button type="button" className="ghost-button" onClick={() => setImageId('tiny-astraos')}>
                 Tiny AstraOS (2.6 MB)
-              </button>
-              <button type="button" className="ghost-button" onClick={() => setImageId('buildroot')}>
-                Buildroot terminal fallback
               </button>
               <button type="button" className="ghost-button" onClick={onExit}>
                 Back to chat
