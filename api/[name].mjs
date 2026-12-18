@@ -13,6 +13,7 @@ import { handler as aliases } from '../netlify/functions/aliases.mjs';
 import { handler as appstore } from '../netlify/functions/appstore.mjs';
 import { handler as netproxy } from '../netlify/functions/netproxy.mjs';
 import { handler as mcp } from '../netlify/functions/mcp.mjs';
+import { handler as oauth } from '../netlify/functions/oauth.mjs';
 import { handler as neoiCloud } from '../netlify/functions/neoi-cloud.mjs';
 import { handler as splitCompute } from '../netlify/functions/split-compute.mjs';
 import { handler as quota } from '../netlify/functions/quota.mjs';
@@ -30,6 +31,7 @@ const HANDLERS = {
   appstore,
   netproxy,
   mcp,
+  oauth,
   'neoi-cloud': neoiCloud,
   'split-compute': splitCompute,
   quota,
@@ -64,6 +66,7 @@ export default async function vercelHandler(req, res) {
     httpMethod: req.method,
     headers: req.headers ?? {},
     queryStringParameters: query,
+    path: req.url ? String(req.url).split('?')[0] : '',
     body: req.method === 'GET' || req.method === 'HEAD' ? null : await readBody(req),
   };
   let result;

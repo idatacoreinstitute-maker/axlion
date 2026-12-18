@@ -35,6 +35,7 @@ import { handler as groloStatusHandler } from '../functions/grolo-status.mjs';
 import { handler as appstoreHandler } from '../functions/appstore.mjs';
 import { handler as browseHandler } from '../functions/browse.mjs';
 import { buildViewLink, VIEW_LINK_GATE_NOTE } from '../../shared/viewLinks.mjs';
+import { requestOrigin, verifyOAuthAccessToken, OAUTH_SCOPE } from './oauth.mjs';
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 export const MCP_SERVER_INFO = { name: 'axlion-mcp', version: '1.0.0' };
@@ -643,7 +644,7 @@ export function createMcpHandler(deps = {}) {
           capabilities: { tools: { listChanged: false } },
           serverInfo: MCP_SERVER_INFO,
           instructions:
-            'Axlion MCP: chat, voice, Grolo video (slow, 20s max, poll grolo_status), Animatus/MiniCAD spec JSON, Neois orchestra, Flathub search, sessionless browse, Self-Heal checks. Every result carries viewUrl/openUrl: show that visible Axlion link to the user so they can click and see the created work directly (gate still applies, no secrets in the URL). Auth is the Axlion security code header.',
+            'Axlion MCP: chat, voice, Grolo video (slow, 20s max, poll grolo_status), Animatus/MiniCAD spec JSON, Neois orchestra, Flathub search, sessionless browse, Self-Heal checks. Every result carries viewUrl/openUrl: show that visible Axlion link to the user so they can click and see the created work directly (gate still applies, no secrets in the URL). Auth is the Axlion security code header, Bearer code, or OAuth 2.1 PKCE token.',
         });
       }
       case 'ping':
@@ -676,8 +677,23 @@ export function createMcpHandler(deps = {}) {
     for (const [k, v] of Object.entries(event.headers ?? {})) headers[k.toLowerCase()] = v;
     const bearer = /^Bearer\s+(.+)$/i.exec(headers.authorization ?? '')?.[1]?.trim();
     const sent = headers['x-axlion-code'] || headers['x-axlion-access-code'] || bearer || '';
-    if (!sent || !(await codesEqual(sent, expected))) {
-      return http(401, rpcError(null, -32001, 'Unauthorized: send the Axlion security code as x-axlion-code header or Authorization: Bearer <code>.'));
+    // Bearer gate unchanged (security code directly), plus OAuth 2.1
+    // access tokens minted by /oauth/authorize after the same code was
+    // entered there (ChatGPT/Claude MCP connectors).
+    const origin = requestOrigin(event, env);
+    const authorized =
+      sent &&
+      ((await codesEqual(sent, expected)) ||
+        (bearer && (await verifyOAuthAccessToken(bearer, expected, `${origin}/api/mcp`))));
+    if (!authorized) {
+      return http(
+        401,
+        rpcError(null, -32001, 'Unauthorized: send the Axlion security code as x-axlion-code header or Authorization: Bearer <code>, or connect via OAuth (see WWW-Authenticate).'),
+        {
+          'www-authenticate':
+            `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource", scope="${OAUTH_SCOPE}"`,
+        },
+      );
     }
 
     const raw = event.body ?? '';

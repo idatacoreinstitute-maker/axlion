@@ -1026,6 +1026,21 @@ Auth is the Axlion security code, as an `x-axlion-code` header (or
 `AXLION_ACCESS_CODE` is unset on the host, 401 when wrong. Keep the
 code in your MCP client's secret/env settings — **never commit it**.
 
+**ChatGPT / OAuth clients:** Axlion is also its own OAuth 2.1
+authorization server (authorization code + PKCE S256, dynamic client
+registration, Client ID Metadata Documents). Discovery:
+`/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-authorization-server`; endpoints `/oauth/authorize`,
+`/oauth/token`, `/oauth/register`. A 401 from `/api/mcp` carries a
+`WWW-Authenticate: Bearer resource_metadata="…"` challenge. To connect
+in ChatGPT: Settings → Connectors → Advanced → Developer mode on →
+Create connector → MCP server URL `https://axlion.vercel.app/api/mcp`,
+authentication OAuth → Connect → type the Axlion security code on the
+Axlion authorize page → Allow. ChatGPT only receives a scoped,
+expiring token (7-day access, 30-day refresh); the code itself never
+leaves the authorize page, and rotating `AXLION_ACCESS_CODE` revokes
+every OAuth token. The direct bearer-code gate above is unchanged.
+
 Tools: `axlion_status`, `axlion_chat`, `axlion_voice` (ElevenLabs
 MP3 audio content), `grolo_generate` + `grolo_status` (slow Kaggle
 job, 20s max, poll for the video URL), `animatus_create` and
