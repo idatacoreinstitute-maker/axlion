@@ -283,7 +283,7 @@ export default function LinuxApp({
   // screen-set-size event (missed/mismatched event = wrong box,
   // small guest + black bars). 1s check, no-op when unchanged.
   useEffect(() => {
-    if (state !== 'running') return;
+    if (state !== 'running' || desktopReady) return; // no polling competing with guest once desktop is up
     const timer = setInterval(() => {
       const canvas = screenRef.current?.querySelector('canvas');
       if (canvas && canvas.width > 64 && canvas.height > 64) {
@@ -294,7 +294,7 @@ export default function LinuxApp({
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [state]);
+  }, [state, desktopReady]);
 
   // Black-void fix: GUI_READY marker alone must NOT hide the
   // overlay (old guest printed it on a 4s timer before paint).
@@ -704,10 +704,8 @@ export default function LinuxApp({
           style={
             fit.width > 0
               ? {
-                  width: `${fit.width}px`,
-                  height: `${fit.height}px`,
-                  ['--guest-w' as string]: `${fit.width}px`,
-                  ['--guest-h' as string]: `${fit.height}px`,
+                  ['--guest-w' as string]: `${stageSize.width}px`,
+                  ['--guest-h' as string]: `${stageSize.height}px`,
                 }
               : undefined
           }

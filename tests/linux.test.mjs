@@ -328,8 +328,10 @@ test('tiny AstraOS labelled vs Alpine, reuses v86 bzimage/initrd', () => {
 test('tiny AstraOS: one cursor, canvas fills fitted box, no Alpine warm fetch', () => {
   const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
-  assert.match(css, /astraos-linux-screen \{ cursor: none; \}/);
+  assert.match(css, /astraos-linux-stage \* \{ cursor: none !important; \}/);
+  assert.match(css, /width: 100% !important; height: 100% !important; background: #000/);
   assert.match(css, /width: 100% !important; height: 100% !important/);
   assert.match(app, /desktopReady \|\| imageId !== 'alpine-xfce'/);
   assert.match(app, /prev\.width === canvas\.width/);
+  assert.match(app, /state !== 'running' \|\| desktopReady/);
 });

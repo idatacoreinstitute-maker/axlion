@@ -135,7 +135,7 @@ export const TINY_IMAGE = {
   kernelB64Url: '/astraos-tiny-bzimage.b64.txt',
   initrdB64Url: '/astraos-tiny-initrd.b64.txt',
   memoryMb: 128,
-  cmdline: 'console=ttyS0 console=tty0',
+  cmdline: 'console=ttyS0 console=tty0 video=Virtual-1:1280x720', // true 16:9 guest (verified headless v86: screen 1280x720x32, desktop up)
 };
 export type LinuxImageId = 'buildroot' | 'alpine-xfce' | 'tiny-astraos';
 export function alpineHostingReady(baseUrl: string = ALPINE_ASSET_BASE_URL): boolean {
