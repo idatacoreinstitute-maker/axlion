@@ -261,14 +261,40 @@ export default function LinuxApp({
 
   useEffect(() => {
     const stage = stageRef.current;
-    if (!stage || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect) setStageSize({ width: rect.width, height: rect.height });
-    });
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, []);
+    if (!stage) return;
+    const measure = () => {
+      const r = stage.getBoundingClientRect();
+      setStageSize({ width: r.width, height: r.height });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    document.addEventListener('fullscreenchange', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null
+      : new ResizeObserver(measure);
+    observer?.observe(stage);
+    return () => {
+      window.removeEventListener('resize', measure);
+      document.removeEventListener('fullscreenchange', measure);
+      observer?.disconnect();
+    };
+  }, [hidden]);
+
+  // Fit aspect from the real canvas pixels, not only the
+  // screen-set-size event (missed/mismatched event = wrong box,
+  // small guest + black bars). 1s check, no-op when unchanged.
+  useEffect(() => {
+    if (state !== 'running') return;
+    const timer = setInterval(() => {
+      const canvas = screenRef.current?.querySelector('canvas');
+      if (canvas && canvas.width > 64 && canvas.height > 64) {
+        setGuestScreen((prev) =>
+          prev.width === canvas.width && prev.height === canvas.height && prev.graphical
+            ? prev
+            : { width: canvas.width, height: canvas.height, graphical: true });
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [state]);
 
   // Black-void fix: GUI_READY marker alone must NOT hide the
   // overlay (old guest printed it on a 4s timer before paint).
@@ -320,7 +346,7 @@ export default function LinuxApp({
   // Warm critical app blobs into SW cache once desktop paints,
   // idle + sequential so it never competes with interaction.
   useEffect(() => {
-    if (!desktopReady) return;
+    if (!desktopReady || imageId !== 'alpine-xfce') return; // Tiny: no Alpine warm downloads competing with guest
     let cancelled = false;
     const timer = setTimeout(() => {
       void (async () => {
@@ -331,7 +357,7 @@ export default function LinuxApp({
       })();
     }, 3000);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [desktopReady]);
+  }, [desktopReady, imageId]);
 
   // Virtual SSD: inject IndexedDB files into guest ~/ssd once
   // per boot when the desktop paints, so AstraOS pickers/save

@@ -637,15 +637,20 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   border-radius: 0; min-height: 0; overflow: hidden;
   width: 100%; height: 100%; background: #000;
 }
+.astraos-linux-stage .astraos-linux-screen { cursor: none; }
 .astraos-linux-stage .astraos-linux-screen canvas {
-  display: block; width: 100%; height: 100%;
+  /* !important beats v86 inline guest-size px: canvas fills the
+     fitted box (was small top-left with black right/bottom).
+     cursor:none hides host pointer: only guest cursor shows. */
+  display: block; width: 100% !important; height: 100% !important;
+  cursor: none;
   max-width: none; max-height: none;
   /* Own compositor layer: iGPU scales/presents the guest frame
      instead of CPU repaint. No WebGPU needed for this. */
   transform: translateZ(0);
 }
 .astraos-linux-stage .astraos-linux-screen.guest-text canvas { image-rendering: pixelated; }
-.astraos-linux-stage .astraos-linux-screen.guest-graphical canvas { image-rendering: pixelated; }
+.astraos-linux-stage .astraos-linux-screen.guest-graphical canvas { image-rendering: auto; }
 /* v86 text mode renders rows into a div; scale its font with the
    fitted box (80 cols x 25 rows) instead of fixed 12px. */
 .astraos-linux-stage .astraos-linux-screen > div {

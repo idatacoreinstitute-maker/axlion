@@ -227,7 +227,7 @@ test('VGA scaling: screen-set-size text cols/rows vs graphical px', () => {
   const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   assert.match(styles, /\.astraos-linux-stage \{[^}]*background: #000/);
   assert.match(styles, /guest-text canvas \{ image-rendering: pixelated; \}/);
-  assert.match(styles, /guest-graphical canvas \{ image-rendering: pixelated; \}/);
+  assert.match(styles, /guest-graphical canvas \{ image-rendering: auto; \}/);
   assert.doesNotMatch(styles, /\.astraos-linux-screen canvas \{ max-width: 100%; max-height: 100%; width: auto/);
 });
 
@@ -323,4 +323,13 @@ test('tiny AstraOS labelled vs Alpine, reuses v86 bzimage/initrd', () => {
   assert.match(app, /bzimage: \{ url: tinyKernel \}, initrd: \{ url: tinyInitrd \}/);
   assert.match(app, /Tiny AstraOS \(2\.6 MB\)/);
   assert.match(linux, /ASTRA_DESKTOP_UP/);
+});
+
+test('tiny AstraOS: one cursor, canvas fills fitted box, no Alpine warm fetch', () => {
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
+  assert.match(css, /astraos-linux-screen \{ cursor: none; \}/);
+  assert.match(css, /width: 100% !important; height: 100% !important/);
+  assert.match(app, /desktopReady \|\| imageId !== 'alpine-xfce'/);
+  assert.match(app, /prev\.width === canvas\.width/);
 });
