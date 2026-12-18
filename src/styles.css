@@ -635,15 +635,16 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .astraos-linux-stage .astraos-linux-screen {
   position: relative; flex: none; margin: 0; padding: 0;
   border-radius: 0; min-height: 0; overflow: hidden;
-  /* !important: v86 overwrites container inline width/height with
-     guest px after React renders, leaving guest small centered.
-     Fill the whole stage; mouse-absolute uses container rect, so
-     fill = edge-exact mapping, no letterbox offset. */
-  width: 100% !important; height: 100% !important; background: #000;
+  /* True guest aspect (1280x720 = 16:9) contain-fit box, centered
+     on black: never stretched to the stage shape. !important with
+     JS-set vars beats v86 clearing inline width/height; the
+     container IS the guest box, so vmmouse absolute mapping from
+     its rect is edge-exact and clicks land under the host tip. */
+  width: var(--fit-w, 100%) !important; height: var(--fit-h, 100%) !important; background: #000;
 }
 .astraos-linux-stage, .astraos-linux-stage * { cursor: none !important; }
 .astraos-linux-stage { position: relative; }
-.astraos-host-cursor { position:absolute; left:0; top:0; z-index:5; pointer-events:none; opacity:0; will-change:transform; filter:drop-shadow(1px 2px 2px rgba(0,0,0,.45)); }
+.astraos-host-cursor { position:absolute; left:0; top:0; z-index:5; pointer-events:none; opacity:0; will-change:transform; filter:drop-shadow(1px 1px 1px rgba(0,0,0,.4)); line-height:0; }
 .astraos-linux-stage .astraos-linux-screen canvas {
   /* !important beats v86 inline guest-size px: canvas fills the
      fitted box (was small top-left with black right/bottom).

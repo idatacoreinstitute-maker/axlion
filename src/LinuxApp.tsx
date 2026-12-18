@@ -252,6 +252,7 @@ export default function LinuxApp({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const hostCursorRef = useRef<HTMLDivElement | null>(null);
+  const stageRectRef = useRef<{ left: number; top: number } | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
   const emuRef = useRef<V86Emulator | null>(null);
   const bootedOnceRef = useRef(false);
@@ -259,6 +260,46 @@ export default function LinuxApp({
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [log]);
+
+  // Glued host cursor: native pointermove, cached stage rect
+  // (refreshed on enter/resize/scroll/fullscreen), transform only.
+  // No React re-render, no getBoundingClientRect per move, tip =
+  // hotspot. Guest draws no cursor (astra_host_cursor=1) and the
+  // vmmouse absolute pointer lands clicks under this exact tip.
+  useEffect(() => {
+    const stage = stageRef.current;
+    const el = hostCursorRef.current;
+    if (!stage || !el) return;
+    const refresh = () => {
+      const r = stage.getBoundingClientRect();
+      stageRectRef.current = { left: r.left, top: r.top };
+    };
+    const move = (e: PointerEvent) => {
+      if (!stageRectRef.current) refresh();
+      const r = stageRectRef.current!;
+      el.style.transform =
+        `translate3d(${e.clientX - r.left - 1}px,${e.clientY - r.top - 1}px,0)`;
+      el.style.opacity = '1';
+    };
+    const leave = () => { el.style.opacity = '0'; };
+    refresh();
+    stage.addEventListener('pointermove', move, { passive: true });
+    stage.addEventListener('pointerdown', move, { passive: true });
+    stage.addEventListener('pointerenter', refresh, { passive: true });
+    stage.addEventListener('pointerleave', leave, { passive: true });
+    window.addEventListener('resize', refresh);
+    window.addEventListener('scroll', refresh, true);
+    document.addEventListener('fullscreenchange', refresh);
+    return () => {
+      stage.removeEventListener('pointermove', move);
+      stage.removeEventListener('pointerdown', move);
+      stage.removeEventListener('pointerenter', refresh);
+      stage.removeEventListener('pointerleave', leave);
+      window.removeEventListener('resize', refresh);
+      window.removeEventListener('scroll', refresh, true);
+      document.removeEventListener('fullscreenchange', refresh);
+    };
+  }, [hidden]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -697,12 +738,7 @@ export default function LinuxApp({
         )}
       </div>
 
-      <div ref={stageRef} className="astraos-linux-stage"
-        onPointerMove={(e) => { const el = hostCursorRef.current; if (!el) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          el.style.transform = `translate3d(${e.clientX - r.left}px,${e.clientY - r.top}px,0)`;
-          el.style.opacity = '1'; }}
-        onPointerLeave={() => { if (hostCursorRef.current) hostCursorRef.current.style.opacity = '0'; }}>
+      <div ref={stageRef} className="astraos-linux-stage">
         <div
           ref={screenRef}
           className={`linux-screen astraos-linux-screen${guestScreen.graphical ? ' guest-graphical' : ' guest-text'}`}
@@ -710,8 +746,10 @@ export default function LinuxApp({
           style={
             fit.width > 0
               ? {
-                  ['--guest-w' as string]: `${stageSize.width}px`,
-                  ['--guest-h' as string]: `${stageSize.height}px`,
+                  ['--guest-w' as string]: `${fit.width}px`,
+                  ['--guest-h' as string]: `${fit.height}px`,
+                  ['--fit-w' as string]: `${fit.width}px`,
+                  ['--fit-h' as string]: `${fit.height}px`,
                 }
               : undefined
           }
@@ -720,7 +758,7 @@ export default function LinuxApp({
           <canvas />
         </div>
         <div ref={hostCursorRef} className="astraos-host-cursor" aria-hidden="true">
-          <svg width="22" height="30" viewBox="0 0 22 30"><path d="M2 1 L2 24 L8 18.5 L11.5 27 L15 25.5 L11.5 17 L19 17 Z" fill="#fff" stroke="#111" strokeWidth="1.6" strokeLinejoin="round"/></svg>
+          <svg width="14" height="20" viewBox="0 0 22 30"><path d="M2 1 L2 24 L8 18.5 L11.5 27 L15 25.5 L11.5 17 L19 17 Z" fill="#fff" stroke="#111" strokeWidth="1.6" strokeLinejoin="round"/></svg>
         </div>
       </div>
 

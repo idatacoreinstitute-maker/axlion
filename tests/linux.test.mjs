@@ -329,9 +329,33 @@ test('tiny AstraOS: one cursor, canvas fills fitted box, no Alpine warm fetch', 
   const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
   assert.match(css, /astraos-linux-stage \* \{ cursor: none !important; \}/);
-  assert.match(css, /width: 100% !important; height: 100% !important; background: #000/);
+  assert.match(css, /width: var\(--fit-w, 100%\) !important; height: var\(--fit-h, 100%\) !important; background: #000/);
   assert.match(css, /width: 100% !important; height: 100% !important/);
   assert.match(app, /desktopReady \|\| imageId !== 'alpine-xfce'/);
   assert.match(app, /prev\.width === canvas\.width/);
   assert.match(app, /state !== 'running' \|\| desktopReady/);
+});
+
+test('tiny AstraOS: glued small cursor, vmmouse clicks, event-driven guest', () => {
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
+  const linux = readFileSync(new URL('../src/linux.ts', import.meta.url), 'utf8');
+  // Native-size host cursor (14x20, was 22x30), tip = hotspot,
+  // native listener + cached rect, no layout read per move.
+  assert.match(app, /<svg width="14" height="20"/);
+  assert.match(app, /addEventListener\('pointermove', move/);
+  assert.match(app, /stageRectRef/);
+  assert.doesNotMatch(app, /onPointerMove=/);
+  assert.match(css, /\.astraos-host-cursor \{[^}]*pointer-events:none/);
+  // True 16:9 fitted box vars from containFit, not stage stretch.
+  assert.match(app, /'--fit-w' as string\]: `\$\{fit\.width\}px`/);
+  assert.match(linux, /video=Virtual-1:1280x720 astra_host_cursor=1/);
+  // Guest: vmmouse ABS scaled by real absinfo max (0..65535),
+  // poll() event loop instead of 8ms sleep polling.
+  const guest = readFileSync('/home/hatch/workspace/tiny-os/src/astra.c', 'utf8');
+  assert.match(guest, /EVIOCGABS\(ABS_X\)/);
+  assert.match(guest, /ev\.value\*\(SW-1\)\/absmax\[e\]\[0\]/);
+  assert.match(guest, /poll\(pf,np,toast\[0\]\?250:1000\)/);
+  assert.doesNotMatch(guest, /usleep\(8000\)/);
+  assert.doesNotMatch(guest, /32768/);
 });
