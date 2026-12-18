@@ -41,6 +41,7 @@ import {
   ASTRAOS_BOOT_PROGRESS_HINT,
   ASTRAOS_BOOT_STAGES,
   LINUX_IMAGE,
+  TINY_IMAGE,
   LINUX_LOGIN_HINT,
   LINUX_NET_MODE_LABELS,
   LINUX_NET_MODE_NOTES,
@@ -275,10 +276,10 @@ export default function LinuxApp({
   // Alpine desktop shows only when VGA is graphical AND canvas
   // pixels are actually painted. Buildroot: login prompt.
   useEffect(() => {
-    if (imageId !== 'alpine-xfce' && isTerminalReady(log)) {
+    if (imageId === 'buildroot' && isTerminalReady(log)) {
       setDesktopReady(true);
     }
-    if (imageId === 'alpine-xfce' && isGuiReady(log) && !markerAtRef.current) {
+    if (imageId !== 'buildroot' && isGuiReady(log) && !markerAtRef.current) {
       markerAtRef.current = Date.now();
     }
   }, [log, imageId]);
@@ -427,6 +428,17 @@ export default function LinuxApp({
     try {
       void registerAstraOSServiceWorker();
       const alpine = image === 'alpine-xfce';
+      const tiny = image === 'tiny-astraos';
+      const tinyBlob = async (url: string) => {
+        const t = await (await fetch(url)).text();
+        const bin = atob(t.replace(/\s/g, ''));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return URL.createObjectURL(new Blob([bytes]));
+      };
+      const [tinyKernel, tinyInitrd] = tiny
+        ? await Promise.all([tinyBlob(TINY_IMAGE.kernelB64Url), tinyBlob(TINY_IMAGE.initrdB64Url)])
+        : [null, null];
       const netDevice = alpine ? linuxNetDevice(mode) : undefined;
       const hostedFs = `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/${ASTRAOS_FS_JSON_FILE}`;
       // Parallel: driver script, snapshot, and fs metadata fetch
@@ -455,7 +467,7 @@ export default function LinuxApp({
       setState('booting');
       const emu = new window.V86!({
         wasm_path: LINUX_IMAGE.wasmUrl,
-        memory_size: (alpine ? ALPINE_IMAGE.memoryMb : LINUX_IMAGE.memoryMb) * 1024 * 1024,
+        memory_size: (alpine ? ALPINE_IMAGE.memoryMb : tiny ? TINY_IMAGE.memoryMb : LINUX_IMAGE.memoryMb) * 1024 * 1024,
         vga_memory_size: LINUX_IMAGE.vgaMemoryMb * 1024 * 1024,
         screen_container: screenRef.current,
         bios: { url: LINUX_IMAGE.biosUrl },
@@ -479,6 +491,8 @@ export default function LinuxApp({
                 basefs,
               },
             }
+          : tiny
+          ? { bzimage: { url: tinyKernel }, initrd: { url: tinyInitrd }, cmdline: TINY_IMAGE.cmdline }
           : { cdrom: { url: LINUX_IMAGE.cdromUrl } }),
         ...(netDevice ? { net_device: netDevice } : {}),
         autostart: true,
@@ -738,7 +752,9 @@ export default function LinuxApp({
             <h2><img className="astraos-logo-inline" src="/astraos-logo.svg" alt="" aria-hidden="true" />AstraOS</h2>
             <p>{ASTRAOS_IS_LINUX_LABEL}</p>
             <p className="muted">
-              {alpine
+              {imageId === 'tiny-astraos'
+                ? TINY_IMAGE.note
+                : alpine
                 ? `First boot lazily downloads touched files from a ` +
                   `${formatMb(ALPINE_IMAGE.rootfsBytes)} rootfs and uses about ` +
                   `${ALPINE_IMAGE.memoryMb} MB guest RAM, so first boot is slow. ` +
@@ -767,12 +783,14 @@ export default function LinuxApp({
               >
                 {state === 'error' ? 'Boot again' : 'Boot AstraOS'}
               </button>
-              <button
-                type="button"
-                className="ghost-button"
-                onClick={() => setImageId(alpine ? 'buildroot' : 'alpine-xfce')}
-              >
-                {alpine ? 'Use Buildroot terminal fallback' : 'Use AstraOS (Alpine desktop)'}
+              <button type="button" className="ghost-button" onClick={() => setImageId('alpine-xfce')}>
+                AstraOS Alpine (full desktop)
+              </button>
+              <button type="button" className="ghost-button" onClick={() => setImageId('tiny-astraos')}>
+                Tiny AstraOS (2.6 MB)
+              </button>
+              <button type="button" className="ghost-button" onClick={() => setImageId('buildroot')}>
+                Buildroot terminal fallback
               </button>
               <button type="button" className="ghost-button" onClick={onExit}>
                 Back to chat

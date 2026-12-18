@@ -128,7 +128,16 @@ export const ALPINE_IMAGE = {
   loginHint: 'Desktop auto-logs in as axlion; serial terminal is root (no password)',
 };
 
-export type LinuxImageId = 'buildroot' | 'alpine-xfce';
+export const TINY_IMAGE = {
+  label: 'Tiny AstraOS (2.6 MB graphics OS, 32-bit)',
+  note: 'Tiny AstraOS is the tiny graphics edition (own desktop + BNG, ~2.6 MB, 128 MB RAM). ' +
+    'AstraOS Alpine is the full Alpine+Xfce desktop with App Store. Tiny has no App Store and resets at power off.',
+  kernelB64Url: '/astraos-tiny-bzimage.b64.txt',
+  initrdB64Url: '/astraos-tiny-initrd.b64.txt',
+  memoryMb: 128,
+  cmdline: 'console=ttyS0 console=tty0',
+};
+export type LinuxImageId = 'buildroot' | 'alpine-xfce' | 'tiny-astraos';
 export function alpineHostingReady(baseUrl: string = ALPINE_ASSET_BASE_URL): boolean {
   try {
     return new URL(baseUrl).protocol === 'https:';
@@ -347,7 +356,7 @@ export function bootStageLabel(log: string): string {
 
 /** Alpine desktop is up when the guest prints its GUI_READY marker. */
 export function isGuiReady(log: string): boolean {
-  return /GUI_READY/.test(log);
+  return /GUI_READY|ASTRA_DESKTOP_UP/.test(log);
 }
 
 /** Buildroot has no GUI: its login prompt is the ready state. */

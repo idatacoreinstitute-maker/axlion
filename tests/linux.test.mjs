@@ -314,3 +314,13 @@ test('wasm load: intent compile warm + parallel boot fetches', () => {
   assert.match(app, /Promise\.all\(\[/);
   assert.match(app, /fetchSnapshot\(\)/);
 });
+
+test('tiny AstraOS labelled vs Alpine, reuses v86 bzimage/initrd', () => {
+  const linux = readFileSync(new URL('../src/linux.ts', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
+  assert.match(linux, /Tiny AstraOS \(2\.6 MB graphics OS, 32-bit\)/);
+  assert.match(linux, /AstraOS Alpine is the full Alpine\+Xfce/);
+  assert.match(app, /bzimage: \{ url: tinyKernel \}, initrd: \{ url: tinyInitrd \}/);
+  assert.match(app, /Tiny AstraOS \(2\.6 MB\)/);
+  assert.match(linux, /ASTRA_DESKTOP_UP/);
+});
