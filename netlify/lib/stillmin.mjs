@@ -97,7 +97,7 @@ export function decodeStillminJobId(jobId) {
   } catch {
     throw new Error(`Unknown Stillmin job ID: ${jobId}`);
   }
-  if (parsed.slug !== STILLMIN_NOTEBOOK) {
+  if (!parsed || typeof parsed !== 'object' || parsed.slug !== STILLMIN_NOTEBOOK) {
     throw new Error(`Unknown Stillmin job ID: ${jobId}`);
   }
   return parsed;

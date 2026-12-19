@@ -316,6 +316,13 @@ export function load<T>(key: string, fallback: T): T {
   }
 }
 
+// Bug-scan fix: corrupt/old localStorage with the wrong shape (object
+// instead of array) used to crash the app on .filter/.map. Always array.
+export function loadArray<T>(key: string): T[] {
+  const v = load<unknown>(key, []);
+  return Array.isArray(v) ? (v as T[]) : [];
+}
+
 export function save(key: string, value: unknown): void {
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value));

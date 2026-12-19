@@ -145,6 +145,12 @@ export function buildParamCell(params, dialogueAudioBase64 = '') {
     'GROLO_STEPS = _GROLO_PARAMS["GROLO_STEPS"]',
     'GROLO_DIALOGUE = _GROLO_PARAMS["GROLO_DIALOGUE"]',
     'GROLO_JOB_ID = _GROLO_PARAMS["GROLO_JOB_ID"]',
+    'GROLO_STAGE = _GROLO_PARAMS.get("GROLO_STAGE", "final")',
+    'GROLO_PREVIEW_240 = bool(_GROLO_PARAMS.get("GROLO_PREVIEW_240", False))',
+    '# Macher 240p preview proof runs at preview size; refine/final keep',
+    '# the exact 832x480 proof gate. Preview is grainy and NOT final.',
+    'GROLO_PROOF_WIDTH = 416 if GROLO_STAGE == "preview240" else 832',
+    'GROLO_PROOF_HEIGHT = 240 if GROLO_STAGE == "preview240" else 480',
     'for _k in ("GROLO_PROMPT", "GROLO_DIALOGUE", "GROLO_JOB_ID"):',
     '    _os.environ[_k] = str(_GROLO_PARAMS[_k])',
     '_os.environ["GROLO_DURATION_SECONDS"] = str(GROLO_DURATION_SECONDS)',
@@ -194,12 +200,14 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
   nb.cells = nb.cells.filter(
     (cell) => !cell?.metadata?.axlion_grolo_params && !cell?.metadata?.axlion_grolo_watermark,
   );
-  const segments = segmentsForDuration(params.GROLO_DURATION_SECONDS);
-  const segmentTuple =
-    '(' +
-    Array.from({ length: segments }, (_, i) => `(832, 480, 81, "seg${i + 1}", ${42 + i})`).join(', ') +
-    (segments === 1 ? ',' : '') +
-    ')';
+  const isPreview240 = params.GROLO_STAGE === 'preview240';
+  const segments = isPreview240 ? 1 : segmentsForDuration(params.GROLO_DURATION_SECONDS);
+  const segmentTuple = isPreview240
+    ? '((416, 240, 81, "preview240", 42),)'
+    : '(' +
+      Array.from({ length: segments }, (_, i) => `(832, 480, 81, "seg${i + 1}", ${42 + i})`).join(', ') +
+      (segments === 1 ? ',' : '') +
+      ')';
 
   const transforms = [
     {
@@ -217,7 +225,7 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
     {
       name: 'segment loop tuple',
       pattern:
-        /for _aw, _ah, _afr, _label, _seed in \((?:\(832, 480, 81, "seg\d+", \d+\),? ?)+\):/,
+        /for _aw, _ah, _afr, _label, _seed in \((?:\((?:832, 480, 81, "seg\d+"|416, 240, 81, "preview240"), \d+\),? ?)+\):/,
       replace: `for _aw, _ah, _afr, _label, _seed in ${segmentTuple}:`,
     },
     {
@@ -274,6 +282,28 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
       already: /^\s*audio_model = audio_model or "Real internet animal\/ambience only \(no dialogue\)"$/m,
       replace:
         '            audio_model = audio_model or "Real internet animal/ambience only (no dialogue)"',
+    },
+    {
+      // Macher preview: proof stage at 416x240; refine/final exact gate.
+      name: 'proof stage size',
+      pattern: /_run_one_stage\(832, 480, 17, "proof", 42\)/,
+      already: /_run_one_stage\(GROLO_PROOF_WIDTH, GROLO_PROOF_HEIGHT, 17, "proof", 42\)/,
+      replace: '_run_one_stage(GROLO_PROOF_WIDTH, GROLO_PROOF_HEIGHT, 17, "proof", 42)',
+    },
+    {
+      name: 'proof delivered size',
+      pattern: /gen_w, gen_h, gen_frames = 832, 480, 17/g,
+      already: /gen_w, gen_h, gen_frames = GROLO_PROOF_WIDTH, GROLO_PROOF_HEIGHT, 17/,
+      replace: 'gen_w, gen_h, gen_frames = GROLO_PROOF_WIDTH, GROLO_PROOF_HEIGHT, 17',
+    },
+    {
+      // Preview post: stay 416x240 and add visible grain. Refine/final
+      // keep the exact 720x480 lanczos+unsharp finish, unchanged.
+      name: 'postprocess filter (240p grain vs exact finish)',
+      pattern: /_vf = \("minterpolate=fps=24:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"\s*\n\s*"scale=720:480:flags=lanczos,unsharp=5:5:0\.8:5:5:0\.0"\)/,
+      already: /noise=alls=18:allf=t\+u,scale=416:240" if GROLO_STAGE == "preview240"/,
+      replace:
+        '_vf = ("noise=alls=18:allf=t+u,scale=416:240" if GROLO_STAGE == "preview240" else "minterpolate=fps=24:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,scale=720:480:flags=lanczos,unsharp=5:5:0.8:5:5:0.0")  # preview240 grainy NOT final; refine/final exact finish',
     },
   ];
 
@@ -369,9 +399,9 @@ export async function pushGroloNotebook(notebook, metadata = {}, opts = {}) {
   return pushKaggleNotebook(GROLO_NOTEBOOK, notebook, { title: 'grolov2.ipynb', ...metadata }, opts);
 }
 
-export function encodeJobId({ version = null, submittedAt = Date.now() } = {}) {
+export function encodeJobId({ version = null, submittedAt = Date.now(), stage = 'final' } = {}) {
   const payload = Buffer.from(
-    JSON.stringify({ slug: GROLO_NOTEBOOK, version, submittedAt }),
+    JSON.stringify({ slug: GROLO_NOTEBOOK, version, submittedAt, stage }),
     'utf8',
   ).toString('base64url');
   return `grolo_${payload}`;
@@ -387,8 +417,12 @@ export function decodeJobId(jobId) {
   } catch {
     throw new Error(`Unknown Grolo job ID: ${jobId}`);
   }
+  if (!parsed || typeof parsed !== 'object') throw new Error(`Unknown Grolo job ID: ${jobId}`);
   parseNotebookSlug(parsed.slug); // throws unless exactly the Grolo notebook
-  return parsed;
+  if (parsed.stage !== undefined && !['preview240', 'refine', 'final'].includes(parsed.stage)) {
+    throw new Error(`Unknown Grolo job ID: ${jobId}`);
+  }
+  return { stage: 'final', ...parsed };
 }
 
 /** Normalise Kaggle's many status spellings to queued/running/done/failed. */

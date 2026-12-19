@@ -800,6 +800,10 @@ export async function handler(event) {
   if (event.httpMethod !== 'POST') {
     return json(405, { error: 'Method not allowed. Use POST.' });
   }
+  // Bug-scan fix: gate BEFORE validation so unauthenticated callers get
+  // 401, not validation details (was 400 on POST {} with no code).
+  const blockedFirst = await accessGate(event);
+  if (blockedFirst) return blockedFirst;
   const body = parseBody(event);
   if (!body) return json(400, { error: 'Request body must be valid JSON.' });
 
@@ -837,6 +841,10 @@ export async function handler(event) {
       return out;
     });
 
+  const totalChars = messages.reduce((n, m) => n + String(m.content ?? '').length, 0);
+  if (totalChars > 120000) {
+    return json(400, { error: 'Chat history is too large (max 120000 characters across the last 40 messages). Start a new chat or shorten it.' });
+  }
   const blocked = await accessGate(event);
   if (blocked) return blocked;
 

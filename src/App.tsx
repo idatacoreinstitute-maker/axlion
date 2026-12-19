@@ -50,6 +50,7 @@ import {
   looksLikeSignupPage,
   verifyAccessCode,
   load,
+  loadArray,
   save,
   uid,
   type AltaAlias,
@@ -249,13 +250,13 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [paletteIndex, setPaletteIndex] = useState(0);
-  const [chats, setChats] = useState<Chat[]>(() => load('chats', []));
+  const [chats, setChats] = useState<Chat[]>(() => loadArray<Chat>('chats'));
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   // Deleted-chat tombstones: ids removed from the chat list. They stop
   // a deleted chat resurrecting from a Supabase pull or stale sync,
   // and the next signed-in sync finishes the remote delete.
   const [deletedChatIds, setDeletedChatIds] = useState<string[]>(() =>
-    load('deletedChatIds', []),
+    loadArray<string>('deletedChatIds'),
   );
   const deletedChatIdsRef = useRef(deletedChatIds);
   deletedChatIdsRef.current = deletedChatIds;
@@ -264,7 +265,7 @@ export default function App() {
   const [chatSearch, setChatSearch] = useState('');
   // Pinned sidebar apps (favorites row), persisted on this device.
   const [pinnedApps, setPinnedApps] = useState<View[]>(() => {
-    const stored = load<View[]>('pinnedApps', DEFAULT_PINNED_APPS);
+    const stored = loadArray<View>('pinnedApps');
     const valid = stored.filter((v) => SIDEBAR_APPS.some((a) => a.view === v));
     return valid.length ? valid : DEFAULT_PINNED_APPS;
   });
@@ -274,11 +275,14 @@ export default function App() {
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const copiedMessageTimerRef = useRef<number | null>(null);
   const syncInFlightRef = useRef<Promise<unknown> | null>(null);
-  const [files, setFiles] = useState<AxlionFile[]>(() => load('files', []));
-  const [jobs, setJobs] = useState<GroloJob[]>(() => load('jobs', []));
-  const [prefs, setPrefs] = useState<Preferences>(() =>
-    load('prefs', { model: GROQ_MODELS[0], spokenReplies: false, groloWatermark: true }),
-  );
+  const [files, setFiles] = useState<AxlionFile[]>(() => loadArray<AxlionFile>('files'));
+  const [jobs, setJobs] = useState<GroloJob[]>(() => loadArray<GroloJob>('jobs'));
+  const [prefs, setPrefs] = useState<Preferences>(() => ({
+    // Merge defaults: old saved prefs missing new fields must not
+    // leave them undefined (e.g. watermark toggle).
+    model: GROQ_MODELS[0], spokenReplies: false, groloWatermark: true,
+    ...(load<Partial<Preferences>>('prefs', {}) ?? {}),
+  }));
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [input, setInput] = useState('');

@@ -29,7 +29,10 @@ export function json(statusCode, body) {
 export function parseBody(event) {
   if (!event.body) return {};
   try {
-    return JSON.parse(event.body);
+    const parsed = JSON.parse(event.body);
+    // Bug-scan fix: JSON scalars/arrays are not request objects; callers
+    // do body.field everywhere and would crash or misbehave on them.
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
   }

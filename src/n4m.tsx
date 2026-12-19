@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { load, save, uid } from './lib';
+import { loadArray, save, uid } from './lib';
 import {
   n4mHonestNote, n4mLabel, n4mTools, n4mVersion,
   createApproval, createMemory, decideApproval, forgetMemory,
@@ -13,8 +13,8 @@ import {
 export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; onOpenChat: () => void }) {
   const memKey = `n4mMemories:${ownerId}`;
   const appKey = `n4mApprovals:${ownerId}`;
-  const [memories, setMemories] = useState<n4mMemory[]>(() => load(memKey, []));
-  const [approvals, setApprovals] = useState<n4mApproval[]>(() => load(appKey, []));
+  const [memories, setMemories] = useState<n4mMemory[]>(() => loadArray<n4mMemory>(memKey));
+  const [approvals, setApprovals] = useState<n4mApproval[]>(() => loadArray<n4mApproval>(appKey));
   const [draft, setDraft] = useState('');
   const [tag, setTag] = useState('');
   const [query, setQuery] = useState('');
