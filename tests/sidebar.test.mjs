@@ -34,7 +34,7 @@ test('cache fix: versioned tiny assets, SW network-first, no-cache index', () =>
   assert.ok(TINY_ASSET_VERSION.length > 3);
   assert.match(TINY_IMAGE.kernelB64Url, /\?v=/);
   assert.match(TINY_IMAGE.initrdB64Url, /\?v=/);
-  assert.match(sw, /astraos-blobs-v6/);
+  assert.match(sw, /astraos-blobs-v7/);
   assert.match(sw, /NETWORK-FIRST/);
   assert.match(linuxApp, /cache: 'no-cache'/);
   const hdr = Object.fromEntries(vercel.headers.map((h) => [h.source, h.headers[0].value]));

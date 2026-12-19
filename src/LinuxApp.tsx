@@ -375,6 +375,10 @@ export default function LinuxApp({
       if (r) showProof(e, r);
     };
     const up = (e: PointerEvent) => {
+      // Ignore stray ups (host UI / hidden AstraOS): only an up that
+      // ends a guest press, or lands inside the guest, may move the
+      // guest pointer. Unconditional ups teleported it on chat clicks.
+      if (!buttons.some(Boolean) && !insideGuest(e)) return;
       if (e.pointerType !== 'mouse' && activePointer !== null && e.pointerId !== activePointer) return;
       if (e.pointerId === activePointer) activePointer = null;
       sendAbsolute(e); // always send up, even if host thinks none held: un-sticks guest

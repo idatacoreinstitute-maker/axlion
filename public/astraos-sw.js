@@ -4,7 +4,7 @@
 // pinned v86 driver/bios on jsDelivr. Everything else passes
 // through untouched (chat, APIs, pages are never cached here).
 // Versioned cache name; old astraos-* caches deleted on activate.
-const CACHE = 'astraos-blobs-v6';
+const CACHE = 'astraos-blobs-v7';
 
 function cacheable(url) {
   if (url.protocol !== 'https:') return false;
@@ -55,7 +55,9 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       } catch {
-        const hit = await cache.match(req, { ignoreSearch: true });
+        // EXACT version only: ignoreSearch paired a new bundle with
+        // a cached OLD guest (pre-click-fix) and clicks died again.
+        const hit = await cache.match(req);
         if (hit) return hit;
         throw new Error('tiny asset offline and uncached');
       }

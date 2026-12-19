@@ -255,7 +255,7 @@ test('snapshot config is versioned and hosted beside rootfs', async () => {
 
 test('service worker caches only immutable AstraOS assets', () => {
   const sw = readFileSync(new URL('../public/astraos-sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /astraos-blobs-v6/); assert.match(sw, /NETWORK-FIRST/);
+  assert.match(sw, /astraos-blobs-v7/); assert.match(sw, /NETWORK-FIRST/);
   assert.match(sw, /axlion-linux\//);
   assert.match(sw, /cache-first|Cache-first/);
   assert.match(sw, /clients\.claim/);
@@ -372,7 +372,7 @@ test('astraos clicks + loop redesign: own pointer layer, dock, no sun', () => {
   assert.match(app, /astraos-click-proof/);
   assert.match(app, /mouse-click/);
   assert.match(app, /setTimeout\(\(\) => setDesktopReady\(true\), 12000\)/);
-  assert.match(linux, /20261219-fetchfast-browser/);
+  assert.match(linux, /20261219-store-clickguard/);
   // Guest two-pass input: position before buttons, REL ignored after ABS.
   assert.match(guest, /TWO-PASS/);
   assert.match(guest, /abs_seen/);
