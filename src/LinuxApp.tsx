@@ -375,6 +375,14 @@ export default function LinuxApp({
           }
         } catch { /* canvas not readable yet */ }
       }
+      // Overlay must never eat clicks forever: Tiny prints its
+      // marker only after painting, so 6s after the marker the
+      // desktop is shown even if canvas readback fails on-device.
+      if (markerAtRef.current && Date.now() - markerAtRef.current > 6000) {
+        setDesktopReady(true);
+        setBlackWatchdog(false);
+        return;
+      }
       if (
         markerAtRef.current &&
         Date.now() - markerAtRef.current > ASTRAOS_BLACK_WATCHDOG_MS
@@ -497,7 +505,7 @@ export default function LinuxApp({
       const alpine = false;
       const tiny = true; void image;
       const tinyBlob = async (url: string) => {
-        const t = await (await fetch(url)).text();
+        const t = await (await fetch(url, { cache: 'no-cache' })).text();
         const bin = atob(t.replace(/\s/g, ''));
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);

@@ -1146,3 +1146,71 @@ button:active { transform: scale(0.985); }
 .link-protector-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.6rem; }
 .link-risk-badge { font-size: 0.75rem; font-weight: 700; border-radius: 999px; padding: 0.05rem 0.45rem; margin-right: 0.4rem; background: #fef3c7; color: #92400e; }
 .link-risk-danger { background: #fee2e2; color: #991b1b; }
+
+.grolo-ab { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem; }
+.badge-awaiting-approval { color: #92600a; border-color: #e8cf9a; background: #fdf6e3; }
+.badge-rejected { color: var(--muted); }
+
+/* Sidebar rebuild 2026-12-19: pinned apps, all apps, pinned/recent
+   chats, unified search, profile card. White, minimal, peaceful. */
+.sidebar { width: 292px; flex-basis: 292px; gap: 0.65rem; padding: 1rem 0.85rem; overflow: hidden; background: #fbfbfa; }
+.brand-row { display: flex; gap: 0.7rem; align-items: center; padding: 0.15rem 0.35rem 0.35rem; }
+.brand-mark { width: 38px; height: 38px; border-radius: 12px; background: #fff; border: 1px solid var(--border); display: grid; place-items: center; box-shadow: var(--shadow); flex: 0 0 auto; }
+.brand-mark img { width: 24px; height: 24px; }
+.brand-text .brand { padding: 0; line-height: 1.1; }
+.brand-sub { color: var(--muted); font-size: 0.72rem; line-height: 1.35; }
+.side-actions { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; }
+.side-actions .new-chat { text-align: center; font-weight: 600; background: var(--text); color: #fff; border-color: var(--text); }
+.side-actions .new-chat:hover { background: #333a36; }
+.quick-jump { display: flex; align-items: center; gap: 0.45rem; padding: 0.65rem 0.8rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; cursor: pointer; color: var(--muted); }
+.quick-jump:hover { background: var(--accent-soft); color: var(--text); }
+.quick-jump kbd { font: 0.72rem ui-monospace, monospace; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; padding: 0.05rem 0.32rem; background: var(--surface); }
+.side-search { display: flex; align-items: center; gap: 0.45rem; margin: 0 0.1rem; padding: 0 0.75rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--muted); }
+.side-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-search .chat-search { flex: 1; min-width: 0; margin: 0; padding: 0.58rem 0; border: none; background: transparent; }
+.side-search .chat-search:focus { border: none; }
+.side-search-clear { border: none; background: transparent; cursor: pointer; color: var(--muted); font-size: 1rem; padding: 0.2rem; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.35rem; padding-right: 0.15rem; scrollbar-width: thin; }
+.side-label-row { display: flex; align-items: baseline; justify-content: space-between; }
+.side-more { border: none; background: transparent; color: var(--accent); cursor: pointer; font-size: 0.78rem; font-weight: 600; padding: 0.2rem 0.4rem; }
+.pinned-apps { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; padding: 0 0.1rem; }
+.pinned-app { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 16px; background: #fff; cursor: pointer; text-align: left; transition: border-color .15s, background .15s, transform .15s; }
+.pinned-app:hover { border-color: #cfd8d2; background: var(--accent-soft); transform: translateY(-1px); }
+.pinned-app.active { border-color: var(--accent); background: var(--accent-soft); }
+.pinned-app .badge { position: absolute; top: 0.5rem; right: 0.5rem; }
+.pinned-app-label { font-weight: 600; font-size: 0.88rem; line-height: 1.2; }
+.app-glyph { width: 32px; height: 32px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-size: 1rem; font-weight: 700; flex: 0 0 auto; overflow: hidden; }
+.app-glyph img { width: 22px; height: 22px; }
+.app-list { display: flex; flex-direction: column; gap: 2px; }
+.app-row { display: flex; align-items: center; border-radius: 14px; }
+.app-row:hover { background: var(--surface-2); }
+.app-row.active { background: var(--accent-soft); }
+.app-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.65rem; padding: 0.45rem 0.55rem; border: none; background: transparent; cursor: pointer; text-align: left; border-radius: 14px; }
+.app-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.app-row-label { font-weight: 550; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-row-hint { color: var(--muted); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-pin { flex: 0 0 auto; width: 28px; height: 28px; border: none; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .15s, background .15s, color .15s; }
+.app-row:hover .app-pin, .app-pin:focus-visible { opacity: 1; }
+.app-pin:hover { background: #fff; color: var(--accent); }
+.app-pin.pinned { opacity: 1; color: var(--accent); }
+@media (hover: none) { .app-pin { opacity: 0.55; } .app-pin.pinned { opacity: 1; } }
+.history-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-card { display: flex; align-items: center; gap: 0.7rem; width: 100%; padding: 0.7rem 0.75rem; border: 1px solid var(--border); border-radius: 18px; background: #fff; cursor: pointer; text-align: left; box-shadow: var(--shadow); transition: background .15s, border-color .15s; }
+.profile-card:hover, .profile-card.active { background: var(--accent-soft); border-color: #cfd8d2; }
+.profile-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 1.05rem; flex: 0 0 auto; }
+.profile-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.profile-name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-sub { color: var(--muted); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-gear { color: var(--muted); font-size: 1.05rem; }
+
+/* Settings rebuild: profile hero + grouped calm cards */
+.settings-hero { display: flex; gap: 1rem; align-items: flex-start; padding: 1.1rem; border: 1px solid var(--border); border-radius: 22px; background: linear-gradient(180deg, #fff, var(--surface)); margin-bottom: 1rem; }
+.settings-avatar { width: 56px; height: 56px; font-size: 1.4rem; }
+.settings-hero-text { flex: 1; min-width: 0; }
+.settings-hero-name { font-weight: 650; margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.settings-stats { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.65rem; }
+.settings-stats span { font-size: 0.78rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 0.22rem 0.6rem; }
+.settings-card { border: 1px solid var(--border); border-radius: 20px; background: #fff; padding: 1.05rem 1.1rem; margin-bottom: 1rem; }
+.settings-card > h3:first-child { margin-top: 0; }
+
+.side-actions .new-chat { white-space: nowrap; }

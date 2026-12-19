@@ -128,7 +128,7 @@ test('sidebar is one AstraOS button, no Alta/Email option anywhere', () => {
   assert.equal(SIDEBAR_VIEWS.includes('alta'), false);
   // One AstraOS sidebar button boots real Linux; feature apps are
   // deep links / guest desktop icons, never Alta/Email entries.
-  assert.deepEqual([...SIDEBAR_VIEWS], ['astraos']);
+  assert.equal(SIDEBAR_VIEWS[0], 'astraos'); assert.ok(SIDEBAR_VIEWS.length > 1); assert.equal(new Set(SIDEBAR_VIEWS).size, SIDEBAR_VIEWS.length);
   assert.equal(DEEP_LINK_APPS.includes('alta'), false);
   assert.equal(DEEP_LINK_APPS.includes('email'), false);
 });

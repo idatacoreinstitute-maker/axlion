@@ -94,7 +94,7 @@ export interface AxlionFile {
   depth?: number;
 }
 
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
+export type JobStatus = 'queued' | 'running' | 'awaiting-approval' | 'done' | 'failed' | 'rejected';
 
 export interface GroloJob {
   id: string;
@@ -112,6 +112,14 @@ export interface GroloJob {
   /** Real backend job ID, only when the backend actually issued one. */
   backendJobId?: string;
   videoUrl?: string;
+  /** Macher strategy: 240p grainy preview -> approval -> upscale+refine. */
+  preview240?: boolean;
+  stage?: 'preview240' | 'approval' | 'refine' | 'final' | 'ab';
+  previewBackendJobId?: string;
+  previewUrl?: string;
+  previewError?: string;
+  /** Honest A/B verdict after refine; quality is unproven until judged. */
+  abVerdict?: 'refined-good' | 'direct-needed' | 'preview-better';
 }
 
 export interface Preferences {
@@ -644,7 +652,10 @@ export const ALTA_PASSWORD_SELECTOR =
 // sidebar button boots Linux fullscreen; feature apps are
 // fullscreen deep links (?app=<name>, src/deeplink.ts) and desktop
 // icons inside the guest.
-export const SIDEBAR_VIEWS = ['astraos'] as const;
+export const SIDEBAR_VIEWS = [
+  'astraos', 'browser', 'cluster', 'animatus', 'minicad', 'hearing',
+  'neois', 'maker', 'selfheal', 'files', 'terminal', 'appstore', 'settings',
+] as const;
 
 export type BrowseOrigin = 'user' | 'ai' | 'internal';
 

@@ -4,7 +4,7 @@
 // pinned v86 driver/bios on jsDelivr. Everything else passes
 // through untouched (chat, APIs, pages are never cached here).
 // Versioned cache name; old astraos-* caches deleted on activate.
-const CACHE = 'astraos-blobs-v5';
+const CACHE = 'astraos-blobs-v6';
 
 function cacheable(url) {
   if (url.protocol !== 'https:') return false;
@@ -29,7 +29,7 @@ self.addEventListener('activate', (event) => {
     const names = await caches.keys();
     await Promise.all(
       names
-        .filter((n) => n.startsWith('astraos-') && n !== CACHE && n !== 'astraos-snapshot-v5')
+        .filter((n) => n.startsWith('astraos-') && n !== CACHE)
         .map((n) => caches.delete(n)),
     );
     await self.clients.claim();
@@ -41,6 +41,27 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET' || req.headers.has('range')) return;
   let url;
   try { url = new URL(req.url); } catch { return; }
+  // Tiny kernel/initrd: NETWORK-FIRST. A cached old kernel paired
+  // with a new bundle breaks clicks (no vmmouse); cache is only an
+  // offline fallback. Versioned ?v= URLs make this belt+braces.
+  if (url.origin === self.location.origin &&
+      url.pathname.startsWith('/astraos-tiny-')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const res = await fetch(req);
+        if (res && res.status === 200) {
+          event.waitUntil(cache.put(req, res.clone()).catch(() => {}));
+        }
+        return res;
+      } catch {
+        const hit = await cache.match(req, { ignoreSearch: true });
+        if (hit) return hit;
+        throw new Error('tiny asset offline and uncached');
+      }
+    })());
+    return;
+  }
   if (!cacheable(url)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);

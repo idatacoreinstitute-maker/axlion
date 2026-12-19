@@ -255,7 +255,7 @@ test('snapshot config is versioned and hosted beside rootfs', async () => {
 
 test('service worker caches only immutable AstraOS assets', () => {
   const sw = readFileSync(new URL('../public/astraos-sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /astraos-blobs-v5/);
+  assert.match(sw, /astraos-blobs-v6/); assert.match(sw, /NETWORK-FIRST/);
   assert.match(sw, /axlion-linux\//);
   assert.match(sw, /cache-first|Cache-first/);
   assert.match(sw, /clients\.claim/);

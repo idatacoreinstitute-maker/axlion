@@ -185,6 +185,27 @@ const VIEW_LABELS: Record<View, string> = {
   settings: 'Settings',
 };
 
+// Sidebar app catalog (2026-12-19 rebuild): every app is one tap in
+// the sidebar — pinned favorites up top, all apps below, unified
+// search filters apps + chats. Alta/Email stay out (Alta only
+// appears on signup/login, never a standing entry).
+const SIDEBAR_APPS: { view: View; glyph: string; hint: string; keywords: string }[] = [
+  { view: 'astraos', glyph: '◎', hint: 'Tiny Linux desktop', keywords: 'linux os desktop tiny' },
+  { view: 'browser', glyph: '◐', hint: 'Alta Veyra 1.0 web', keywords: 'web alta veyra links protector' },
+  { view: 'cluster', glyph: '⬡', hint: '3×5 model team', keywords: 'models vexeno team debate' },
+  { view: 'animatus', glyph: '▶', hint: 'Animation studio', keywords: 'animation cartoon frames grolo' },
+  { view: 'minicad', glyph: '◆', hint: 'Press & sculpt 3D', keywords: '3d sculptor mesh cad' },
+  { view: 'hearing', glyph: '∿', hint: 'Audio hearing', keywords: 'audion music sound listen' },
+  { view: 'neois', glyph: '⬢', hint: 'Your AI team', keywords: 'agents webi family computer' },
+  { view: 'maker', glyph: '✦', hint: 'Build & ship apps', keywords: 'dextram code deploy live maker' },
+  { view: 'selfheal', glyph: '✚', hint: 'Self-heal inbox', keywords: 'mendex heal fix bugs' },
+  { view: 'files', glyph: '▤', hint: 'Chats, clips, apps', keywords: 'files ssd storage downloads' },
+  { view: 'terminal', glyph: '›_', hint: 'Terminal fixer', keywords: 'terminal shell commands' },
+  { view: 'appstore', glyph: '▦', hint: 'Install in AstraOS', keywords: 'store install apps apk' },
+  { view: 'settings', glyph: '⚙', hint: 'Profile & connections', keywords: 'settings profile keys mcp sync' },
+];
+const DEFAULT_PINNED_APPS: View[] = ['astraos', 'browser', 'animatus', 'files'];
+
 interface ChatFunctionResponse {
   model: string;
   provider?: string;
@@ -238,6 +259,13 @@ export default function App() {
   const [deletingChatId, setDeletingChatId] = useState<string | null>(null);
   // Chat basics: search filter, inline rename, per-message copy.
   const [chatSearch, setChatSearch] = useState('');
+  // Pinned sidebar apps (favorites row), persisted on this device.
+  const [pinnedApps, setPinnedApps] = useState<View[]>(() => {
+    const stored = load<View[]>('pinnedApps', DEFAULT_PINNED_APPS);
+    const valid = stored.filter((v) => SIDEBAR_APPS.some((a) => a.view === v));
+    return valid.length ? valid : DEFAULT_PINNED_APPS;
+  });
+  const [appsExpanded, setAppsExpanded] = useState(false);
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
@@ -311,6 +339,7 @@ export default function App() {
       : '',
   );
   const [groloError, setGroloError] = useState<string | null>(null);
+  const [groloPreview240, setGroloPreview240] = useState(true);
   // Grolo Stillmin image composer (Z-Image-Turbo on Kaggle)
   const [stillminPrompt, setStillminPrompt] = useState('');
   const [stillminSize, setStillminSize] = useState('832x480');
@@ -480,6 +509,9 @@ export default function App() {
   useEffect(() => save('jobs', jobs), [jobs]);
   useEffect(() => save('prefs', prefs), [prefs]);
   useEffect(() => save('browserSessionJar', sessionJar), [sessionJar]);
+  useEffect(() => {
+    save('pinnedApps', pinnedApps);
+  }, [pinnedApps]);
   useEffect(() => {
     save('profile', profile);
     document.cookie = identityCookieValue(profile.ownerId);
@@ -652,6 +684,23 @@ export default function App() {
   // the current owner's are shown.
   const visibleChats = filterDeletedById(scopeToOwner(chats, profile.ownerId), deletedChatIds);
   const filteredChats = sortChatsPinnedFirst(searchChats(visibleChats, chatSearch));
+  const sidebarQuery = chatSearch.trim().toLowerCase();
+  const matchingApps = SIDEBAR_APPS.filter((a) => a.view !== 'astraos').filter((a) =>
+    !sidebarQuery ||
+    VIEW_LABELS[a.view].toLowerCase().includes(sidebarQuery) ||
+    a.hint.toLowerCase().includes(sidebarQuery) ||
+    a.keywords.includes(sidebarQuery));
+  const pinnedAppList = SIDEBAR_APPS.filter((a) =>
+    (a.view === 'astraos' || pinnedApps.includes(a.view)) &&
+    (!sidebarQuery || VIEW_LABELS[a.view].toLowerCase().includes(sidebarQuery) ||
+      a.hint.toLowerCase().includes(sidebarQuery) || a.keywords.includes(sidebarQuery)));
+  const pinnedChats = filteredChats.filter((c) => c.pinned);
+  const recentChats = filteredChats.filter((c) => !c.pinned);
+  const profileName = profile.email ?? profile.label;
+  const profileInitial = (profileName.trim()[0] ?? 'A').toUpperCase();
+  function togglePinnedApp(v: View) {
+    setPinnedApps((prev) => prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]);
+  }
   const visibleFiles = scopeToOwner(files, profile.ownerId);
   const visibleJobs = scopeToOwner(jobs, profile.ownerId);
   const activeChat = visibleChats.find((c) => c.id === activeChatId) ?? null;
@@ -847,75 +896,38 @@ export default function App() {
 
   // ---------- Grolo queue (one at a time, dedupe identical prompts) ----------
 
-  const pollJob = useCallback(async (job: GroloJob) => {
-    // Only ever called with a real backend job ID. Polls every 60s; Grolo is
-    // slow (~35 min GPU per segment), so there is no point polling faster.
+  const updateGroloJob = useCallback((id: string, patch: Partial<GroloJob>) => {
+    jobsRef.current = jobsRef.current.map((j) => (j.id === id ? { ...j, ...patch } : j));
+    setJobs(jobsRef.current);
+  }, []);
+
+  // Poll one backend stage job. Returns the terminal result; callers
+  // decide what it means (preview -> approval gate, refine -> A/B).
+  const pollBackendJob = useCallback(async (backendJobId: string) => {
     let consecutiveErrors = 0;
     for (let attempt = 0; attempt < 180; attempt++) {
       await new Promise((r) => setTimeout(r, 60_000));
       try {
         const data = await callFunction<{
-          status: string;
-          videoUrl?: string;
-          error?: string;
-        }>('grolo-status', { query: `?jobId=${encodeURIComponent(job.backendJobId ?? '')}` });
-        if (data.status === 'done' && data.videoUrl) {
-          setJobs((prev) =>
-            prev.map((j) =>
-              j.id === job.id ? { ...j, status: 'done', videoUrl: data.videoUrl } : j,
-            ),
-          );
-          setFiles((prev) => [
-            {
-              id: uid(),
-              ownerId: job.ownerId ?? profileRef.current.ownerId,
-              name: `Grolo — ${job.prompt.slice(0, 48)}`,
-              kind: 'video' as const,
-              content: job.prompt,
-              createdAt: Date.now(),
-              videoUrl: data.videoUrl,
-            },
-            ...prev,
-          ]);
-          return;
+          status: string; videoUrl?: string; previewUrl?: string; error?: string;
+        }>('grolo-status', { query: `?jobId=${encodeURIComponent(backendJobId)}` });
+        if (data.status === 'done' && (data.videoUrl || data.previewUrl)) {
+          return { status: 'done' as const, videoUrl: data.previewUrl || data.videoUrl };
         }
         consecutiveErrors = 0;
         if (data.status === 'failed') {
-          setJobs((prev) =>
-            prev.map((j) =>
-              j.id === job.id
-                ? { ...j, status: 'failed', error: data.error || 'Grolo job failed.' }
-                : j,
-            ),
-          );
-          return;
+          return { status: 'failed' as const, error: data.error || 'Grolo job failed.' };
         }
       } catch (err) {
-        // Transient poll errors must not kill a job that runs ~80 min:
-        // only fail after 5 consecutive failed polls.
         consecutiveErrors += 1;
         if (consecutiveErrors < 5) continue;
-        setJobs((prev) =>
-          prev.map((j) =>
-            j.id === job.id
-              ? {
-                  ...j,
-                  status: 'failed',
-                  error: err instanceof Error ? err.message : String(err),
-                }
-              : j,
-          ),
-        );
-        return;
+        return {
+          status: 'failed' as const,
+          error: err instanceof Error ? err.message : String(err),
+        };
       }
     }
-    setJobs((prev) =>
-      prev.map((j) =>
-        j.id === job.id
-          ? { ...j, status: 'failed', error: 'Stopped polling after 3 hours. Check Kaggle directly.' }
-          : j,
-      ),
-    );
+    return { status: 'failed' as const, error: 'Stopped polling after 3 hours. Check Kaggle directly.' };
   }, []);
 
   const processQueue = useCallback(async () => {
@@ -925,47 +937,96 @@ export default function App() {
       for (;;) {
         const next = jobsRef.current.find((j) => j.status === 'queued');
         if (!next) break;
-        setJobs((prev) =>
-          prev.map((j) => (j.id === next.id ? { ...j, status: 'running' } : j)),
-        );
-        // Give React a tick so jobsRef reflects the running state.
+        updateGroloJob(next.id, { status: 'running' });
         await new Promise((r) => setTimeout(r, 30));
         try {
+          // Stage 1: Macher 240p grainy preview, then STOP for approval.
+          // Refine never starts from here — only approveGroloRefine
+          // re-queues the job with stage 'refine'.
+          if (next.preview240 !== false && next.stage !== 'refine' && !next.previewUrl) {
+            updateGroloJob(next.id, { stage: 'preview240' });
+            const data = await callFunction<{ jobId: string }>('grolo-submit', {
+              body: {
+                prompt: next.prompt, durationSeconds: next.durationSeconds,
+                steps: next.steps, dialogue: '', watermark: next.watermark !== false,
+                preview240: true, stage: 'preview240',
+              },
+            });
+            updateGroloJob(next.id, { previewBackendJobId: data.jobId });
+            const preview = await pollBackendJob(data.jobId);
+            if (preview.status === 'done' && preview.videoUrl) {
+              updateGroloJob(next.id, {
+                status: 'awaiting-approval', stage: 'approval', previewUrl: preview.videoUrl,
+              });
+            } else {
+              updateGroloJob(next.id, {
+                status: 'failed', stage: 'preview240',
+                previewError: preview.error || '240p preview failed.',
+                error: `240p preview failed: ${preview.error || 'unknown error'} — refine was not started.`,
+              });
+            }
+            continue;
+          }
+          // Stage 2 (approved refine) or direct exact final.
+          const stage = next.preview240 !== false ? 'refine' : 'final';
+          updateGroloJob(next.id, { stage });
           const data = await callFunction<{ jobId: string }>('grolo-submit', {
             body: {
-              prompt: next.prompt,
-              durationSeconds: next.durationSeconds,
-              steps: next.steps,
-              dialogue: next.dialogue,
+              prompt: next.prompt, durationSeconds: next.durationSeconds,
+              steps: next.steps, dialogue: next.dialogue,
               watermark: next.watermark !== false,
+              preview240: next.preview240 !== false, stage,
+              ...(stage === 'refine' ? { previewApproved: true } : {}),
             },
           });
-          const running: GroloJob = { ...next, status: 'running', backendJobId: data.jobId };
-          setJobs((prev) => prev.map((j) => (j.id === next.id ? running : j)));
-          await pollJob(running);
+          updateGroloJob(next.id, { backendJobId: data.jobId });
+          const final = await pollBackendJob(data.jobId);
+          if (final.status === 'done' && final.videoUrl) {
+            updateGroloJob(next.id, {
+              status: 'done', videoUrl: final.videoUrl,
+              stage: next.previewUrl ? 'ab' : 'final',
+            });
+            setFiles((prev) => [
+              {
+                id: uid(),
+                ownerId: next.ownerId ?? profileRef.current.ownerId,
+                name: `Grolo — ${next.prompt.slice(0, 48)}`,
+                kind: 'video' as const,
+                content: next.prompt,
+                createdAt: Date.now(),
+                videoUrl: final.videoUrl,
+              },
+              ...prev,
+            ]);
+          } else {
+            updateGroloJob(next.id, {
+              status: 'failed', error: final.error || 'Grolo job failed.',
+            });
+          }
         } catch (err) {
-          // Exact error stays on the job. Nothing is faked.
-          setJobs((prev) =>
-            prev.map((j) =>
-              j.id === next.id
-                ? {
-                    ...j,
-                    status: 'failed',
-                    error: err instanceof Error ? err.message : String(err),
-                  }
-                : j,
-            ),
-          );
+          updateGroloJob(next.id, {
+            status: 'failed',
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
         await new Promise((r) => setTimeout(r, 30));
       }
     } finally {
       processingRef.current = false;
     }
-  }, [pollJob]);
+  }, [pollBackendJob, updateGroloJob]);
+
+  const approveGroloRefine = useCallback((id: string) => {
+    updateGroloJob(id, { status: 'queued', stage: 'refine', error: undefined });
+    void processQueue();
+  }, [processQueue, updateGroloJob]);
+
+  const rejectGroloPreview = useCallback((id: string) => {
+    updateGroloJob(id, { status: 'rejected', stage: 'approval' });
+  }, [updateGroloJob]);
 
   const enqueueGrolo = useCallback(
-    (prompt: string, durationSeconds: number, steps: number, dialogue: string) => {
+    (prompt: string, durationSeconds: number, steps: number, dialogue: string, preview240 = true) => {
       if (durationSeconds > GROLO_MAX_DURATION_SECONDS) {
         throw new Error(GROLO_OVER_LIMIT_MESSAGE);
       }
@@ -974,10 +1035,11 @@ export default function App() {
       }
       const duplicate = jobsRef.current.find(
         (j) =>
-          (j.status === 'queued' || j.status === 'running') &&
+          (j.status === 'queued' || j.status === 'running' || j.status === 'awaiting-approval') &&
           j.prompt.trim().toLowerCase() === prompt.trim().toLowerCase() &&
           j.durationSeconds === durationSeconds &&
           j.dialogue === dialogue &&
+          (j.preview240 !== false) === preview240 &&
           (j.watermark !== false) === (prefsRef.current.groloWatermark !== false),
       );
       if (duplicate) return { job: duplicate, deduped: true };
@@ -989,11 +1051,13 @@ export default function App() {
         steps,
         dialogue,
         watermark: prefsRef.current.groloWatermark !== false,
+        preview240,
+        stage: preview240 ? 'preview240' : 'final',
         status: 'queued',
         createdAt: Date.now(),
       };
-      setJobs((prev) => [job, ...prev]);
       jobsRef.current = [job, ...jobsRef.current];
+      setJobs(jobsRef.current);
       void processQueue();
       return { job, deduped: false };
     },
@@ -1012,6 +1076,7 @@ export default function App() {
         groloLength,
         groloSteps,
         groloDialogue.trim(),
+        groloPreview240,
       );
       if (deduped) {
         setGroloError('That exact clip is already in the queue — duplicates are merged into one job.');
@@ -2842,6 +2907,13 @@ export default function App() {
                 per segment, so a 10s clip takes ~80 min. Clips are limited to 20 seconds for now.
               </p>
               <p className="muted">
+                Macher strategy: a grainy 240p preview (416x240, first ~5s, 2 steps, silent)
+                generates first and stops for your approval. Only then does upscale + refine run
+                at exact final settings (832x480 raw, finished 720x480/24fps). Honest: preview
+                frames are not pixel input to refine, so composition can drift, and refine
+                quality vs a direct exact final is unproven until you A/B them.
+              </p>
+              <p className="muted">
                 Audio: speech is the character in the scene, in character — there is NO narrator.
                 ElevenLabs only (Daniel, eleven_turbo_v2_5), server-side. Animal sounds and
                 ambience come from real open-license recordings with attribution recorded, never
@@ -2892,6 +2964,17 @@ export default function App() {
                   Queue Grolo clip
                 </button>
               </div>
+              <label className="field">
+                <span>
+                  <input
+                    type="checkbox"
+                    checked={groloPreview240}
+                    onChange={(e) => setGroloPreview240(e.target.checked)}
+                  />{' '}
+                  Macher 240p grainy preview first, my approval, then upscale + refine
+                  (off = direct exact final, no preview)
+                </span>
+              </label>
               {groloError && <p className="error-note">{groloError}</p>}
 
               <h3 className="queue-title">Queue</h3>
@@ -2910,8 +2993,70 @@ export default function App() {
                       </div>
                       <p className="job-prompt">{job.prompt}</p>
                       {job.dialogue && <p className="muted small">Dialogue: “{job.dialogue}”</p>}
+                      {job.preview240 !== false && (
+                        <p className="muted small">
+                          Stage: {job.stage === 'preview240' && 'Macher 240p grainy preview — NOT final quality'}
+                          {job.stage === 'approval' && '240p preview done — waiting for your approval'}
+                          {job.stage === 'refine' && 'Upscale + refine at exact final settings — A/B unproven'}
+                          {job.stage === 'ab' && 'A/B: 240p preview vs refined — judge honestly'}
+                          {!job.stage && '240p preview -> approval -> upscale + refine'}
+                        </p>
+                      )}
+                      {job.previewUrl && !job.videoUrl && (
+                        <>
+                          <p className="muted small"><strong>A — 240p grainy preview (416x240, silent, NOT final)</strong></p>
+                          <video className="job-video" src={job.previewUrl} controls playsInline />
+                        </>
+                      )}
+                      {job.status === 'awaiting-approval' && (
+                        <div className="field-row">
+                          <button className="primary-button" onClick={() => approveGroloRefine(job.id)}>
+                            Approve — upscale + refine
+                          </button>
+                          <button onClick={() => rejectGroloPreview(job.id)}>
+                            Reject — stop, no refine burn
+                          </button>
+                        </div>
+                      )}
+                      {job.status === 'rejected' && (
+                        <p className="muted small">Preview rejected. Refine never ran, no extra GPU burned.</p>
+                      )}
+                      {job.previewUrl && job.videoUrl && (
+                        <div className="grolo-ab">
+                          <div>
+                            <p className="muted small"><strong>A — 240p grainy preview</strong> 416x240, 2 steps, silent</p>
+                            <video className="job-video" src={job.previewUrl} controls playsInline />
+                          </div>
+                          <div>
+                            <p className="muted small"><strong>B — Upscale + refine</strong> exact final settings, 720x480/24fps finished</p>
+                            <video className="job-video" src={job.videoUrl} controls playsInline />
+                          </div>
+                          <p className="muted small">
+                            A/B honestly: B re-generated at exact settings — preview frames were not
+                            pixel input. B is not proven equal to a direct exact final until judged
+                            against one / the quality-reference frame.
+                          </p>
+                          <div className="field-row">
+                            <button onClick={() => updateGroloJob(job.id, { abVerdict: 'refined-good' })}>
+                              B refined is good
+                            </button>
+                            <button onClick={() => updateGroloJob(job.id, { abVerdict: 'direct-needed' })}>
+                              B not exact — direct final needed
+                            </button>
+                            <button onClick={() => updateGroloJob(job.id, { abVerdict: 'preview-better' })}>
+                              A preview composition was better
+                            </button>
+                          </div>
+                          {job.abVerdict && <p className="muted small">A/B verdict: {job.abVerdict}</p>}
+                          <GroloExportButtons
+                            videoUrl={job.videoUrl}
+                            baseName={`grolo-refined-${job.prompt}`}
+                            onNotice={setNotice}
+                          />
+                        </div>
+                      )}
                       {job.error && <p className="error-note">{job.error}</p>}
-                      {job.status === 'done' && job.videoUrl && (
+                      {job.status === 'done' && job.videoUrl && !job.previewUrl && (
                         <>
                           <video className="job-video" src={job.videoUrl} controls playsInline />
                           <GroloExportButtons
@@ -3647,16 +3792,28 @@ export default function App() {
         return (
           <div className="panel-scroll">
             <section className="panel">
-              <div className="panel-head">
-                <div>
+              <div className="settings-hero">
+                <span className="profile-avatar settings-avatar" aria-hidden="true">{profileInitial}</span>
+                <div className="settings-hero-text">
                   <h2>Settings</h2>
-                  <p className="muted">Secret status is names-only — values never reach the browser.</p>
+                  <p className="settings-hero-name">{profileName}</p>
+                  <p className="muted">{supabaseIdentity ? 'Supabase sync on' : 'Local-only on this device'} · Secret status is names-only — values never reach the browser.</p>
+                  <div className="settings-stats">
+                    <span>{visibleChats.length} chats</span>
+                    <span>{pinnedChats.length} pinned</span>
+                    <span>{visibleFiles.length} files</span>
+                    <span>{visibleJobs.length} Grolo jobs</span>
+                    <span>{pinnedApps.length} pinned apps</span>
+                  </div>
                 </div>
                 <button className="ghost-button" onClick={() => void refreshStatus()}>
                   Refresh status
                 </button>
               </div>
               {statusError && <p className="honest-note">{statusError}</p>}
+              <section className="settings-card" aria-label="Connections">
+                <h3>Connections</h3>
+                <p className="muted small">Which engines are wired up. Names only, never values.</p>
               <div className="badge-row">
                 {secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY')}
                 {secretBadge(status?.secrets.ELEVENLABS_API_KEY, 'ELEVENLABS_API_KEY')}
@@ -3670,6 +3827,9 @@ export default function App() {
                 KAGGLE_KEY together.
               </p>
 
+              </section>
+              <section className="settings-card" aria-label="Model and voice">
+                <h3>Model &amp; voice</h3>
               <label className="field">
                 <span>Preferred model</span>
                 <ModelPicker value={brandedModel} onSelect={selectBrandedModel} showNote brandedConfig={status?.brandedModels} />
@@ -3691,6 +3851,8 @@ export default function App() {
                 Grolo watermark (bottom-right pill on Grolo videos + Stillmin images; on by default)
               </label>
 
+              </section>
+              <section className="settings-card" aria-label="Identity and sync">
               <h3 className="queue-title">Identity &amp; sync</h3>
               <p className="muted">
                 Owner: <strong>{profile.email ?? profile.label}</strong>. Chats, files, and
@@ -3745,6 +3907,8 @@ export default function App() {
               )}
               {authNotice && <p className="muted" role="status">{authNotice}</p>}
 
+              </section>
+              <section className="settings-card" aria-label="Axlion MCP server">
               <h3 className="queue-title">Axlion MCP server</h3>
               <p className="muted">
                 Other AIs can call Axlion as MCP tools (chat, voice, Grolo, Animatus,
@@ -3795,6 +3959,8 @@ export default function App() {
                 Copy MCP config
               </button>
 
+              </section>
+              <section className="settings-card" aria-label="Storage">
               <h3 className="queue-title">Storage</h3>
               <p className="muted">
                 Chats, files, Grolo jobs, preferences, and the Alta browser session jar are
@@ -3819,6 +3985,7 @@ export default function App() {
               >
                 Clear my local data
               </button>
+              </section>
             </section>
           </div>
         );
@@ -3865,6 +4032,105 @@ export default function App() {
       </div>
     );
   }
+
+  const renderChatRow = (c: Chat) => (
+    <div
+      key={c.id}
+      className={`history-row ${c.id === activeChatId && view === 'comms' ? 'active' : ''}`}
+    >
+      {renamingChatId === c.id ? (
+        <input
+          className="history-rename-input"
+          value={renameDraft}
+          autoFocus
+          aria-label={`Rename chat ${c.title}`}
+          onChange={(e) => setRenameDraft(e.target.value)}
+          onBlur={commitRenameChat}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitRenameChat();
+            if (e.key === 'Escape') setRenamingChatId(null);
+          }}
+        />
+      ) : (
+        <>
+          <button
+            className="history-item"
+            onClick={() => {
+              setActiveChatId(c.id);
+              setEditingMessageId(null);
+              go('comms');
+            }}
+          >
+            <span className="history-title">{c.title}</span>
+          </button>
+          <button
+            type="button"
+            className={`history-pin ${c.pinned ? 'pinned' : ''}`}
+            aria-label={`${c.pinned ? 'Unpin' : 'Pin'} chat ${c.title}`}
+            aria-pressed={!!c.pinned}
+            title={c.pinned ? 'Unpin chat' : 'Pin chat'}
+            onClick={() => setChats((prev) => togglePinChatById(prev, c.id))}
+          >
+            ⚑
+          </button>
+          <button
+            type="button"
+            className="history-rename"
+            aria-label={`Rename chat ${c.title}`}
+            title="Rename chat"
+            onClick={() => startRenameChat(c)}
+          >
+            ✎
+          </button>
+          <button
+            type="button"
+            className="history-delete"
+            aria-label={`Delete chat ${c.title}`}
+            title="Delete chat"
+            disabled={deletingChatId === c.id}
+            onClick={() => void deleteChat(c)}
+          >
+            ×
+          </button>
+        </>
+      )}
+    </div>
+  );
+
+  const renderAppRow = (a: (typeof SIDEBAR_APPS)[number]) => (
+    <div key={a.view} className={`app-row ${view === a.view ? 'active' : ''}`}>
+      <button
+        type="button"
+        className="app-row-main"
+        onClick={a.view === 'astraos' ? () => go('astraos') : () => go(a.view)}
+        onMouseEnter={a.view === 'astraos' ? preloadAstraOS : undefined}
+        onFocus={a.view === 'astraos' ? preloadAstraOS : undefined}
+      >
+        <span className="app-glyph" aria-hidden="true">
+          {a.view === 'astraos'
+            ? <img className="astraos-button-logo" src="/astraos-logo.svg" alt="" />
+            : a.glyph}
+        </span>
+        <span className="app-row-text">
+          <span className="app-row-label">{VIEW_LABELS[a.view]}</span>
+          <span className="app-row-hint">{a.hint}</span>
+        </span>
+        {a.view === 'astraos' && selfHealPending > 0 && (
+          <span className="badge badge-failed">{selfHealPending}</span>
+        )}
+      </button>
+      <button
+        type="button"
+        className={`app-pin ${pinnedApps.includes(a.view) ? 'pinned' : ''}`}
+        aria-label={`${pinnedApps.includes(a.view) ? 'Unpin' : 'Pin'} app ${VIEW_LABELS[a.view]}`}
+        aria-pressed={pinnedApps.includes(a.view)}
+        title={pinnedApps.includes(a.view) ? 'Unpin app' : 'Pin app'}
+        onClick={() => togglePinnedApp(a.view)}
+      >
+        ⚑
+      </button>
+    </div>
+  );
 
   return (
     <div className={`shell${view === 'astraos' ? ' shell-astraos' : ''}`}>
@@ -3962,118 +4228,129 @@ export default function App() {
         </div>
       )}
 
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
-        <div className="brand">Axlion</div>
-        <button className="new-chat" onClick={newChat}>
-          + New chat
-        </button>
-        <button
-          className="new-chat quick-jump"
-          onClick={() => { setPaletteQuery(''); setPaletteIndex(0); setPaletteOpen(true); }}
-        >
-          <span>Quick jump</span>
-          <kbd>⌘K</kbd>
-        </button>
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Axlion sidebar">
+        <div className="brand-row">
+          <span className="brand-mark" aria-hidden="true"><img src="/favicon.svg" alt="" /></span>
+          <div className="brand-text">
+            <div className="brand">Axlion</div>
+            <div className="brand-sub">Calm on the surface. Powerful underneath.</div>
+          </div>
+        </div>
 
-        <div className="side-label">Chats</div>
-        <input
-          className="chat-search"
-          type="search"
-          value={chatSearch}
-          onChange={(e) => setChatSearch(e.target.value)}
-          placeholder="Search chats"
-          aria-label="Search chats"
-        />
-        <nav className="history">
-          {visibleChats.length === 0 && <p className="side-empty">No chats yet. Start one above.</p>}
-          {visibleChats.length > 0 && filteredChats.length === 0 && (
-            <p className="side-empty">No chats match “{chatSearch.trim()}”.</p>
+        <div className="side-actions">
+          <button className="new-chat" onClick={newChat}>
+            <span aria-hidden="true">＋</span> New chat
+          </button>
+          <button
+            className="quick-jump"
+            onClick={() => { setPaletteQuery(''); setPaletteIndex(0); setPaletteOpen(true); }}
+            aria-label="Quick jump to an app or chat"
+          >
+            <span>Quick jump</span>
+            <kbd>⌘K</kbd>
+          </button>
+        </div>
+
+        <label className="side-search">
+          <span aria-hidden="true">⌕</span>
+          <input
+            className="chat-search"
+            type="search"
+            value={chatSearch}
+            onChange={(e) => setChatSearch(e.target.value)}
+            placeholder="Search chats and apps"
+            aria-label="Search chats and apps"
+          />
+          {chatSearch && (
+            <button type="button" className="side-search-clear" aria-label="Clear search"
+              onClick={() => setChatSearch('')}>×</button>
           )}
-          {filteredChats.map((c) => (
-            <div
-              key={c.id}
-              className={`history-row ${c.id === activeChatId && view === 'comms' ? 'active' : ''}`}
-            >
-              {renamingChatId === c.id ? (
-                <input
-                  className="history-rename-input"
-                  value={renameDraft}
-                  autoFocus
-                  aria-label={`Rename chat ${c.title}`}
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={commitRenameChat}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitRenameChat();
-                    if (e.key === 'Escape') setRenamingChatId(null);
-                  }}
-                />
-              ) : (
-                <>
+        </label>
+
+        <div className="side-scroll">
+          {pinnedAppList.length > 0 && (
+            <section aria-label="Pinned apps">
+              <div className="side-label">Pinned apps</div>
+              <div className="pinned-apps">
+                {pinnedAppList.map((a) => (
                   <button
-                    className="history-item"
-                    onClick={() => {
-                      setActiveChatId(c.id);
-                      setEditingMessageId(null);
-                      go('comms');
-                    }}
-                  >
-                    {c.title}
-                  </button>
-                  <button
+                    key={a.view}
                     type="button"
-                    className={`history-pin ${c.pinned ? 'pinned' : ''}`}
-                    aria-label={`${c.pinned ? 'Unpin' : 'Pin'} chat ${c.title}`}
-                    aria-pressed={!!c.pinned}
-                    title={c.pinned ? 'Unpin chat' : 'Pin chat'}
-                    onClick={() => setChats((prev) => togglePinChatById(prev, c.id))}
+                    className={`pinned-app ${view === a.view ? 'active' : ''} ${a.view === 'astraos' ? 'astraos-button' : ''}`}
+                    onClick={a.view === 'astraos' ? () => go('astraos') : () => go(a.view)}
+                    onMouseEnter={a.view === 'astraos' ? preloadAstraOS : undefined}
+                    onFocus={a.view === 'astraos' ? preloadAstraOS : undefined}
                   >
-                    ⚑
+                    <span className="app-glyph" aria-hidden="true">
+                      {a.view === 'astraos'
+                        ? <img className="astraos-button-logo" src="/astraos-logo.svg" alt="" />
+                        : a.glyph}
+                    </span>
+                    <span className="pinned-app-label">{VIEW_LABELS[a.view]}</span>
+                    {a.view === 'astraos' && selfHealPending > 0 && (
+                      <span className="badge badge-failed">{selfHealPending}</span>
+                    )}
                   </button>
-                  <button
-                    type="button"
-                    className="history-rename"
-                    aria-label={`Rename chat ${c.title}`}
-                    title="Rename chat"
-                    onClick={() => startRenameChat(c)}
-                  >
-                    ✎
-                  </button>
-                  <button
-                    type="button"
-                    className="history-delete"
-                    aria-label={`Delete chat ${c.title}`}
-                    title="Delete chat"
-                    disabled={deletingChatId === c.id}
-                    onClick={() => void deleteChat(c)}
-                  >
-                    ×
-                  </button>
-                </>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section aria-label="Apps">
+            <div className="side-label-row">
+              <span className="side-label">Apps</span>
+              {!sidebarQuery && matchingApps.length > 6 && (
+                <button type="button" className="side-more"
+                  onClick={() => setAppsExpanded((x) => !x)}>
+                  {appsExpanded ? 'Show less' : `All ${matchingApps.length}`}
+                </button>
               )}
             </div>
-          ))}
-        </nav>
+            <nav className="app-list">
+              {(sidebarQuery || appsExpanded ? matchingApps : matchingApps.slice(0, 6)).map(renderAppRow)}
+              {matchingApps.length === 0 && (
+                <p className="side-empty">No apps match “{chatSearch.trim()}”.</p>
+              )}
+            </nav>
+          </section>
 
-        <nav className="side-nav" aria-label="AstraOS">
-          <button
-            className={`side-item astraos-button ${view === 'astraos' ? 'active' : ''}`}
-            onClick={() => go('astraos')}
-            onMouseEnter={preloadAstraOS}
-            onFocus={preloadAstraOS}
-            onTouchStart={preloadAstraOS}
-          >
-            <span className="astraos-button-glyph" aria-hidden="true"><img className="astraos-button-logo" src="/astraos-logo.svg" alt="" /></span>
-            AstraOS
-            {selfHealPending > 0 && (
-              <span className="badge badge-failed">{selfHealPending}</span>
-            )}
-          </button>
-        </nav>
-        <p className="side-foot">
-          Owner: {profile.email ?? profile.label}
-          {supabaseIdentity ? ' · Supabase sync on' : ' · local-only'}
-        </p>
-        <p className="side-foot">Calm on the surface. Powerful underneath.</p>
+          {pinnedChats.length > 0 && (
+            <section aria-label="Pinned chats">
+              <div className="side-label">Pinned chats</div>
+              <nav className="history">{pinnedChats.map(renderChatRow)}</nav>
+            </section>
+          )}
+
+          <section aria-label="Chats">
+            <div className="side-label">{sidebarQuery ? 'Matching chats' : 'Recent chats'}</div>
+            <nav className="history">
+              {visibleChats.length === 0 && <p className="side-empty">No chats yet. Start one above.</p>}
+              {visibleChats.length > 0 && filteredChats.length === 0 && (
+                <p className="side-empty">No chats match “{chatSearch.trim()}”.</p>
+              )}
+              {recentChats.map(renderChatRow)}
+              {visibleChats.length > 0 && recentChats.length === 0 && pinnedChats.length > 0 && !sidebarQuery && (
+                <p className="side-empty">Everything is pinned. Nice.</p>
+              )}
+            </nav>
+          </section>
+        </div>
+
+        <button
+          type="button"
+          className={`profile-card ${view === 'settings' ? 'active' : ''}`}
+          onClick={() => go('settings')}
+          aria-label={`Profile and settings for ${profileName}`}
+        >
+          <span className="profile-avatar" aria-hidden="true">{profileInitial}</span>
+          <span className="profile-text">
+            <span className="profile-name">{profileName}</span>
+            <span className="profile-sub">
+              {supabaseIdentity ? 'Supabase sync on' : 'Local-only'} · {visibleChats.length} chats · {visibleFiles.length} files
+            </span>
+          </span>
+          <span className="profile-gear" aria-hidden="true">⚙</span>
+        </button>
       </aside>
 
       <main className="main">

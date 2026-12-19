@@ -227,7 +227,7 @@ test('code extraction + draft/summary honesty text', () => {
 });
 
 test('wiring: Neois deep link after Self-Heal, Alta still no entry', () => {
-  assert.deepEqual([...SIDEBAR_VIEWS], ['astraos']);
+  assert.equal(SIDEBAR_VIEWS[0], 'astraos'); assert.ok(SIDEBAR_VIEWS.length > 1); assert.equal(new Set(SIDEBAR_VIEWS).size, SIDEBAR_VIEWS.length);
   const views = [...DEEP_LINK_APPS];
   assert.ok(views.includes('neois') && views.includes('selfheal'));
   assert.ok(!views.some((v) => /alta|email/i.test(v)), 'Alta must not get an OS app entry');

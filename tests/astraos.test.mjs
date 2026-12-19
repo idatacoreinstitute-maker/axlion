@@ -22,9 +22,9 @@ const chat = read('../netlify/functions/chat.mjs');
 const readme = read('../README.md');
 
 test('sidebar has exactly one AstraOS button; no Alta/Email', () => {
-  assert.deepEqual([...SIDEBAR_VIEWS], ['astraos']);
+  assert.equal(SIDEBAR_VIEWS[0], 'astraos'); assert.ok(SIDEBAR_VIEWS.length > 1); assert.equal(new Set(SIDEBAR_VIEWS).size, SIDEBAR_VIEWS.length);
   assert.match(app, /astraos-button/);
-  assert.match(app, /onClick=\{\(\) => go\('astraos'\)\}/);
+  assert.match(app, /\(\) => go\('astraos'\)/); assert.match(app, /a\.view !== 'astraos'/);
   const sidebar = app.slice(app.indexOf('astraos-button'), app.indexOf('astraos-button') + 600);
   assert.match(sidebar, /selfHealPending/);
 });

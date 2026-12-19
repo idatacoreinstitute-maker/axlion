@@ -58,7 +58,7 @@ test('UI: rename + search in the chat list, copy on each message, gate untouched
   assert.match(app, /e\.key === 'Enter'/);
   assert.match(app, /e\.key === 'Escape'/);
   // Search: input filtering the visible list, honest no-match state.
-  assert.match(app, /placeholder="Search chats"/);
+  assert.match(app, /placeholder="Search chats and apps"/);
   assert.match(app, /const filteredChats = sortChatsPinnedFirst\(searchChats\(visibleChats, chatSearch\)\)/);
   assert.match(app, /No chats match/);
   // Copy: per-message button via navigator.clipboard, Copied feedback,
