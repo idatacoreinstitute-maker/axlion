@@ -210,7 +210,7 @@ export default function LinuxApp({
   hidden?: boolean;
 }) {
   const [imageId, setImageId] = useState<LinuxImageId>('tiny-astraos');
-  const [netMode, setNetMode] = useState<LinuxNetMode>('relay');
+  const [netMode, setNetMode] = useState<LinuxNetMode>('fetch');
   const [state, setState] = useState<LinuxBootState>('off');
   const [error, setError] = useState('');
   const [log, setLog] = useState('');
@@ -627,7 +627,7 @@ export default function LinuxApp({
   useEffect(() => {
     if (bootedOnceRef.current) return;
     bootedOnceRef.current = true;
-    void boot('tiny-astraos', 'relay', displayMode);
+    void boot('tiny-astraos', 'fetch', displayMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -866,7 +866,7 @@ export default function LinuxApp({
           Internet
           <select
             value={netMode}
-            disabled={running || !alpine}
+            disabled={running}
             aria-label="AstraOS internet mode"
             onChange={(e) => setNetMode(e.target.value as LinuxNetMode)}
           >

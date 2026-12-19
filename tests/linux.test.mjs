@@ -153,7 +153,7 @@ test('alpine xfce image: built, selector present, hosted on Supabase', () => {
   assert.match(LINUX_NETWORK_NOTE, /apk/);
 });
 
-test('guest internet: net_device per mode, selector defaults to relay, alpine + tiny', () => {
+test('guest internet: net_device per mode, selector defaults to fetch, alpine + tiny', () => {
   assert.equal(LINUX_NET_RELAY_URL, 'wss://relay.widgetry.org/');
   assert.equal(LINUX_NET_FETCH_RELAY_URL, 'fetch');
   assert.equal(LINUX_NET_FETCH_CORS_PROXY, '/api/netproxy?url=');
@@ -168,18 +168,18 @@ test('guest internet: net_device per mode, selector defaults to relay, alpine + 
   });
   assert.equal(linuxNetDevice('off'), undefined);
   assert.deepEqual(LINUX_NET_MODE_LABELS, {
-    relay: 'Public relay',
-    fetch: 'Fetch proxy',
+    relay: 'Public relay (slow)',
+    fetch: 'Fetch proxy (fast)',
     off: 'Off',
   });
   assert.match(LINUX_NET_MODE_NOTES.relay, /throttled/);
   assert.match(LINUX_NET_MODE_NOTES.relay, /No speed is promised/);
-  assert.match(LINUX_NET_MODE_NOTES.fetch, /HTTP only/);
-  assert.match(LINUX_NET_MODE_NOTES.fetch, /HTTPS sites do not via fetch/);
+  assert.match(LINUX_NET_MODE_NOTES.fetch, /fast, default/);
+  assert.match(LINUX_NET_MODE_NOTES.fetch, /allowlisted https/);
   assert.match(LINUX_NET_MODE_NOTES.off, /no guest network/);
   // UI wiring: selector shown for Alpine, default relay, net_device
   // passed to V86 only for Alpine with a mode on; Buildroot gets none.
-  assert.match(linuxApp, /useState<LinuxNetMode>\('relay'\)/);
+  assert.match(linuxApp, /useState<LinuxNetMode>\('fetch'\)/);
   assert.match(linuxApp, /AstraOS internet mode/);
   assert.match(linuxApp, /LINUX_NET_MODE_LABELS/);
   assert.match(linuxApp, /LINUX_NET_MODE_NOTES\[netMode\]/);
@@ -355,7 +355,7 @@ test('tiny AstraOS: glued small cursor, vmmouse clicks, event-driven guest', () 
   const guest = readFileSync('/home/hatch/workspace/tiny-os/src/astra.c', 'utf8');
   assert.match(guest, /EVIOCGABS\(ABS_X\)/);
   assert.match(guest, /ev\.value\*\(SW-1\)\/absmax\[e\]\[0\]/);
-  assert.match(guest, /poll\(pf,np,busy\?200:1000\)/);
+  assert.match(guest, /poll\(pf,np,busy\?50:1000\)/);
   assert.doesNotMatch(guest, /usleep\(8000\)/);
   assert.doesNotMatch(guest, /32768/);
 });
@@ -372,7 +372,7 @@ test('astraos clicks + loop redesign: own pointer layer, dock, no sun', () => {
   assert.match(app, /astraos-click-proof/);
   assert.match(app, /mouse-click/);
   assert.match(app, /setTimeout\(\(\) => setDesktopReady\(true\), 12000\)/);
-  assert.match(linux, /20261219-netdns-fbcon-fix/);
+  assert.match(linux, /20261219-fetchfast-browser/);
   // Guest two-pass input: position before buttons, REL ignored after ABS.
   assert.match(guest, /TWO-PASS/);
   assert.match(guest, /abs_seen/);

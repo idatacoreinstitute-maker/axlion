@@ -46,10 +46,14 @@ export const NETPROXY_ALLOWED_HOSTS = [
   'lite.duckduckgo.com',
   'html.duckduckgo.com',
   'duckduckgo.com',
+  'en.wikipedia.org',
+  'en.m.wikipedia.org',
+  'news.ycombinator.com',
 ];
 export const NETPROXY_MAX_BYTES = 64 * 1024 * 1024;
-export const NETPROXY_TIMEOUT_MS = 30_000;
+export const NETPROXY_TIMEOUT_MS = 12_000;
 export const NETPROXY_MAX_REDIRECTS = 5;
+export const NETPROXY_HTML_MAX_BYTES = 262_144; // lite browser parse cap
 const NETPROXY_MAX_URL_CHARS = 4096;
 
 const CORS_HEADERS = {
@@ -99,12 +103,14 @@ export function validateNetproxyUrl(raw, { allowHttpsRedirect = false } = {}) {
   } catch {
     return { error: `Not a valid URL: "${text.slice(0, 120)}".`, status: 400 };
   }
-  const httpsRedirect = allowHttpsRedirect && url.protocol === 'https:';
+  // https targets MUST pass: on the https Axlion page v86's fetch
+  // backend upgrades the guest's http:// URL to https:// before
+  // appending it to cors_proxy (device bug 2026-12-19: every page
+  // 403'd). Allowlist + standard-port rules still bind both.
+  const httpsRedirect = url.protocol === 'https:';
   if (url.protocol !== 'http:' && !httpsRedirect) {
     return {
-      error:
-        `Netproxy is HTTP only, not "${url.protocol}". ` +
-        'HTTPS sites do not work via fetch — use Public relay mode.',
+      error: `Netproxy is HTTP/HTTPS only, not "${url.protocol}".`,
       status: 403,
     };
   }
@@ -155,9 +161,9 @@ export function netproxyTargetFromQuery(query = {}) {
   return `${raw}${joiner}${suffix}`;
 }
 
-async function readBodyCapped(res, maxBytes, controller) {
+async function readBodyCapped(res, maxBytes, controller, truncate = false) {
   const declared = Number(res.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > maxBytes) {
+  if (!truncate && Number.isFinite(declared) && declared > maxBytes) {
     try { await res.body?.cancel(); } catch { /* already closed */ }
     return { tooLarge: true };
   }
@@ -173,6 +179,12 @@ async function readBodyCapped(res, maxBytes, controller) {
     if (done) break;
     total += value.byteLength;
     if (total > maxBytes) {
+      if (truncate) {
+        const keep = value.byteLength - (total - maxBytes);
+        if (keep > 0) chunks.push(Buffer.from(value.subarray(0, keep)));
+        try { await reader.cancel(); } catch { /* already closed */ }
+        return { body: Buffer.concat(chunks, maxBytes) };
+      }
       controller.abort();
       try { await reader.cancel(); } catch { /* already closed */ }
       return { tooLarge: true };
@@ -221,7 +233,8 @@ export async function netproxyHandler(
   const range = headers.range || headers.Range;
   const upstreamHeaders = {
     accept: '*/*',
-    'user-agent': 'Axlion-netproxy (AstraOS Linux fetch backend)',
+    'user-agent': 'Mozilla/5.0 (X11; Linux i686) AstraOS-Lite/1.0',
+    'accept-encoding': 'gzip, br',
     ...(typeof range === 'string' && /^bytes=\d*-\d*(,\d*-\d*)*$/.test(range)
       ? { range }
       : {}),
@@ -265,7 +278,7 @@ export async function netproxyHandler(
     const responseHeaders = {
       ...CORS_HEADERS,
       'content-type': res.headers.get('content-type') || 'application/octet-stream',
-      'cache-control': res.headers.get('cache-control') || 'no-store',
+      'cache-control': method === 'GET' && res.status === 200 ? 'public, max-age=300, stale-while-revalidate=600' : (res.headers.get('cache-control') || 'no-store'),
     };
     for (const name of ['etag', 'last-modified', 'content-range']) {
       const value = res.headers.get(name);
@@ -279,7 +292,8 @@ export async function netproxyHandler(
       return { statusCode: res.status, headers: responseHeaders, body: '' };
     }
 
-    const read = await readBodyCapped(res, maxBytes, controller);
+    const isHtml = /text\/html/i.test(res.headers.get('content-type') || '');
+    const read = await readBodyCapped(res, isHtml ? Math.min(maxBytes, NETPROXY_HTML_MAX_BYTES) : maxBytes, controller, isHtml);
     if (read.tooLarge) {
       return errorResponse(
         413,

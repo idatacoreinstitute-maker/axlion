@@ -40,6 +40,7 @@ test('validator: allowlisted http hosts pass, everything else blocked exactly', 
     'example.org',
     'example.com',
     'neverssl.com', 'lite.duckduckgo.com', 'html.duckduckgo.com', 'duckduckgo.com',
+    'en.wikipedia.org', 'en.m.wikipedia.org', 'news.ycombinator.com',
   ]);
   for (const host of NETPROXY_ALLOWED_HOSTS) {
     const ok = validateNetproxyUrl(`http://${host}/alpine/v3.25/main/x86/APKINDEX.tar.gz`);
@@ -56,7 +57,7 @@ test('validator: allowlisted http hosts pass, everything else blocked exactly', 
     'http://example.com/',
   );
   const blocked = [
-    ['https://dl-cdn.alpinelinux.org/a.apk', /HTTP only/],
+    
     ['http://evil.example/a.apk', /not on the netproxy allowlist/],
     ['http://sub.dl-cdn.alpinelinux.org/a.apk', /not on the netproxy allowlist/],
     ['http://dl-cdn.alpinelinux.org.evil.example/a.apk', /not on the netproxy allowlist/],
@@ -66,7 +67,7 @@ test('validator: allowlisted http hosts pass, everything else blocked exactly', 
     ['http://localhost/a', /Blocked host/],
     ['http://user:pass@dl-cdn.alpinelinux.org/a.apk', /embedded credentials/],
     ['http://dl-cdn.alpinelinux.org:8080/a.apk', /standard ports only/],
-    ['ftp://dl-cdn.alpinelinux.org/a.apk', /HTTP only/],
+    ['ftp://dl-cdn.alpinelinux.org/a.apk', /HTTP\/HTTPS only/],
     ['not a url', /Not a valid URL/],
     ['', /Missing \?url=/],
     [undefined, /Missing \?url=/],
@@ -76,7 +77,7 @@ test('validator: allowlisted http hosts pass, everything else blocked exactly', 
     assert.match(result.error, pattern, String(raw));
     assert.equal(result.url, undefined, String(raw));
   }
-  // https is allowed only as a redirect hop, still allowlist-bound.
+  // https targets pass (v86 upgrades guest http on https page), allowlist-bound.
   assert.equal(
     validateNetproxyUrl('https://dl-cdn.alpinelinux.org/a.apk', { allowHttpsRedirect: true }).url,
     'https://dl-cdn.alpinelinux.org/a.apk',
@@ -171,7 +172,7 @@ test('handler: redirects re-validated per hop (https upgrade ok, evil blocked)',
 
 test('handler: size cap, method gate, upstream status passthrough, limits pinned', async () => {
   assert.equal(NETPROXY_MAX_BYTES, 64 * 1024 * 1024);
-  assert.equal(NETPROXY_TIMEOUT_MS, 30_000);
+  assert.equal(NETPROXY_TIMEOUT_MS, 12_000);
   const big = await netproxyHandler(event('http://example.com/big'), {
     fetchImpl: upstream('x'.repeat(64)),
     env: {},

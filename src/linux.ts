@@ -48,8 +48,8 @@ export const LINUX_NET_RELAY_URL = 'wss://relay.widgetry.org/';
 export const LINUX_NET_FETCH_RELAY_URL = 'fetch';
 export const LINUX_NET_FETCH_CORS_PROXY = '/api/netproxy?url=';
 export const LINUX_NET_MODE_LABELS: Record<LinuxNetMode, string> = {
-  relay: 'Public relay',
-  fetch: 'Fetch proxy',
+  relay: 'Public relay (slow)',
+  fetch: 'Fetch proxy (fast)',
   off: 'Off',
 };
 export const LINUX_NET_MODE_NOTES: Record<LinuxNetMode, string> = {
@@ -58,8 +58,10 @@ export const LINUX_NET_MODE_NOTES: Record<LinuxNetMode, string> = {
     'shared public demo relay (relay.widgetry.org), throttled — ' +
     'expect slow, and it can be down. No speed is promised.',
   fetch:
-    'Fetch proxy: HTTP only, through Axlion’s /api/netproxy ' +
-    'allowlist. apk over http works; HTTPS sites do not via fetch.',
+    'Fetch proxy (fast, default): v86 internal DHCP/DNS + Axlion ' +
+    '/api/netproxy allowlist (search, Example, Wikipedia, HN, apk). ' +
+    'Guest speaks http; proxy fetches allowlisted https upstream. ' +
+    'Arbitrary sites need Public relay, which can fail DHCP.',
   off: 'Off: no guest network. Browser and guest App Store installs cannot download.',
 };
 
@@ -67,6 +69,7 @@ export interface LinuxNetDevice {
   type: 'virtio';
   relay_url: string;
   cors_proxy?: string;
+  mtu?: number;
 }
 
 /** v86 net_device for a mode, or undefined when internet is off. */
@@ -128,7 +131,7 @@ export const ALPINE_IMAGE = {
   loginHint: 'Desktop auto-logs in as axlion; serial terminal is root (no password)',
 };
 
-export const TINY_ASSET_VERSION = '20261219-netdns-fbcon-fix';
+export const TINY_ASSET_VERSION = '20261219-fetchfast-browser';
 
 export const TINY_IMAGE = {
   label: 'Tiny AstraOS (2.6 MB graphics OS, 32-bit)',

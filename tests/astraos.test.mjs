@@ -48,7 +48,7 @@ test('AstraOS boots Linux fullscreen with minimal overlay, auto-boot', () => {
   assert.match(linuxApp, /⌨ Terminal/);
   // Auto-boot alpine on open; boot screen honest about size/slow.
   assert.match(linuxApp, /bootedOnceRef/);
-  assert.match(linuxApp, /void boot\('tiny-astraos', 'relay', displayMode\)/);
+  assert.match(linuxApp, /void boot\('tiny-astraos', 'fetch', displayMode\)/);
   assert.match(linuxApp, /first boot is slow/);
   assert.match(linuxApp, /ASTRAOS_FS_JSON_FILE/);
   assert.doesNotMatch(linuxApp, /Linux app|window inside/);
