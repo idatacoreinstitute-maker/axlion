@@ -359,3 +359,25 @@ test('tiny AstraOS: glued small cursor, vmmouse clicks, event-driven guest', () 
   assert.doesNotMatch(guest, /usleep\(8000\)/);
   assert.doesNotMatch(guest, /32768/);
 });
+
+test('astraos clicks + loop redesign: own pointer layer, dock, no sun', () => {
+  const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
+  const linux = readFileSync(new URL('../src/linux.ts', import.meta.url), 'utf8');
+  const guest = readFileSync('/home/hatch/workspace/tiny-os/src/astra.c', 'utf8');
+  // v86 adapter off; absolute sent before click on down/up.
+  assert.match(app, /disable_mouse: true/);
+  assert.match(app, /sendAbsolute\(e, true\);\n      const emu/);
+  assert.match(app, /mouse-click/);
+  assert.match(app, /setTimeout\(\(\) => setDesktopReady\(true\), 12000\)/);
+  assert.match(linux, /20261219-loop-dock-clickfix/);
+  // Guest two-pass input: position before buttons, REL ignored after ABS.
+  assert.match(guest, /TWO-PASS/);
+  assert.match(guest, /abs_seen/);
+  assert.match(guest, /ASTRA_CLICK/);
+  // Real loop logo everywhere, white minimal mac-like, no sun/face.
+  assert.match(guest, /draw_loop_logo\(18,14,9/);
+  assert.match(guest, /Astra White/);
+  assert.match(guest, /static int WALL=5/);
+  assert.doesNotMatch(guest, /glowing sun|porcupine face|sunny window/);
+  assert.match(guest, /draw\.loop|what,"loop"/);
+});

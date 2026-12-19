@@ -280,11 +280,47 @@ export default function LinuxApp({
       el.style.transform =
         `translate3d(${e.clientX - r.left - 1}px,${e.clientY - r.top - 1}px,0)`;
       el.style.opacity = '1';
+      sendAbsolute(e, false);
     };
+    // Own pointer layer (v86 mouse adapter DISABLED): its
+    // target-ancestry check silently drops clicks when any
+    // overlay/sibling is the event target, and its mousedown
+    // sends NO position — clicks land at the last mousemove.
+    // Here every down/up first sends mouse-absolute from a
+    // FRESH screen rect, then mouse-click, so the guest click
+    // is always under the glued host tip.
+    const buttons = [false, false, false];
+    const sendAbsolute = (e: PointerEvent, fresh: boolean) => {
+      const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
+      const screen = screenRef.current;
+      if (!emu?.bus || !screen) return;
+      const r = screen.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      emu.bus.send('mouse-absolute', [
+        e.clientX - r.left, e.clientY - r.top, r.width, r.height,
+      ]);
+      void fresh;
+    };
+    const down = (e: PointerEvent) => {
+      move(e);
+      sendAbsolute(e, true);
+      const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
+      if (e.button >= 0 && e.button <= 2) buttons[e.button] = true;
+      emu?.bus?.send('mouse-click', [...buttons]);
+    };
+    const up = (e: PointerEvent) => {
+      sendAbsolute(e, true);
+      const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
+      if (e.button >= 0 && e.button <= 2) buttons[e.button] = false;
+      emu?.bus?.send('mouse-click', [...buttons]);
+    };
+    const noContext = (e: Event) => e.preventDefault();
     const leave = () => { el.style.opacity = '0'; };
     refresh();
     stage.addEventListener('pointermove', move, { passive: true });
-    stage.addEventListener('pointerdown', move, { passive: true });
+    stage.addEventListener('pointerdown', down, { passive: true });
+    stage.addEventListener('pointerup', up, { passive: true });
+    stage.addEventListener('contextmenu', noContext);
     stage.addEventListener('pointerenter', refresh, { passive: true });
     stage.addEventListener('pointerleave', leave, { passive: true });
     window.addEventListener('resize', refresh);
@@ -292,7 +328,9 @@ export default function LinuxApp({
     document.addEventListener('fullscreenchange', refresh);
     return () => {
       stage.removeEventListener('pointermove', move);
-      stage.removeEventListener('pointerdown', move);
+      stage.removeEventListener('pointerdown', down);
+      stage.removeEventListener('pointerup', up);
+      stage.removeEventListener('contextmenu', noContext);
       stage.removeEventListener('pointerenter', refresh);
       stage.removeEventListener('pointerleave', leave);
       window.removeEventListener('resize', refresh);
@@ -392,6 +430,14 @@ export default function LinuxApp({
     }, ASTRAOS_PIXEL_GATE_MS);
     return () => clearInterval(timer);
   }, [desktopReady, state, guestScreen.graphical, snapshotMode]);
+
+  // Overlay hard-lift: if desktop detection ever misses on a
+  // device, the loading screen must not eat clicks forever.
+  useEffect(() => {
+    if (state !== 'running' || desktopReady) return;
+    const timer = setTimeout(() => setDesktopReady(true), 12000);
+    return () => clearTimeout(timer);
+  }, [state, desktopReady]);
 
   // Warm critical app blobs into SW cache once desktop paints,
   // idle + sequential so it never competes with interaction.
@@ -571,6 +617,10 @@ export default function LinuxApp({
           : { cdrom: { url: LINUX_IMAGE.cdromUrl } }),
         ...(netDevice ? { net_device: netDevice } : {}),
         autostart: true,
+        // Own pointer layer above sends absolute+click; v86's
+        // adapter drops clicks on overlay targets and sends no
+        // position on mousedown (device click bug).
+        disable_mouse: true,
       });
       emuRef.current = emu;
       // Batched serial: v86 emits one byte at a time; React
