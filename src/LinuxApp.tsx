@@ -275,6 +275,8 @@ export default function LinuxApp({
       const r = stage.getBoundingClientRect();
       stageRectRef.current = { left: r.left, top: r.top };
     };
+    const buttons = [false, false, false];
+    let activePointer: number | null = null; // one finger only
     let lastAbsAt = 0;
     let pendingAbs: PointerEvent | null = null;
     let absTimer: ReturnType<typeof setTimeout> | null = null;
@@ -288,13 +290,17 @@ export default function LinuxApp({
       // pointermove (plus v86 adapter) flooded the guest evdev queue
       // and BTN_LEFT got dropped — chip showed coords, no app opened.
       const now = performance.now();
-      if (now - lastAbsAt >= 33) { lastAbsAt = now; sendAbsolute(e); }
+      // ~60Hz while drawing (button held) so one-finger strokes stay
+      // smooth/continuous; ~30Hz hover. Guest coalesces position and
+      // never drops BTN_LEFT, so this cannot flood clicks away.
+      const gap = buttons.some(Boolean) ? 16 : 33;
+      if (now - lastAbsAt >= gap) { lastAbsAt = now; sendAbsolute(e); }
       else {
         pendingAbs = e;
         if (!absTimer) absTimer = setTimeout(() => {
           absTimer = null; lastAbsAt = performance.now();
           if (pendingAbs) { sendAbsolute(pendingAbs); pendingAbs = null; }
-        }, 33);
+        }, gap);
       }
     };
     // Own pointer layer (v86 mouse adapter DISABLED): its
@@ -304,7 +310,6 @@ export default function LinuxApp({
     // Here every down/up first sends mouse-absolute from a
     // FRESH screen rect, then mouse-click, so the guest click
     // is always under the glued host tip.
-    const buttons = [false, false, false];
     // Click rescue (device dock clicks still dead 2026-12-19):
     // listeners live on WINDOW in capture phase, not the stage,
     // so no overlay/sibling/z-index layer can eat a dock click
@@ -349,20 +354,84 @@ export default function LinuxApp({
     };
     const down = (e: PointerEvent) => {
       if (!insideGuest(e) || hostControl(e)) return;
+      // One finger draws: a second touch must not hijack the stroke
+      // (its down/up would stamp dots and release the guest button).
+      if (e.pointerType !== 'mouse') {
+        if (activePointer !== null && activePointer !== e.pointerId) return;
+        activePointer = e.pointerId;
+      }
       if (absTimer) { clearTimeout(absTimer); absTimer = null; }
       pendingAbs = null; lastAbsAt = performance.now();
       const r = sendAbsolute(e);
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
+      if (e.pointerType === 'mouse' && inHostField()) (document.activeElement as HTMLElement)?.blur?.();
       if (e.button >= 0 && e.button <= 2) buttons[e.button] = true;
       emu?.bus?.send('mouse-click', [...buttons]);
       if (r) showProof(e, r);
     };
     const up = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' && activePointer !== null && e.pointerId !== activePointer) return;
+      if (e.pointerId === activePointer) activePointer = null;
       if (!buttons.some(Boolean)) return;
       sendAbsolute(e);
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
       if (e.button >= 0 && e.button <= 2) buttons[e.button] = false;
       emu?.bus?.send('mouse-click', [...buttons]);
+    };
+    const cancel = (e: PointerEvent) => { up(e); };
+
+    // Paste into guest text fields (URL / wallpaper / omnibox):
+    // Ctrl/Cmd+V must paste, never type vvvvv. Read host clipboard
+    // and replay as PS/2 scancodes in small chunks (guest key queue
+    // is 256/batch). Guest also ignores Ctrl+letter typing.
+    const SCAN: Record<string, [number, boolean]> = {};
+    '1234567890'.split('').forEach((c, i) => { SCAN[c] = [0x02 + i, false]; });
+    '!@#$%^&*()'.split('').forEach((c, i) => { SCAN[c] = [0x02 + i, true]; });
+    'qwertyuiop'.split('').forEach((c, i) => { SCAN[c] = [0x10 + i, false]; SCAN[c.toUpperCase()] = [0x10 + i, true]; });
+    'asdfghjkl'.split('').forEach((c, i) => { SCAN[c] = [0x1e + i, false]; SCAN[c.toUpperCase()] = [0x1e + i, true]; });
+    'zxcvbnm'.split('').forEach((c, i) => { SCAN[c] = [0x2c + i, false]; SCAN[c.toUpperCase()] = [0x2c + i, true]; });
+    Object.assign(SCAN, {
+      '-': [0x0c, false], '_': [0x0c, true], '=': [0x0d, false], '+': [0x0d, true],
+      '[': [0x1a, false], '{': [0x1a, true], ']': [0x1b, false], '}': [0x1b, true],
+      ';': [0x27, false], ':': [0x27, true], "'": [0x28, false], '"': [0x28, true],
+      '`': [0x29, false], '~': [0x29, true], '\\': [0x2b, false], '|': [0x2b, true],
+      ',': [0x33, false], '<': [0x33, true], '.': [0x34, false], '>': [0x34, true],
+      '/': [0x35, false], '?': [0x35, true], ' ': [0x39, false],
+      '\n': [0x1c, false], '\t': [0x0f, false],
+    } as Record<string, [number, boolean]>);
+    let pasteTimers: ReturnType<typeof setTimeout>[] = [];
+    const sendPaste = (text: string) => {
+      const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
+      if (!emu?.bus || !text) return;
+      const codes: number[] = [];
+      for (const ch of text.slice(0, 500)) {
+        const m = SCAN[ch]; if (!m) continue;
+        if (m[1]) codes.push(0x2a);
+        codes.push(m[0], m[0] | 0x80);
+        if (m[1]) codes.push(0xaa);
+      }
+      // 24 scancodes per 30ms: fast, never floods guest key queue
+      for (let i = 0; i < codes.length; i += 24) {
+        const chunk = codes.slice(i, i + 24);
+        pasteTimers.push(setTimeout(() => {
+          for (const code of chunk) emu.bus?.send('keyboard-code', code);
+        }, (i / 24) * 30));
+      }
+    };
+    const inHostField = () => {
+      const a = document.activeElement as HTMLElement | null;
+      return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
+    };
+    const onPasteKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'v') return;
+      if (inHostField()) return; // chat composer etc keeps its paste
+      e.preventDefault(); e.stopPropagation();
+      navigator.clipboard?.readText?.().then(sendPaste).catch(() => undefined);
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (inHostField()) return;
+      const text = e.clipboardData?.getData('text');
+      if (text) { e.preventDefault(); sendPaste(text); }
     };
     const noContext = (e: Event) => e.preventDefault();
     const leave = () => { el.style.opacity = '0'; };
@@ -371,6 +440,9 @@ export default function LinuxApp({
     // Capture on window: fires before any overlay can swallow it.
     window.addEventListener('pointerdown', down, { passive: true, capture: true });
     window.addEventListener('pointerup', up, { passive: true, capture: true });
+    window.addEventListener('pointercancel', cancel, { passive: true, capture: true });
+    window.addEventListener('keydown', onPasteKey, { capture: true });
+    window.addEventListener('paste', onPaste, { capture: true });
     stage.addEventListener('contextmenu', noContext);
     stage.addEventListener('pointerenter', refresh, { passive: true });
     stage.addEventListener('pointerleave', leave, { passive: true });
@@ -381,6 +453,10 @@ export default function LinuxApp({
       stage.removeEventListener('pointermove', move);
       window.removeEventListener('pointerdown', down, { capture: true });
       window.removeEventListener('pointerup', up, { capture: true });
+      window.removeEventListener('pointercancel', cancel, { capture: true });
+      window.removeEventListener('keydown', onPasteKey, { capture: true });
+      window.removeEventListener('paste', onPaste, { capture: true });
+      pasteTimers.forEach(clearTimeout); pasteTimers = [];
       stage.removeEventListener('contextmenu', noContext);
       stage.removeEventListener('pointerenter', refresh);
       stage.removeEventListener('pointerleave', leave);

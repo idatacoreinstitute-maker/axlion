@@ -643,6 +643,14 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   width: var(--fit-w, 100%) !important; height: var(--fit-h, 100%) !important; background: #000;
 }
 .astraos-linux-stage, .astraos-linux-stage * { cursor: none !important; }
+/* One-finger drawing: browser must never take the gesture (scroll,
+   pinch, double-tap zoom) away from AstraOS / Art Studio strokes. */
+.astraos-linux-stage, .astraos-linux-stage .astraos-linux-screen,
+.astraos-linux-stage .astraos-linux-screen canvas {
+  touch-action: none; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+}
 .astraos-linux-stage { position: relative; }
 .astraos-host-cursor { position:absolute; left:0; top:0; z-index:5; pointer-events:none; opacity:0; will-change:transform; filter:drop-shadow(1px 1px 1px rgba(0,0,0,.4)); line-height:0; }
 /* Visible click proof: chip at the click point naming the exact
