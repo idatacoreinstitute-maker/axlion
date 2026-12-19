@@ -365,6 +365,11 @@ export default function LinuxApp({
       const r = sendAbsolute(e);
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
       if (e.pointerType === 'mouse' && inHostField()) (document.activeElement as HTMLElement)?.blur?.();
+      // Force a fresh down-edge every time: if a previous up was
+      // missed (blur/outside/cancel), guest+host button state can
+      // stick held and every later click is silently ignored.
+      emu?.bus?.send('mouse-click', [false, false, false]);
+      buttons[0] = buttons[1] = buttons[2] = false;
       if (e.button >= 0 && e.button <= 2) buttons[e.button] = true;
       emu?.bus?.send('mouse-click', [...buttons]);
       if (r) showProof(e, r);
@@ -372,13 +377,14 @@ export default function LinuxApp({
     const up = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse' && activePointer !== null && e.pointerId !== activePointer) return;
       if (e.pointerId === activePointer) activePointer = null;
-      if (!buttons.some(Boolean)) return;
-      sendAbsolute(e);
+      sendAbsolute(e); // always send up, even if host thinks none held: un-sticks guest
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
       if (e.button >= 0 && e.button <= 2) buttons[e.button] = false;
       emu?.bus?.send('mouse-click', [...buttons]);
     };
     const cancel = (e: PointerEvent) => { up(e); };
+    const blur = () => { buttons[0] = buttons[1] = buttons[2] = false; activePointer = null;
+      (emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null)?.bus?.send('mouse-click', [false, false, false]); };
 
     // Paste into guest text fields (URL / wallpaper / omnibox):
     // Ctrl/Cmd+V must paste, never type vvvvv. Read host clipboard
@@ -441,6 +447,7 @@ export default function LinuxApp({
     window.addEventListener('pointerdown', down, { passive: true, capture: true });
     window.addEventListener('pointerup', up, { passive: true, capture: true });
     window.addEventListener('pointercancel', cancel, { passive: true, capture: true });
+    window.addEventListener('blur', blur);
     window.addEventListener('keydown', onPasteKey, { capture: true });
     window.addEventListener('paste', onPaste, { capture: true });
     stage.addEventListener('contextmenu', noContext);
@@ -454,6 +461,7 @@ export default function LinuxApp({
       window.removeEventListener('pointerdown', down, { capture: true });
       window.removeEventListener('pointerup', up, { capture: true });
       window.removeEventListener('pointercancel', cancel, { capture: true });
+      window.removeEventListener('blur', blur);
       window.removeEventListener('keydown', onPasteKey, { capture: true });
       window.removeEventListener('paste', onPaste, { capture: true });
       pasteTimers.forEach(clearTimeout); pasteTimers = [];

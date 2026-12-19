@@ -128,7 +128,7 @@ export const ALPINE_IMAGE = {
   loginHint: 'Desktop auto-logs in as axlion; serial terminal is root (no password)',
 };
 
-export const TINY_ASSET_VERSION = '20261219-ram500-store-browser';
+export const TINY_ASSET_VERSION = '20261219-clickedge-fix';
 
 export const TINY_IMAGE = {
   label: 'Tiny AstraOS (2.6 MB graphics OS, 32-bit)',
