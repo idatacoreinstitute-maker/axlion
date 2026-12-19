@@ -5,7 +5,7 @@
 // frontend only fetches status after unlock and callFunction already
 // sends the x-axlion-access-code header, so nothing changes for Afraz.
 import { json, secretStatus, accessGate, GROQ_MODELS, GROLO_MAX_DURATION_SECONDS } from '../lib/shared.mjs';
-import { configuredProviders } from '../lib/providers.mjs';
+import { configuredProviders, providerCatalog } from '../lib/providers.mjs';
 import { brandedConfigStatus, configStatus } from '../lib/config.mjs';
 
 export async function handler(event) {
@@ -19,6 +19,7 @@ export async function handler(event) {
     secrets: secretStatus(),
     groqModels: GROQ_MODELS,
     aiProviders: configuredProviders(),
+    aiProviderCatalog: providerCatalog(),
     // Names-only config everywhere: cluster/picker/settings read
     // this; missingEnv + afrazStep name exactly what Afraz must do.
     config: configStatus(),
@@ -30,6 +31,12 @@ export async function handler(event) {
       // ElevenLabs character dialogue embedded as base64 MP3 (no key in
       // Kaggle), push private GPU version, poll session output.
       kaggleSubmissionWired: true,
+      macherStrategy: {
+        preview240: '416x240, first ~5s, 2 steps, grainy, silent — NOT final quality',
+        approvalGate: 'refine is rejected server-side until previewApproved:true',
+        refine: 'exact-settings re-generation 832x480 raw -> 720x480/24fps + post upscale; preview frames are not pixel input',
+        qualityClaim: 'unproven until A/B vs direct exact final / quality-reference frame',
+      },
       dialogueDelivery: 'elevenlabs-server-side-embedded-in-notebook',
       watermark: {
         text: 'Grolo', position: 'bottom-right',

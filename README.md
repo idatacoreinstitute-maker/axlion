@@ -122,7 +122,13 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   the chain falls to Gemini, Cloudflare Workers AI, OpenRouter free,
   SambaNova, Mistral, Cerebras (only providers with env keys set).
   Replies label the real provider in the UI. Model override per
-  provider: `AXLION_<PROVIDER>_MODEL` env var.
+  provider: `AXLION_<PROVIDER>_MODEL` env var. **At least one alt key
+  must be pasted for fallback to exist** — with Groq alone, quota-out
+  stops chat and the error/Settings say so with the exact env names.
+  The whole chain shares a 50s budget (Vercel kills at 60s), a rejected
+  key skips straight to the next provider, empty 200 replies fall
+  through, and pasted keys are trimmed. Settings → Connections shows
+  the armed chain; `/api/status` carries `aiProviderCatalog`.
 - Groq models, exact order: `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`,
   with automatic fallback down that order on model/availability errors
   (400/404/429/503); auth errors are reported exactly, never masked. Order:

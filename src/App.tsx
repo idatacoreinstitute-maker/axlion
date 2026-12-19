@@ -3825,11 +3825,22 @@ export default function App() {
                 <p className="muted small">Which engines are wired up. Names only, never values.</p>
               <div className="badge-row">
                 {secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY')}
+                {secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY')}
+                {secretBadge(status?.secrets.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN')}
+                {secretBadge(status?.secrets.OPENROUTER_API_KEY, 'OPENROUTER_API_KEY')}
+                {secretBadge(status?.secrets.SAMBANOVA_API_KEY, 'SAMBANOVA_API_KEY')}
                 {secretBadge(status?.secrets.ELEVENLABS_API_KEY, 'ELEVENLABS_API_KEY')}
                 {secretBadge(status?.secrets.KAGGLE_API_TOKEN, 'KAGGLE_API_TOKEN')}
                 {secretBadge(status?.secrets.KAGGLE_USERNAME, 'KAGGLE_USERNAME')}
                 {secretBadge(status?.secrets.KAGGLE_KEY, 'KAGGLE_KEY')}
               </div>
+              <p className="muted small">
+                Chat fallback chain: Groq → Gemini → Cloudflare Workers AI → OpenRouter (free) →
+                SambaNova → Mistral → Cerebras. Only providers with a key set are tried, so one free
+                alt key is the whole setup. {status?.aiProviders?.some((p) => p.id !== 'groq')
+                  ? `Fallback ready: ${status.aiProviders.filter((p) => p.id !== 'groq').map((p) => p.label).join(' → ')}.`
+                  : 'No alt provider key is set yet — if Groq runs out, chat stops. Paste GEMINI_API_KEY (Google AI Studio, no card) in Vercel Production env, then redeploy.'}
+              </p>
               <p className="muted small">
                 Add missing secrets in the host environment variables (Vercel Project settings or Netlify Site settings), then
                 redeploy. KAGGLE_API_TOKEN alone is enough for Kaggle, or use KAGGLE_USERNAME +
@@ -4435,9 +4446,14 @@ export default function App() {
                     ))}
                   </div>
                   {statusError && <p className="honest-note">{statusError}</p>}
-                  {status && !status.secrets.GROQ_API_KEY && (
+                  {status && !(status.aiProviders?.length) && (
                     <p className="honest-note">
                       Chat needs an AI provider key (GROQ_API_KEY or a free fallback key) set in the host environment (Vercel/Netlify) before the model can reply.
+                    </p>
+                  )}
+                  {status && status.aiProviders?.length === 1 && status.aiProviders[0].id === 'groq' && (
+                    <p className="honest-note">
+                      Groq only — no alt provider key set, so Groq quota-out stops chat. Add GEMINI_API_KEY (free, Google AI Studio) in Vercel Production env and redeploy to arm the fallback.
                     </p>
                   )}
                 </div>

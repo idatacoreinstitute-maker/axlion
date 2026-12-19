@@ -75,7 +75,7 @@ const PROVIDERS = [
       'openai/gpt-oss-120b': 'openrouter/free',
       'openai/gpt-oss-20b': 'openrouter/free',
     },
-    extraHeaders: { 'x-title': 'Axlion' },
+    extraHeaders: { 'x-title': 'Axlion', 'http-referer': 'https://axlion.vercel.app' },
   },
   {
     id: 'sambanova',
@@ -116,22 +116,47 @@ export const PROVIDER_ENV_NAMES = PROVIDERS.flatMap((p) =>
   p.alsoNeeds ? [p.envKey, p.alsoNeeds] : [p.envKey],
 );
 
+// Env values pasted into Vercel often carry a trailing newline/space.
+// An untrimmed key makes an invalid Authorization header, fetch throws,
+// and the provider silently never works — so every read is trimmed and
+// a whitespace-only value counts as missing.
+const cleanEnv = (env, name) => String(env?.[name] ?? '').trim();
+const providerUsable = (p, env) =>
+  Boolean(cleanEnv(env, p.envKey)) && (!p.alsoNeeds || Boolean(cleanEnv(env, p.alsoNeeds)));
+
 /** Providers usable right now (key set), in fallback order. */
 export function configuredProviders(env = process.env) {
-  return PROVIDERS.filter(
-    (p) => env[p.envKey] && (!p.alsoNeeds || env[p.alsoNeeds]),
-  ).map((p) => ({ id: p.id, label: p.label }));
+  return PROVIDERS.filter((p) => providerUsable(p, env))
+    .map((p) => ({ id: p.id, label: p.label }));
 }
 
 /** Names-only provider secret status for /api/status. Never values. */
 export function providerSecretStatus(env = process.env) {
   const out = {};
-  for (const name of PROVIDER_ENV_NAMES) out[name] = Boolean(env[name]);
+  for (const name of PROVIDER_ENV_NAMES) out[name] = Boolean(cleanEnv(env, name));
   return out;
 }
 
+/**
+ * Names-only catalog of every provider in fallback order: configured or
+ * exactly which env names Afraz must paste. Safe for the gated browser.
+ */
+export function providerCatalog(env = process.env) {
+  return PROVIDERS.map((p, i) => {
+    const missingEnv = [p.envKey, ...(p.alsoNeeds ? [p.alsoNeeds] : [])]
+      .filter((name) => !cleanEnv(env, name));
+    return {
+      id: p.id, label: p.label, order: i + 1, primary: p.id === 'groq',
+      configured: missingEnv.length === 0, missingEnv,
+      afrazStep: missingEnv.length
+        ? `Afraz step: paste ${missingEnv.join(' + ')} in Vercel Production env, then redeploy.`
+        : null,
+    };
+  });
+}
+
 function modelFor(provider, requestedModel, env) {
-  const override = env[`AXLION_${provider.id.toUpperCase()}_MODEL`];
+  const override = cleanEnv(env, `AXLION_${provider.id.toUpperCase()}_MODEL`);
   if (override) return override;
   return provider.models[requestedModel] ?? provider.models[GROQ_MODELS[0]];
 }
@@ -146,7 +171,57 @@ export function sanitizeProviderError(detail) {
     .slice(0, 400);
 }
 
-const FALLBACK_STATUSES = new Set([400, 401, 403, 404, 408, 409, 413, 429]);
+const FALLBACK_STATUSES = new Set([400, 401, 403, 404, 408, 409, 413, 429, 422]);
+
+function errorDetail(data, status) {
+  const raw = data?.error?.message || data?.errors?.[0]?.message
+    || (typeof data?.error === 'string' ? data.error : null)
+    || data?.message || data?.detail
+    || `request failed with status ${status}.`;
+  return sanitizeProviderError(raw);
+}
+
+/** Normalize a provider message; null when it carries no usable reply. */
+function usableMessage(data) {
+  const message = data?.choices?.[0]?.message;
+  if (!message) return null;
+  let content = message.content;
+  if (Array.isArray(content)) {
+    content = content.map((part) => part?.text ?? '').join('');
+  }
+  const hasTools = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
+  // Reasoning models can return 200 with empty content. That is not a
+  // reply — treating it as success showed Afraz a blank answer and the
+  // fallback never fired. Fall through instead.
+  if (!hasTools && (typeof content !== 'string' || !content.trim())) return null;
+  return { ...message, content: typeof content === 'string' ? content : '' };
+}
+
+/**
+ * Make a request body safe for a provider that rejected tools: drop
+ * tools/tool_choice, strip tool_calls, and turn tool-result messages
+ * into plain user text (strict validators 400 on tool role/name).
+ */
+function sanitizeBody(body, { withTools }) {
+  if (!body || !Array.isArray(body.messages)) return body;
+  const messages = body.messages.flatMap((m) => {
+    if (!m || typeof m !== 'object') return [];
+    if (!withTools && m.role === 'tool') {
+      return [{ role: 'user', content: `[tool result] ${String(m.content ?? '')}` }];
+    }
+    const out = { ...m };
+    delete out.name;
+    if (!withTools) {
+      delete out.tool_calls;
+      delete out.tool_call_id;
+      if (out.role === 'assistant' && !String(out.content ?? '').trim()) return [];
+    }
+    return [out];
+  });
+  const out = { ...body, messages };
+  if (!withTools) { delete out.tools; delete out.tool_choice; }
+  return out;
+}
 
 /**
  * Run one chat completion down the provider chain.
@@ -167,71 +242,89 @@ export async function runProviderChain({
   fetchImpl = fetch,
   requestedModel = GROQ_MODELS[0],
   buildBody,
-  timeoutMs = 45_000,
+  timeoutMs = 30_000,
+  // Whole-chain budget. Vercel kills the function at 60s; the old chain
+  // allowed 3 Groq models x 45s before an alt provider even started, so
+  // a slow Groq ate the entire function and fallback never ran. Every
+  // attempt now shares one deadline and alt providers keep their slice.
+  totalBudgetMs = 50_000,
+  nowImpl = Date.now,
   onAttemptError,
   shouldRetrySameModel,
   formatAttempt,
 } = {}) {
-  const usable = PROVIDERS.filter(
-    (p) => env[p.envKey] && (!p.alsoNeeds || env[p.alsoNeeds]),
-  );
+  const usable = PROVIDERS.filter((p) => providerUsable(p, env));
   if (usable.length === 0) {
     const err = new Error(
-      `No AI provider key is set. Add one of ${PROVIDER_ENV_NAMES.join(', ')} in Vercel env vars, then redeploy.`,
+      `No AI provider key is set. Add one of ${PROVIDER_ENV_NAMES.join(', ')} in Vercel Production env vars, then redeploy.`,
     );
     err.noProvider = true;
     err.attempts = [];
     throw err;
   }
-
+  const deadline = nowImpl() + totalBudgetMs;
   const attempts = [];
+  let budgetOut = false;
+
   for (const provider of usable) {
+    if (budgetOut) break;
     // Groq: requested model first, then the rest of the fixed order.
     const models =
-      provider.id === 'groq' && !env.AXLION_GROQ_MODEL
+      provider.id === 'groq' && !cleanEnv(env, 'AXLION_GROQ_MODEL')
         ? [requestedModel, ...GROQ_MODELS.filter((m) => m !== requestedModel)]
         : [modelFor(provider, requestedModel, env)];
 
+    let providerDead = false;
     for (const model of models) {
+      if (providerDead || budgetOut) break;
       let withTools = true;
       let sameModelRetried = false;
       for (let attempt = 0; attempt < 3; attempt++) {
+        const remaining = deadline - nowImpl();
+        if (remaining < 1_500) {
+          attempts.push('Stopped: chain time budget used up before every provider could be tried.');
+          budgetOut = true;
+          break;
+        }
+        const attemptTimeout = Math.max(1_000, Math.min(timeoutMs, remaining));
         let res;
         try {
           res = await fetchImpl(`${provider.baseUrl(env)}/chat/completions`, {
             method: 'POST',
             headers: {
-              authorization: `Bearer ${env[provider.envKey]}`,
+              authorization: `Bearer ${cleanEnv(env, provider.envKey)}`,
               'content-type': 'application/json',
               ...(provider.extraHeaders ?? {}),
             },
-            body: JSON.stringify(buildBody(model, { withTools, provider: provider.id })),
-            signal: AbortSignal.timeout(timeoutMs),
+            body: JSON.stringify(sanitizeBody(
+              buildBody(model, { withTools, provider: provider.id }),
+              { withTools },
+            )),
+            signal: AbortSignal.timeout(attemptTimeout),
           });
         } catch (err) {
           const why =
             err?.name === 'TimeoutError' || err?.name === 'AbortError'
-              ? `timed out after ${Math.round(timeoutMs / 1000)}s`
+              ? `timed out after ${Math.round(attemptTimeout / 1000)}s`
               : `could not reach ${provider.label} (${sanitizeProviderError(err?.message)})`;
           attempts.push(`${provider.label} ${model}: ${why}`);
           break; // next model/provider
         }
         const data = await res.json().catch(() => null);
         if (!res.ok) {
-          const detail = sanitizeProviderError(
-            data?.error?.message || data?.error || `request failed with status ${res.status}.`,
-          );
-          // Tools unsupported on this free model: one retry without.
+          const detail = errorDetail(data, res.status);
+          // Tools unsupported on this free model: one retry without,
+          // with tool-role history converted to plain text.
           const body = buildBody(model, { withTools: true, provider: provider.id });
           if (
             provider.id !== 'groq' &&
-            res.status === 400 &&
+            (res.status === 400 || res.status === 422) &&
             withTools &&
             Array.isArray(body.tools) &&
             body.tools.length > 0
           ) {
             attempts.push(
-              `${provider.label} ${model}: tools rejected (400), retrying without tools.`,
+              `${provider.label} ${model}: tools rejected (${res.status}), retrying without tools.`,
             );
             withTools = false;
             continue;
@@ -252,15 +345,19 @@ export async function runProviderChain({
               `${provider.label} ${model} (${res.status}): ${detail}`,
           );
           if (onAttemptError) onAttemptError(provider.id, model, res.status, detail);
+          // A rejected key fails identically on every model of this
+          // provider — skip straight to the next provider instead of
+          // burning the budget re-asking with the same dead key.
+          if (res.status === 401 || res.status === 403) { providerDead = true; break; }
           if (FALLBACK_STATUSES.has(res.status) || res.status >= 500) break;
           const err = new Error(`${provider.label} error (${res.status}) for ${model}: ${detail}`);
           err.attempts = attempts;
           err.status = res.status;
           throw err;
         }
-        const message = data?.choices?.[0]?.message;
+        const message = usableMessage(data);
         if (!message) {
-          attempts.push(`${provider.label} ${model}: returned no message.`);
+          attempts.push(`${provider.label} ${model}: returned an empty reply, trying next provider.`);
           break;
         }
         return {
@@ -269,13 +366,22 @@ export async function runProviderChain({
           model,
           message,
           attempts,
+          fallback: provider.id !== 'groq',
         };
       }
     }
   }
+  const altConfigured = usable.some((p) => p.id !== 'groq');
   const err = new Error(
-    `All AI providers failed (${usable.map((p) => p.label).join(' → ')}). ${attempts.join(' | ')}`,
+    `All AI providers failed (${usable.map((p) => p.label).join(' → ')}). ${attempts.join(' | ')}`
+    + (altConfigured ? '' :
+      ' No alt provider key is set, so there was nothing to fall back to. '
+      + 'Afraz step: paste one free fallback key in Vercel Production env, then redeploy — '
+      + 'GEMINI_API_KEY (first choice), or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, '
+      + 'or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY.'),
   );
   err.attempts = attempts;
+  err.noAltProvider = !altConfigured;
+  err.configuredProviders = usable.map((p) => p.id);
   throw err;
 }

@@ -135,6 +135,13 @@ export interface Preferences {
 
 export interface SecretStatus {
   GROQ_API_KEY: boolean;
+  GEMINI_API_KEY?: boolean;
+  CLOUDFLARE_API_TOKEN?: boolean;
+  CLOUDFLARE_ACCOUNT_ID?: boolean;
+  OPENROUTER_API_KEY?: boolean;
+  SAMBANOVA_API_KEY?: boolean;
+  MISTRAL_API_KEY?: boolean;
+  CEREBRAS_API_KEY?: boolean;
   ELEVENLABS_API_KEY: boolean;
   KAGGLE_API_TOKEN: boolean;
   KAGGLE_USERNAME: boolean;
@@ -152,10 +159,16 @@ export interface ConfigGroupStatus {
   id: string; label: string; configured: boolean;
   missingEnv: string[]; afrazStep: string | null; provider?: string | null;
 }
+export interface AiProviderCatalogEntry {
+  id: string; label: string; order: number; primary: boolean;
+  configured: boolean; missingEnv: string[]; afrazStep: string | null;
+}
 export interface StatusResponse {
   app: string;
   secrets: SecretStatus;
   groqModels: string[];
+  aiProviders?: { id: string; label: string }[];
+  aiProviderCatalog?: AiProviderCatalogEntry[];
   config?: { groups: ConfigGroupStatus[]; missing: ConfigGroupStatus[] };
   brandedModels?: BrandedConfigStatus[];
   grolo: {

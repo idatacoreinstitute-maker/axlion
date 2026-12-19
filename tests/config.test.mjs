@@ -67,7 +67,15 @@ test('config status is names-only and names Afraz step for every gap', () => {
   assert.equal(byId['vexeno-iii'].configured, true);
   assert.equal(byId['vexeno-iv'].route, 'cluster');
   assert.equal(byId['vexeno-iv'].configured, true);
-  assert.deepEqual(brandedConfigStatus({}).find((m) => m.id === 'vexeno-iv').missingEnv, ['GROQ_API_KEY']);
+  assert.match(brandedConfigStatus({}).find((m) => m.id === 'vexeno-iv').missingEnv[0], /GROQ_API_KEY.*GEMINI_API_KEY/);
+  // Alt-only key configures chat brands: Groq is primary, not required.
+  const altOnly = brandedConfigStatus({ GEMINI_API_KEY: 'y' });
+  assert.equal(altOnly.find((m) => m.id === 'vexeno-iv').configured, true);
+  const fallbackGroup = configStatus({ GEMINI_API_KEY: 'y' }).groups.find((g) => g.id === 'ai-fallback');
+  assert.equal(fallbackGroup.configured, true);
+  const noAlt = configStatus({ GROQ_API_KEY: 'x' }).groups.find((g) => g.id === 'ai-fallback');
+  assert.equal(noAlt.configured, false);
+  assert.match(noAlt.afrazStep, /GEMINI_API_KEY/);
 });
 
 test('status endpoint exposes config + branded, gated, no values', async () => {

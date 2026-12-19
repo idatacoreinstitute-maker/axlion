@@ -10,10 +10,10 @@ const jsonRes = (status, data) => ({
   json: async () => data, text: async () => JSON.stringify(data),
 });
 
-test('quota: all six services, unknown when nothing configured', async () => {
+test('quota: all seven services, unknown when nothing configured', async () => {
   const { services } = await collectQuota({}, async () => { throw new Error('no net'); });
   assert.deepEqual(services.map((s) => s.id),
-    ['render', 'groq', 'elevenlabs', 'kaggle', 'lightning', 'agentmail']);
+    ['render', 'groq', 'ai-fallback', 'elevenlabs', 'kaggle', 'lightning', 'agentmail']);
   for (const s of services) {
     assert.equal(s.used, null); assert.equal(s.total, null);
     assert.match(s.note, /unknown/);
@@ -57,8 +57,8 @@ test('quota: text format for tiny-os Quota app', async () => {
   const q = await collectQuota({ ELEVENLABS_API_KEY: 'x' },
     async () => jsonRes(200, { character_count: 5, character_limit: 10 }));
   const lines = quotaText(q).trim().split('\n');
-  assert.equal(lines.length, 6);
-  assert.match(lines[2], /^ElevenLabs\|5\|10\|characters\|/);
+  assert.equal(lines.length, 7);
+  assert.match(lines[3], /^ElevenLabs\|5\|10\|characters\|/);
   assert.match(lines[1], /^Groq\|\|\|\|unknown/);
 });
 

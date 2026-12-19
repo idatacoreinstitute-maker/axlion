@@ -4,6 +4,7 @@
 // with a plain reason. Nothing here spends quota to measure quota (no
 // probe completions/emails); read-only usage/health endpoints only.
 import { configStatus, resolveConfig } from './config.mjs';
+import { configuredProviders } from './providers.mjs';
 
 const TIMEOUT_MS = 4000;
 
@@ -58,6 +59,20 @@ async function groqQuota(env) {
   e.note = e.configured
     ? 'unknown — Groq exposes no usage API (limits only via response headers)'
     : 'unknown — not configured';
+  return e;
+}
+
+async function altProvidersQuota(env) {
+  const e = entry('ai-fallback', 'Alt AI providers');
+  const alts = configuredProviders(env).filter((p) => p.id !== 'groq');
+  e.configured = alts.length > 0;
+  e.note = e.configured
+    ? `unknown usage — fallback ready: ${alts.map((p) => p.label).join(' → ')} (usage unknown — no usage API read)`
+    : 'unknown — NOT configured: Groq quota-out means chat stops until a free alt key is pasted';
+  if (!e.configured) {
+    e.missingEnv = ['GEMINI_API_KEY (or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY)'];
+    e.afrazStep = 'Afraz step: paste GEMINI_API_KEY (Google AI Studio, no card) in Vercel Production env, then redeploy.';
+  }
   return e;
 }
 
@@ -167,6 +182,7 @@ export async function collectQuota(env = process.env, fetchFn = fetch) {
   const services = await Promise.all([
     renderQuota(env, fetchFn),
     groqQuota(env),
+    altProvidersQuota(env),
     elevenLabsQuota(env, fetchFn),
     kaggleQuota(env, fetchFn),
     lightningQuota(env),

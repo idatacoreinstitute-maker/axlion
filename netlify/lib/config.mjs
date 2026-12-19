@@ -10,6 +10,7 @@
 // a secret never gets a VITE_ twin or fallback.
 import { BRANDED_MODELS } from '../../shared/modelPicker.mjs';
 import { emailSendConfig } from './emailSend.mjs';
+import { configuredProviders, providerCatalog, providerSecretStatus } from './providers.mjs';
 
 const clean = (v) => String(v ?? '').trim();
 
@@ -32,6 +33,8 @@ export function resolveConfig(env = process.env) {
   return {
     accessCode: clean(env.AXLION_ACCESS_CODE),
     groqApiKey: clean(env.GROQ_API_KEY),
+    aiProviders: configuredProviders(env),
+    aiProviderCatalog: providerCatalog(env),
     elevenLabsApiKey: clean(env.ELEVENLABS_API_KEY),
     addyApiKey: clean(env.ADDY_API_KEY),
     kaggleApiToken: clean(env.KAGGLE_API_TOKEN),
@@ -71,8 +74,21 @@ export function configStatus(env = process.env) {
   const groups = [
     group('gate', 'Security gate', Boolean(c.accessCode),
       c.accessCode ? [] : ['AXLION_ACCESS_CODE'], pasteStep(['AXLION_ACCESS_CODE'])),
-    group('groq', 'Groq chat', Boolean(c.groqApiKey),
+    group('groq', 'Groq chat (primary)', Boolean(c.groqApiKey),
       c.groqApiKey ? [] : ['GROQ_API_KEY'], pasteStep(['GROQ_API_KEY'])),
+    // Chat works on ANY configured provider: Groq primary, then the
+    // free alt chain. This group is the honest fallback state — when
+    // no alt key is set, Groq quota-out means chat is down, and the
+    // step names the exact env vars that fix it.
+    group('ai-fallback', 'Alt AI providers (Groq fallback)',
+      c.aiProviders.some((p) => p.id !== 'groq'),
+      c.aiProviders.some((p) => p.id !== 'groq') ? []
+        : ['GEMINI_API_KEY (or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY)'],
+      'Afraz step: paste ONE free fallback key in Vercel Production env, then redeploy. '
+      + 'First choice GEMINI_API_KEY (Google AI Studio, no card). Alternatives: '
+      + 'CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, OPENROUTER_API_KEY, SAMBANOVA_API_KEY. '
+      + 'Until one is set, Groq running out means chat stops — there is nothing to fall back to.',
+      { providers: c.aiProviderCatalog }),
     group('elevenlabs', 'ElevenLabs external voice (not Vono)', Boolean(c.elevenLabsApiKey),
       c.elevenLabsApiKey ? [] : ['ELEVENLABS_API_KEY'], pasteStep(['ELEVENLABS_API_KEY'])),
     group('kaggle', 'Kaggle GPU (Grolo/Stillmin)', c.kaggleReady,
@@ -121,12 +137,14 @@ export function configStatus(env = process.env) {
       KAGGLE_KEY: Boolean(c.kaggleKey),
       ADDY_API_KEY: Boolean(c.addyApiKey),
       kaggleReady: c.kaggleReady,
+      ...providerSecretStatus(env),
     },
   };
 }
 
+const anyAiProvider = (c) => (c.aiProviders.length ? [] : ['GROQ_API_KEY (or a free alt key: GEMINI_API_KEY / OPENROUTER_API_KEY / SAMBANOVA_API_KEY)']);
 const BRAND_REQUIREMENTS = {
-  chat: (c) => (c.groqApiKey ? [] : ['GROQ_API_KEY']),
+  chat: anyAiProvider,
   'grolo-formian-2-0': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   'grolo-stillmin': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   // Grolo Vono is unavailable own-voice LoRA training; no env var
@@ -134,7 +152,7 @@ const BRAND_REQUIREMENTS = {
   veyra: (c) => (c.addyApiKey ? [] : ['ADDY_API_KEY']),
   // Vexeno IV opens Model Cluster on Full; its lanes call Groq, so it needs
   // the key even though it is an app-kind brand.
-  'vexeno-iv': (c) => (c.groqApiKey ? [] : ['GROQ_API_KEY']),
+  'vexeno-iv': anyAiProvider,
 };
 
 /** Per-branded-model route/config verification, names only. */
