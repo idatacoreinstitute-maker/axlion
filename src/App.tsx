@@ -129,6 +129,7 @@ import {
   type BrowserTab,
 } from '../shared/browserTabs.mjs';
 import { recordReco } from './recommend';
+import { assessLink, LINK_PROTECTOR_NOTE, type LinkAssessment } from '../shared/linkProtector.mjs';
 import {
   filterPaletteItems,
   movePaletteIndex,
@@ -373,6 +374,10 @@ export default function App() {
   browserHistoryRef.current = browserHistory;
   const suppressHistoryRef = useRef(false);
   const [browserLoading, setBrowserLoading] = useState(false);
+  // Link protector: heuristic danger check (not an antivirus scan) before a user-opened link
+  // loads. Warning holds the navigation until Afraz chooses.
+  const [linkWarning, setLinkWarning] = useState<LinkAssessment | null>(null);
+  const [landedRisk, setLandedRisk] = useState<LinkAssessment | null>(null);
   const [browserError, setBrowserError] = useState<string | null>(null);
   // No-refresh head: previous screenshot stays under the new one until
   // it decodes; panel scroll + address typing survive result swaps.
@@ -1131,6 +1136,8 @@ export default function App() {
       }
       browserResultRef.current = data;
       setBrowserResult(data);
+      const landed = assessLink(data.url);
+      setLandedRisk(landed.shouldWarn ? landed : null);
       // TanStack shell: cache snapshot (no session), point the
       // active tab at this page, push history unless this load IS
       // a history/tab revisit.
@@ -1206,6 +1213,20 @@ export default function App() {
     } finally {
       setBrowserLoading(false);
     }
+  }
+
+  // Protector gate: score the link first; caution/danger waits for
+  // Afraz's explicit "Open anyway" instead of opening silently.
+  function guardedBrowse(url: string) {
+    const assessment = assessLink(url);
+    if (assessment.shouldWarn) {
+      setLinkWarning(assessment);
+      return;
+    }
+    setLinkWarning(null);
+    browserFocusRef.current = null;
+    resetBrowserTyping();
+    void runBrowse({ url: assessment.url, action: 'goto', scrollY: 0 }).catch(() => null);
   }
 
   // One Chromium launch at a time. Rapid taps/swipes/keystrokes queue
@@ -3187,9 +3208,7 @@ export default function App() {
                 className="field-row"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  browserFocusRef.current = null;
-                  resetBrowserTyping();
-                  void runBrowse({ url: browserUrl, action: 'goto', scrollY: 0 }).catch(() => null);
+                  guardedBrowse(browserUrl);
                 }}
               >
                 <input
@@ -3208,6 +3227,50 @@ export default function App() {
 
               {altaNotice && <p className="muted" role="status">{altaNotice}</p>}
               {browserError && <p className="error-note" role="alert">{browserError}</p>}
+              {linkWarning && (
+                <div className={`link-protector link-protector-${linkWarning.level}`} role="alert">
+                  <p className="link-protector-title">
+                    🛡 Link protector: {linkWarning.level === 'danger' ? 'dangerous link' : 'suspicious link'}
+                    {' '}· risk {linkWarning.score}/100
+                  </p>
+                  <p className="link-protector-url">{linkWarning.url}</p>
+                  <ul>
+                    {linkWarning.reasons.map((r) => <li key={r.code}>{r.text}</li>)}
+                  </ul>
+                  <p className="muted small">{LINK_PROTECTOR_NOTE}</p>
+                  <div className="link-protector-actions">
+                    <button className="primary-button" onClick={() => setLinkWarning(null)}>
+                      Don't open
+                    </button>
+                    <button
+                      className="ghost-button"
+                      onClick={() => {
+                        const url = linkWarning.url;
+                        setLinkWarning(null);
+                        browserFocusRef.current = null;
+                        resetBrowserTyping();
+                        void runBrowse({ url, action: 'goto', scrollY: 0 }).catch(() => null);
+                      }}
+                    >
+                      Open anyway
+                    </button>
+                  </div>
+                </div>
+              )}
+              {!linkWarning && landedRisk && (
+                <div className={`link-protector link-protector-${landedRisk.level}`} role="alert">
+                  <p className="link-protector-title">
+                    🛡 Link protector: this page looks {landedRisk.level === 'danger' ? 'dangerous' : 'suspicious'}
+                    {' '}· risk {landedRisk.score}/100
+                  </p>
+                  <ul>
+                    {landedRisk.reasons.map((r) => <li key={r.code}>{r.text}</li>)}
+                  </ul>
+                  <p className="muted small">
+                    Don't type passwords or run downloads from it. {LINK_PROTECTOR_NOTE}
+                  </p>
+                </div>
+              )}
 
               {browserResult ? (
                 <>
@@ -3309,14 +3372,16 @@ export default function App() {
                             <button
                               className="browser-link"
                               disabled={browserLoading}
-                              onClick={() => {
-                                browserFocusRef.current = null;
-                                resetBrowserTyping();
-                                void runBrowse({ url: link.href, action: 'goto', scrollY: 0 }).catch(
-                                  () => null,
-                                );
-                              }}
+                              onClick={() => guardedBrowse(link.href)}
                             >
+                              {(() => {
+                                const risk = assessLink(link.href);
+                                return risk.shouldWarn ? (
+                                  <span className={`link-risk-badge link-risk-${risk.level}`}>
+                                    ⚠ {risk.score}
+                                  </span>
+                                ) : null;
+                              })()}
                               {link.text || link.href}
                               <span className="muted small"> · {link.href}</span>
                             </button>

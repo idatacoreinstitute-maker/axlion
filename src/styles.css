@@ -1136,3 +1136,13 @@ button:active { transform: scale(0.985); }
   button { transition: none; }
   button:active { transform: none; }
 }
+
+/* Link protector warning (heuristic, warn-before-open) */
+.link-protector { border: 1.5px solid #d97706; background: #fffbeb; border-radius: 14px; padding: 0.9rem 1rem; margin: 0.75rem 0; }
+.link-protector-danger { border-color: #dc2626; background: #fef2f2; }
+.link-protector-title { font-weight: 700; margin: 0 0 0.35rem; }
+.link-protector-url { word-break: break-all; font-size: 0.85rem; margin: 0 0 0.5rem; }
+.link-protector ul { margin: 0 0 0.5rem; padding-left: 1.1rem; line-height: 1.5; }
+.link-protector-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.6rem; }
+.link-risk-badge { font-size: 0.75rem; font-weight: 700; border-radius: 999px; padding: 0.05rem 0.45rem; margin-right: 0.4rem; background: #fef3c7; color: #92400e; }
+.link-risk-danger { background: #fee2e2; color: #991b1b; }
