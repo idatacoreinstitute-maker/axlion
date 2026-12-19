@@ -364,19 +364,22 @@ test('astraos clicks + loop redesign: own pointer layer, dock, no sun', () => {
   const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
   const linux = readFileSync(new URL('../src/linux.ts', import.meta.url), 'utf8');
   const guest = readFileSync('/home/hatch/workspace/tiny-os/src/astra.c', 'utf8');
-  // v86 adapter off; absolute sent before click on down/up.
-  assert.match(app, /disable_mouse: true/);
-  assert.match(app, /sendAbsolute\(e, true\);\n      const emu/);
+  // BOTH pointer paths: v86 adapter on + window-capture rescue
+  // layer with visible click proof (device dock clicks dead).
+  assert.match(app, /disable_mouse: false/);
+  assert.match(app, /window\.addEventListener\('pointerdown', down, \{ passive: true, capture: true \}\)/);
+  assert.match(app, /click → guest/);
+  assert.match(app, /astraos-click-proof/);
   assert.match(app, /mouse-click/);
   assert.match(app, /setTimeout\(\(\) => setDesktopReady\(true\), 12000\)/);
-  assert.match(linux, /20261219-loop-dock-clickfix/);
+  assert.match(linux, /20261219-scribble-wallpaper-clickrescue/);
   // Guest two-pass input: position before buttons, REL ignored after ABS.
   assert.match(guest, /TWO-PASS/);
   assert.match(guest, /abs_seen/);
   assert.match(guest, /ASTRA_CLICK/);
   // Real loop logo everywhere, white minimal mac-like, no sun/face.
   assert.match(guest, /draw_loop_logo\(18,14,9/);
-  assert.match(guest, /Astra White/);
+  assert.match(guest, /Loop Scribbles/);
   assert.match(guest, /static int WALL=5/);
   assert.doesNotMatch(guest, /glowing sun|porcupine face|sunny window/);
   assert.match(guest, /draw\.loop|what,"loop"/);

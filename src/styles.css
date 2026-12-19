@@ -645,6 +645,9 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .astraos-linux-stage, .astraos-linux-stage * { cursor: none !important; }
 .astraos-linux-stage { position: relative; }
 .astraos-host-cursor { position:absolute; left:0; top:0; z-index:5; pointer-events:none; opacity:0; will-change:transform; filter:drop-shadow(1px 1px 1px rgba(0,0,0,.4)); line-height:0; }
+/* Visible click proof: chip at the click point naming the exact
+   guest coordinates sent, so a dead click is diagnosable on-device. */
+.astraos-click-proof { position:absolute; left:0; top:0; z-index:6; pointer-events:none; opacity:0; transition:opacity .25s; background:#111; color:#fff; font:600 12px/1.4 system-ui,sans-serif; padding:3px 9px; border-radius:999px; white-space:nowrap; will-change:transform; }
 .astraos-linux-stage .astraos-linux-screen canvas {
   /* !important beats v86 inline guest-size px: canvas fills the
      fitted box (was small top-left with black right/bottom).

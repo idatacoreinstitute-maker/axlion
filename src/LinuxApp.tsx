@@ -252,6 +252,7 @@ export default function LinuxApp({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const hostCursorRef = useRef<HTMLDivElement | null>(null);
+  const clickProofRef = useRef<HTMLDivElement | null>(null);
   const stageRectRef = useRef<{ left: number; top: number } | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
   const emuRef = useRef<V86Emulator | null>(null);
@@ -280,7 +281,7 @@ export default function LinuxApp({
       el.style.transform =
         `translate3d(${e.clientX - r.left - 1}px,${e.clientY - r.top - 1}px,0)`;
       el.style.opacity = '1';
-      sendAbsolute(e, false);
+      sendAbsolute(e);
     };
     // Own pointer layer (v86 mouse adapter DISABLED): its
     // target-ancestry check silently drops clicks when any
@@ -290,26 +291,60 @@ export default function LinuxApp({
     // FRESH screen rect, then mouse-click, so the guest click
     // is always under the glued host tip.
     const buttons = [false, false, false];
-    const sendAbsolute = (e: PointerEvent, fresh: boolean) => {
+    // Click rescue (device dock clicks still dead 2026-12-19):
+    // listeners live on WINDOW in capture phase, not the stage,
+    // so no overlay/sibling/z-index layer can eat a dock click
+    // before it reaches us. A click counts when the point is
+    // inside the guest screen rect, whatever element is on top
+    // (except real host controls: buttons/selects/inputs).
+    // v86's own mouse adapter is ALSO enabled again as a second
+    // proven path; duplicate down is harmless (guest launches
+    // only on the up->down edge) and duplicate absolute is the
+    // same coordinates.
+    const screenRect = () => screenRef.current?.getBoundingClientRect() ?? null;
+    const insideGuest = (e: PointerEvent) => {
+      const r = screenRect();
+      return !!r && r.width > 1 && r.height > 1 &&
+        e.clientX >= r.left && e.clientX < r.left + r.width &&
+        e.clientY >= r.top && e.clientY < r.top + r.height;
+    };
+    const hostControl = (e: PointerEvent) =>
+      !!(e.target as Element | null)?.closest?.('button,select,input,textarea,a,[role="toolbar"]');
+    const sendAbsolute = (e: PointerEvent) => {
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
-      const screen = screenRef.current;
-      if (!emu?.bus || !screen) return;
-      const r = screen.getBoundingClientRect();
-      if (r.width < 1 || r.height < 1) return;
+      const r = screenRect();
+      if (!emu?.bus || !r || r.width < 1 || r.height < 1) return null;
       emu.bus.send('mouse-absolute', [
         e.clientX - r.left, e.clientY - r.top, r.width, r.height,
       ]);
-      void fresh;
+      return r;
+    };
+    let proofTimer: ReturnType<typeof setTimeout> | null = null;
+    const showProof = (e: PointerEvent, r: DOMRect) => {
+      const proof = clickProofRef.current;
+      const stageR = stage.getBoundingClientRect();
+      if (!proof) return;
+      const gx = Math.round(((e.clientX - r.left) / r.width) * 1280);
+      const gy = Math.round(((e.clientY - r.top) / r.height) * 720);
+      proof.textContent = `click → guest ${gx},${gy}`;
+      proof.style.transform =
+        `translate3d(${e.clientX - stageR.left + 14}px,${e.clientY - stageR.top + 16}px,0)`;
+      proof.style.opacity = '1';
+      if (proofTimer) clearTimeout(proofTimer);
+      proofTimer = setTimeout(() => { proof.style.opacity = '0'; }, 1400);
     };
     const down = (e: PointerEvent) => {
+      if (!insideGuest(e) || hostControl(e)) return;
       move(e);
-      sendAbsolute(e, true);
+      const r = sendAbsolute(e);
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
       if (e.button >= 0 && e.button <= 2) buttons[e.button] = true;
       emu?.bus?.send('mouse-click', [...buttons]);
+      if (r) showProof(e, r);
     };
     const up = (e: PointerEvent) => {
-      sendAbsolute(e, true);
+      if (!buttons.some(Boolean)) return;
+      sendAbsolute(e);
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
       if (e.button >= 0 && e.button <= 2) buttons[e.button] = false;
       emu?.bus?.send('mouse-click', [...buttons]);
@@ -318,8 +353,9 @@ export default function LinuxApp({
     const leave = () => { el.style.opacity = '0'; };
     refresh();
     stage.addEventListener('pointermove', move, { passive: true });
-    stage.addEventListener('pointerdown', down, { passive: true });
-    stage.addEventListener('pointerup', up, { passive: true });
+    // Capture on window: fires before any overlay can swallow it.
+    window.addEventListener('pointerdown', down, { passive: true, capture: true });
+    window.addEventListener('pointerup', up, { passive: true, capture: true });
     stage.addEventListener('contextmenu', noContext);
     stage.addEventListener('pointerenter', refresh, { passive: true });
     stage.addEventListener('pointerleave', leave, { passive: true });
@@ -328,8 +364,8 @@ export default function LinuxApp({
     document.addEventListener('fullscreenchange', refresh);
     return () => {
       stage.removeEventListener('pointermove', move);
-      stage.removeEventListener('pointerdown', down);
-      stage.removeEventListener('pointerup', up);
+      window.removeEventListener('pointerdown', down, { capture: true });
+      window.removeEventListener('pointerup', up, { capture: true });
       stage.removeEventListener('contextmenu', noContext);
       stage.removeEventListener('pointerenter', refresh);
       stage.removeEventListener('pointerleave', leave);
@@ -617,10 +653,12 @@ export default function LinuxApp({
           : { cdrom: { url: LINUX_IMAGE.cdromUrl } }),
         ...(netDevice ? { net_device: netDevice } : {}),
         autostart: true,
-        // Own pointer layer above sends absolute+click; v86's
-        // adapter drops clicks on overlay targets and sends no
-        // position on mousedown (device click bug).
-        disable_mouse: true,
+        // BOTH pointer paths on (device dock clicks dead
+        // 2026-12-19 with own layer alone): v86's adapter
+        // (delta+absolute+click, target inside screen container)
+        // AND our window-capture rescue layer above. Duplicate
+        // down/absolute is harmless in the guest.
+        disable_mouse: false,
       });
       emuRef.current = emu;
       // Batched serial: v86 emits one byte at a time; React
@@ -818,6 +856,7 @@ export default function LinuxApp({
         <div ref={hostCursorRef} className="astraos-host-cursor" aria-hidden="true">
           <svg width="14" height="20" viewBox="0 0 22 30"><path d="M2 1 L2 24 L8 18.5 L11.5 27 L15 25.5 L11.5 17 L19 17 Z" fill="#fff" stroke="#111" strokeWidth="1.6" strokeLinejoin="round"/></svg>
         </div>
+        <div ref={clickProofRef} className="astraos-click-proof" aria-hidden="true" />
       </div>
 
       {bootOverlay && shouldShowPrecomputedFrame({ running, desktopReady, manualShow, alpine }) && (
