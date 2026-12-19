@@ -128,7 +128,7 @@ export const ALPINE_IMAGE = {
   loginHint: 'Desktop auto-logs in as axlion; serial terminal is root (no password)',
 };
 
-export const TINY_ASSET_VERSION = '20261219-clickedge-fix';
+export const TINY_ASSET_VERSION = '20261219-netdns-fbcon-fix';
 
 export const TINY_IMAGE = {
   label: 'Tiny AstraOS (2.6 MB graphics OS, 32-bit)',
@@ -142,7 +142,7 @@ export const TINY_IMAGE = {
   kernelB64Url: `/astraos-tiny-bzimage.b64.txt?v=${TINY_ASSET_VERSION}`,
   initrdB64Url: `/astraos-tiny-initrd.b64.txt?v=${TINY_ASSET_VERSION}`,
   memoryMb: 500, // Afraz cap: 500 MB total guest RAM max
-  cmdline: 'console=ttyS0 console=tty0 video=Virtual-1:1280x720 astra_host_cursor=1', // true 16:9 guest (verified headless v86: screen 1280x720x32, desktop up)
+  cmdline: 'console=ttyS0 quiet loglevel=3 video=Virtual-1:1280x720 astra_host_cursor=1', // true 16:9 guest (verified headless v86: screen 1280x720x32, desktop up)
 };
 export type LinuxImageId = 'buildroot' | 'alpine-xfce' | 'tiny-astraos';
 export function alpineHostingReady(baseUrl: string = ALPINE_ASSET_BASE_URL): boolean {

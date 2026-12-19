@@ -43,6 +43,9 @@ export const NETPROXY_ALLOWED_HOSTS = [
   'example.org',
   'example.com',
   'neverssl.com',
+  'lite.duckduckgo.com',
+  'html.duckduckgo.com',
+  'duckduckgo.com',
 ];
 export const NETPROXY_MAX_BYTES = 64 * 1024 * 1024;
 export const NETPROXY_TIMEOUT_MS = 30_000;

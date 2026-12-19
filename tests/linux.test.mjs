@@ -372,7 +372,7 @@ test('astraos clicks + loop redesign: own pointer layer, dock, no sun', () => {
   assert.match(app, /astraos-click-proof/);
   assert.match(app, /mouse-click/);
   assert.match(app, /setTimeout\(\(\) => setDesktopReady\(true\), 12000\)/);
-  assert.match(linux, /20261219-clickedge-fix/);
+  assert.match(linux, /20261219-netdns-fbcon-fix/);
   // Guest two-pass input: position before buttons, REL ignored after ABS.
   assert.match(guest, /TWO-PASS/);
   assert.match(guest, /abs_seen/);
