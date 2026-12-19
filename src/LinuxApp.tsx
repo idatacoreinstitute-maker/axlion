@@ -275,13 +275,27 @@ export default function LinuxApp({
       const r = stage.getBoundingClientRect();
       stageRectRef.current = { left: r.left, top: r.top };
     };
+    let lastAbsAt = 0;
+    let pendingAbs: PointerEvent | null = null;
+    let absTimer: ReturnType<typeof setTimeout> | null = null;
     const move = (e: PointerEvent) => {
       if (!stageRectRef.current) refresh();
       const r = stageRectRef.current!;
       el.style.transform =
         `translate3d(${e.clientX - r.left - 1}px,${e.clientY - r.top - 1}px,0)`;
       el.style.opacity = '1';
-      sendAbsolute(e);
+      // Throttle absolute to ~30Hz, coalescing to latest: unthrottled
+      // pointermove (plus v86 adapter) flooded the guest evdev queue
+      // and BTN_LEFT got dropped — chip showed coords, no app opened.
+      const now = performance.now();
+      if (now - lastAbsAt >= 33) { lastAbsAt = now; sendAbsolute(e); }
+      else {
+        pendingAbs = e;
+        if (!absTimer) absTimer = setTimeout(() => {
+          absTimer = null; lastAbsAt = performance.now();
+          if (pendingAbs) { sendAbsolute(pendingAbs); pendingAbs = null; }
+        }, 33);
+      }
     };
     // Own pointer layer (v86 mouse adapter DISABLED): its
     // target-ancestry check silently drops clicks when any
@@ -335,7 +349,8 @@ export default function LinuxApp({
     };
     const down = (e: PointerEvent) => {
       if (!insideGuest(e) || hostControl(e)) return;
-      move(e);
+      if (absTimer) { clearTimeout(absTimer); absTimer = null; }
+      pendingAbs = null; lastAbsAt = performance.now();
       const r = sendAbsolute(e);
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
       if (e.button >= 0 && e.button <= 2) buttons[e.button] = true;
@@ -653,12 +668,10 @@ export default function LinuxApp({
           : { cdrom: { url: LINUX_IMAGE.cdromUrl } }),
         ...(netDevice ? { net_device: netDevice } : {}),
         autostart: true,
-        // BOTH pointer paths on (device dock clicks dead
-        // 2026-12-19 with own layer alone): v86's adapter
-        // (delta+absolute+click, target inside screen container)
-        // AND our window-capture rescue layer above. Duplicate
-        // down/absolute is harmless in the guest.
-        disable_mouse: false,
+        // ONE pointer path only: our window-capture layer.
+        // v86 adapter + own layer both sending absolute/click
+        // flooded guest evdev and dropped BTN_LEFT on device.
+        disable_mouse: true,
       });
       emuRef.current = emu;
       // Batched serial: v86 emits one byte at a time; React

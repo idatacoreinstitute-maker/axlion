@@ -366,13 +366,13 @@ test('astraos clicks + loop redesign: own pointer layer, dock, no sun', () => {
   const guest = readFileSync('/home/hatch/workspace/tiny-os/src/astra.c', 'utf8');
   // BOTH pointer paths: v86 adapter on + window-capture rescue
   // layer with visible click proof (device dock clicks dead).
-  assert.match(app, /disable_mouse: false/);
+  assert.match(app, /disable_mouse: true/);
   assert.match(app, /window\.addEventListener\('pointerdown', down, \{ passive: true, capture: true \}\)/);
   assert.match(app, /click → guest/);
   assert.match(app, /astraos-click-proof/);
   assert.match(app, /mouse-click/);
   assert.match(app, /setTimeout\(\(\) => setDesktopReady\(true\), 12000\)/);
-  assert.match(linux, /20261219-scribble-wallpaper-clickrescue/);
+  assert.match(linux, /20261219-clickflood-fix/);
   // Guest two-pass input: position before buttons, REL ignored after ABS.
   assert.match(guest, /TWO-PASS/);
   assert.match(guest, /abs_seen/);
