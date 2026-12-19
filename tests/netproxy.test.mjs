@@ -40,7 +40,7 @@ test('validator: allowlisted http hosts pass, everything else blocked exactly', 
     'example.org',
     'example.com',
     'neverssl.com', 'lite.duckduckgo.com', 'html.duckduckgo.com', 'duckduckgo.com',
-    'en.wikipedia.org', 'en.m.wikipedia.org', 'news.ycombinator.com',
+    'en.wikipedia.org', 'en.m.wikipedia.org', 'news.ycombinator.com', 'www.bing.com',
   ]);
   for (const host of NETPROXY_ALLOWED_HOSTS) {
     const ok = validateNetproxyUrl(`http://${host}/alpine/v3.25/main/x86/APKINDEX.tar.gz`);

@@ -49,6 +49,7 @@ export const NETPROXY_ALLOWED_HOSTS = [
   'en.wikipedia.org',
   'en.m.wikipedia.org',
   'news.ycombinator.com',
+  'www.bing.com',
 ];
 export const NETPROXY_MAX_BYTES = 64 * 1024 * 1024;
 export const NETPROXY_TIMEOUT_MS = 12_000;
