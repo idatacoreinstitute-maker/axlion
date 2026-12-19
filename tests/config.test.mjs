@@ -92,7 +92,7 @@ test('status endpoint exposes config + branded, gated, no values', async () => {
     assert.ok(!ok.body.includes('sentinel-groq'));
     assert.ok(!ok.body.includes('test-code'));
     const data = JSON.parse(ok.body);
-    assert.equal(data.brandedModels.length, 19);
+    assert.equal(data.brandedModels.length, 20);
     assert.equal(data.stillmin.composerWired, true);
     assert.equal(data.sonaris.availability, 'unavailable');
     assert.equal(data.vono.availability, 'unavailable');

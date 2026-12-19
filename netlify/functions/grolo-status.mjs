@@ -33,7 +33,18 @@ export async function handler(event) {
   }
   try {
     const result = await getGroloJobStatus(job);
-    return json(200, { jobId, ...result });
+    const stage = job.stage ?? 'final';
+    return json(200, {
+      jobId, ...result, stage,
+      stageLabel:
+        stage === 'preview240'
+          ? 'Macher 240p grainy preview — NOT final quality'
+          : stage === 'refine'
+            ? 'Upscale + refine — exact final settings, A/B unproven'
+            : 'Direct exact final (no 240p preview)',
+      approvalRequired: stage === 'preview240' && result.status === 'done',
+      ...(stage === 'preview240' && result.videoUrl ? { previewUrl: result.videoUrl } : {}),
+    });
   } catch (err) {
     return json(err.missingSecret ? 503 : 502, {
       error: err.message,

@@ -2,7 +2,8 @@
 //
 // Exact display names (Afraz correction 2026-12-16):
 //   Chat:    Axlion Spark 3.1, Axlion Nemo 3.3, Axlion Dextram 3.2
-//   Create:  Grolo Formian 2.0 (video — NOT MiniCAD), Grolo Stillmin 1.0
+//   Create:  Grolo Macher 1.0 (video default — NOT MiniCAD),
+//            Grolo Formian 2.0 (legacy video), Grolo Stillmin 1.0
 //            (images), Grolo Vono 0.1 (voice), Animatus 2.1 (animation)
 //   Invented: Sonaris 0.1 (music), Audion 1.0 (hearing), Sculptor 1.5
 //            (MiniCAD), Mendex 1.0 (Self-Heal), Veyra 1.0 (Alta)
@@ -73,16 +74,28 @@ export const BRANDED_MODELS = [
     note: 'Axlion Dextram 3.2 is the Qwen coder: Qwen3.8-27B on Groq, the default chat + tools + code model.',
   },
   {
+    id: 'grolo-macher-1-0',
+    label: 'Grolo Macher 1.0', version: '1.0',
+    kind: 'app',
+    role: 'Video · default · 240p grain then inject',
+    underlying: 'Wan2.1-T2V-14B',
+    underlyingLabel: 'Wan2.1-T2V-14B INT4/NF4 on Kaggle T4 x2 parallel',
+    route: 'cluster',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy.',
+    note: 'Grolo Macher 1.0 is the default video model (named for Mach, speed of sound): grainy 240p preview first, your approval, then upscale + refine injects exact final quality. Benchmark 2026-12-19: parallel T4x2 segments 2.04x faster than Formian sequential, quality bit-identical (SSIM 1.0). Max 20s. Picking it opens the Grolo composer. MiniCAD is Sculptor 1.5.',
+  },
+  {
     id: 'grolo-formian-2-0',
     label: 'Grolo Formian 2.0', version: '2.0',
     kind: 'app',
-    role: 'Video',
+    role: 'Video · legacy',
     underlying: 'Wan2.1-T2V-14B',
     underlyingLabel: 'Wan2.1-T2V-14B INT4/NF4 on Kaggle T4 x2',
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy.',
-    note: 'Grolo Formian 2.0 is video, not MiniCAD and not chat: Wan2.1-T2V-14B on Kaggle, max 20s. Picking it opens the Grolo composer in Model Cluster. MiniCAD is Sculptor 1.5.',
+    note: 'Grolo Formian 2.0 is legacy video (Macher 1.0 is default), not MiniCAD and not chat: Wan2.1-T2V-14B on Kaggle, max 20s. Picking it opens the Grolo composer in Model Cluster. MiniCAD is Sculptor 1.5.',
   },
   {
     id: 'grolo-stillmin',
@@ -154,7 +167,7 @@ export const BRANDED_MODELS = [
     route: 'minicad',
     availability: 'ready',
     afrazStep: 'No Afraz step: runs in-browser.',
-    note: 'Sculptor 1.5 is MiniCAD: it opens the MiniCAD 3D editor. Shapes are validated specs rendered in WebGL, not a separate foundation model. Grolo Formian 2.0 is video, not MiniCAD.',
+    note: 'Sculptor 1.5 is MiniCAD: it opens the MiniCAD 3D editor. Shapes are validated specs rendered in WebGL, not a separate foundation model. Grolo Macher 1.0 is video, not MiniCAD.',
   },
   {
     id: 'mendex',
@@ -276,7 +289,7 @@ export const LEGACY_BRANDED_MODEL_IDS = {
   dextram: 'axlion-dextram-3-2',
   'dextram-3-2': 'axlion-dextram-3-2',
   qwen: 'axlion-dextram-3-2',
-  grolo: 'grolo-formian-2-0',
+  grolo: 'grolo-macher-1-0', macher: 'grolo-macher-1-0', 'macher-1': 'grolo-macher-1-0',
   formian: 'grolo-formian-2-0',
   'formian-2': 'grolo-formian-2-0',
   stillmin: 'grolo-stillmin',

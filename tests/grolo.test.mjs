@@ -16,7 +16,7 @@ import {
 import { handler as submit } from '../netlify/functions/grolo-submit.mjs';
 import { handler as status } from '../netlify/functions/grolo-status.mjs';
 import { handler as appStatus } from '../netlify/functions/status.mjs';
-import { cleanGroloDialogue, validateGroloRequest } from '../shared/groloValidation.mjs';
+import { cleanGroloDialogue, validateGroloRequest, groloStagePlan } from '../shared/groloValidation.mjs';
 
 // Synthetic notebook carrying every v26 anchor the transform requires.
 function fixtureNotebook() {
@@ -26,6 +26,10 @@ function fixtureNotebook() {
     '    "warm sunlight"',
     ')',
     'steps = 4',
+    '_pf, _ps = _run_one_stage(832, 480, 17, "proof", 42)',
+    'gen_w, gen_h, gen_frames = 832, 480, 17',
+    '_vf = ("minterpolate=fps=24:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"',
+    '       "scale=720:480:flags=lanczos,unsharp=5:5:0.8:5:5:0.0")',
     'for _aw, _ah, _afr, _label, _seed in ((832, 480, 81, "seg1", 42), (832, 480, 81, "seg2", 43)):',
     '    pass',
     '_delivered_label = "stitched_2x81f" if len(segments) == 2 else segments[0][0]',
@@ -119,7 +123,7 @@ test('transform: drifted notebook fails closed listing anchors', () => {
 
 test('job id round-trip and foreign slug rejected', () => {
   const id = encodeJobId({ version: 27, submittedAt: 123 });
-  assert.deepEqual(decodeJobId(id), { slug: 'idatacore/grolov2-ipynb', version: 27, submittedAt: 123 });
+  assert.deepEqual(decodeJobId(id), { slug: 'idatacore/grolov2-ipynb', version: 27, submittedAt: 123, stage: 'final' });
   const foreign = 'grolo_' + Buffer.from(JSON.stringify({ slug: 'evil/kernel' })).toString('base64url');
   assert.throws(() => decodeJobId(foreign), /unexpected Kaggle notebook/);
 });
@@ -193,7 +197,7 @@ test('submit: missing Kaggle secret named exactly', async () => {
 
 test('submit: dialogue without ElevenLabs secret named exactly', async () => {
   setEnv({ KAGGLE_API_TOKEN: 'test-token' });
-  const res = await submit(post({ prompt: 'cat', durationSeconds: 10, dialogue: 'hi' }));
+  const res = await submit(post({ prompt: 'cat', durationSeconds: 10, dialogue: 'hi', preview240: false }));
   assert.equal(res.statusCode, 503);
   assert.equal(JSON.parse(res.body).missingSecret, 'ELEVENLABS_API_KEY');
 });
@@ -218,7 +222,7 @@ test('submit: full mocked flow pulls, speaks, pushes private GPU version', async
     }
     throw new Error(`unexpected fetch ${url}`);
   };
-  const res = await submit(post({ prompt: 'a cat "quoted" in a garden', durationSeconds: 10, steps: 4, dialogue: 'Come on, buddy.' }));
+  const res = await submit(post({ prompt: 'a cat "quoted" in a garden', durationSeconds: 10, steps: 4, dialogue: 'Come on, buddy.', preview240: false }));
   assert.equal(res.statusCode, 202, res.body);
   const data = JSON.parse(res.body);
   assert.equal(data.status, 'queued');
@@ -338,6 +342,7 @@ test('submit: ElevenLabs receives label-free text, notebook param matches', asyn
     prompt: 'a man walking his cat',
     durationSeconds: 10,
     dialogue: 'The man: Come on, buddy. Cat: Meow. Man: Beautiful day, huh?',
+    preview240: false,
   }));
   assert.equal(res.statusCode, 202, res.body);
   const data = JSON.parse(res.body);
@@ -368,4 +373,66 @@ test('submit: label-only dialogue skips ElevenLabs, ambience-only note', async (
   assert.match(data.dialogueAudio.note, /only speaker labels, animal sounds, or stage directions/);
   assert.match(data.dialogueAudio.note, /ambience audio only/);
   assert.ok(!calls.some((c) => c.url.includes('api.elevenlabs.io')), 'no TTS call for empty dialogue');
+});
+
+
+test('Macher strategy: 240p preview default, refine approval-gated server-side', () => {
+  const preview = validateGroloRequest({ prompt: 'cat', durationSeconds: 10 });
+  assert.equal(preview.value.preview240, true);
+  assert.equal(preview.value.stage, 'preview240');
+  assert.match(validateGroloRequest({ prompt: 'cat', stage: 'refine' }).error, /Approve the 240p preview/);
+  assert.match(validateGroloRequest({ prompt: 'cat', stage: 'final' }).error, /240p preview is on/);
+  const refine = validateGroloRequest({ prompt: 'cat', stage: 'refine', previewApproved: true });
+  assert.equal(refine.value.stage, 'refine');
+  const direct = validateGroloRequest({ prompt: 'cat', preview240: false });
+  assert.equal(direct.value.stage, 'final');
+  const plan = groloStagePlan({ preview240: true, durationSeconds: 10, steps: 4 });
+  assert.deepEqual(plan.map((x) => x.stage), ['preview240', 'approval', 'refine', 'ab']);
+  assert.match(plan[2].method, /not pixel input/);
+  assert.match(plan[2].qualityClaim, /Unproven until A\/B/);
+});
+
+test('transform preview240: 416x240 grainy silent stage, refine exact unchanged', () => {
+  const preview = transformNotebook(fixtureNotebook(), params({
+    GROLO_STAGE: 'preview240', GROLO_PREVIEW_240: true, GROLO_STEPS: 2, GROLO_DIALOGUE: '',
+  }));
+  const psrc = preview.cells.map((c) => c.source).join('\n');
+  assert.ok(psrc.includes('((416, 240, 81, "preview240", 42),)'));
+  assert.ok(psrc.includes('GROLO_PROOF_WIDTH = 416'));
+  assert.ok(psrc.includes('noise=alls=18:allf=t+u,scale=416:240'));
+  assert.ok(psrc.includes('NOT final'));
+  // Next job on the already-transformed notebook: approved refine is exact.
+  const refine = transformNotebook(preview, params({
+    GROLO_STAGE: 'refine', GROLO_PREVIEW_240: true, GROLO_JOB_ID: 'grolo_refine',
+  }));
+  const rsrc = refine.cells.map((c) => c.source).join('\n');
+  assert.ok(rsrc.includes('(832, 480, 81, "seg1", 42)'));
+  assert.ok(rsrc.includes('(832, 480, 81, "seg2", 43)'));
+  assert.ok(!rsrc.includes('"preview240", 42'));
+  assert.ok(rsrc.includes('scale=720:480:flags=lanczos'));
+});
+
+test('submit preview240: silent, approval required, no ElevenLabs spend', async () => {
+  setEnv({ KAGGLE_API_TOKEN: 'test-token', ELEVENLABS_API_KEY: 'test-key' });
+  const calls = [];
+  mockSubmitFetch(calls);
+  const res = await submit(post({
+    prompt: 'a man walking his cat', durationSeconds: 10, dialogue: 'Man: Hi.',
+  }));
+  assert.equal(res.statusCode, 202, res.body);
+  const data = JSON.parse(res.body);
+  assert.equal(data.stage, 'preview240');
+  assert.equal(data.approvalRequired, true);
+  assert.match(data.stageLabel, /NOT final quality/);
+  assert.equal(data.dialogueAudio.generated, false);
+  assert.ok(!calls.some((c) => c.url.includes('api.elevenlabs.io')));
+  assert.equal(decodeJobId(data.jobId).stage, 'preview240');
+});
+
+test('submit refine without approval rejected before any fetch', async () => {
+  setEnv({ KAGGLE_API_TOKEN: 'test-token' });
+  globalThis.fetch = async () => { throw new Error('fetch must not be called'); };
+  const res = await submit(post({ prompt: 'cat', stage: 'refine' }));
+  assert.equal(res.statusCode, 400);
+  assert.match(JSON.parse(res.body).error, /Approve the 240p preview/);
 });

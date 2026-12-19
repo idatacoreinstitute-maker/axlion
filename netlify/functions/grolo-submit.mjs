@@ -41,7 +41,11 @@ import {
   segmentsForDuration,
   MAX_DIALOGUE_AUDIO_BYTES,
 } from '../lib/grolo.mjs';
-import { validateGroloRequest } from '../../shared/groloValidation.mjs';
+import {
+  validateGroloRequest, groloStagePlan,
+  GROLO_MACHER_PREVIEW_240, GROLO_MACHER_REFINE,
+} from '../../shared/groloValidation.mjs';
+import { macherLanePlan } from '../../shared/macherLanes.mjs';
 
 
 export async function handler(event) {
@@ -55,7 +59,12 @@ export async function handler(event) {
 
   const checked = validateGroloRequest(body);
   if (checked.error) return json(400, { error: checked.error });
-  const { prompt, durationSeconds, steps, dialogue, watermark } = checked.value;
+  const { prompt, durationSeconds, steps, dialogue, watermark, preview240, stage } = checked.value;
+  const isPreview = stage === 'preview240';
+  // Preview is silent by design: no ElevenLabs spend until approval.
+  const stageDialogue = isPreview ? '' : dialogue;
+  const stageSteps = isPreview ? GROLO_MACHER_PREVIEW_240.steps : steps;
+  const stageDuration = isPreview ? 5 : durationSeconds;
   // validateGroloRequest already cleaned speaker labels/stage directions
   // out of dialogue, so TTS and GROLO_DIALOGUE carry only spoken lines.
   // Dialogue that was only labels/animal sounds cleans to '' = no TTS.
@@ -73,7 +82,7 @@ export async function handler(event) {
       missingSecret: 'KAGGLE_API_TOKEN',
     });
   }
-  if (dialogue && !secrets.ELEVENLABS_API_KEY) {
+  if (stageDialogue && !secrets.ELEVENLABS_API_KEY) {
     return json(503, {
       error:
         'Missing server secret: ELEVENLABS_API_KEY. Character dialogue needs ElevenLabs ' +
@@ -86,12 +95,14 @@ export async function handler(event) {
   const submittedAt = Date.now();
   const params = {
     GROLO_PROMPT: prompt,
-    GROLO_DURATION_SECONDS: durationSeconds,
+    GROLO_DURATION_SECONDS: stageDuration,
     GROLO_MAX_DURATION_SECONDS: GROLO_MAX_DURATION_SECONDS,
-    GROLO_STEPS: steps,
-    GROLO_DIALOGUE: dialogue,
-    GROLO_JOB_ID: encodeJobId({ submittedAt }),
+    GROLO_STEPS: stageSteps,
+    GROLO_DIALOGUE: stageDialogue,
+    GROLO_JOB_ID: encodeJobId({ submittedAt, stage }),
     GROLO_WATERMARK: watermark,
+    GROLO_STAGE: stage,
+    GROLO_PREVIEW_240: preview240,
   };
 
   try {
@@ -104,8 +115,8 @@ export async function handler(event) {
     //    speaks in character — this is never narration.
     let dialogueAudioBase64 = '';
     let dialogueAudioBytes = 0;
-    if (dialogue) {
-      const audio = await elevenLabsSpeech(dialogue);
+    if (stageDialogue) {
+      const audio = await elevenLabsSpeech(stageDialogue);
       dialogueAudioBase64 = audio.base64;
       dialogueAudioBytes = Buffer.from(audio.base64, 'base64').length;
       if (dialogueAudioBytes > MAX_DIALOGUE_AUDIO_BYTES) {
@@ -122,7 +133,7 @@ export async function handler(event) {
     const wired = transformNotebook(notebook, params, dialogueAudioBase64);
     const pushed = await pushGroloNotebook(wired, metadata);
     const version = pushed.versionNumber ?? pushed.version ?? null;
-    const jobId = encodeJobId({ version, submittedAt });
+    const jobId = encodeJobId({ version, submittedAt, stage });
 
     return json(202, {
       jobId,
@@ -131,9 +142,21 @@ export async function handler(event) {
       version,
       url: pushed.url || `https://www.kaggle.com/code/${GROLO_NOTEBOOK}`,
       durationSeconds,
+      stage,
+      stageLabel: isPreview
+        ? GROLO_MACHER_PREVIEW_240.label
+        : stage === 'refine' ? GROLO_MACHER_REFINE.label : 'Direct exact final (no 240p preview)',
+      approvalRequired: isPreview,
+      nextStage: isPreview ? 'refine (only after your approval)' : null,
+      preview240: preview240 ? { ...GROLO_MACHER_PREVIEW_240 } : false,
+      refine: preview240 ? { ...GROLO_MACHER_REFINE } : null,
+      stagePlan: groloStagePlan({ preview240, durationSeconds, steps }),
+      // Triple-arch plan: CPU generation-adjacent, GPU diffusion, TPU
+      // blocked/unproven. Honest limits ride along in the plan itself.
+      lanePlan: macherLanePlan({ durationSeconds: stageDuration, watermark, dialogue: stageDialogue }),
       watermark,
-      segments: segmentsForDuration(durationSeconds),
-      dialogueAudio: dialogue
+      segments: isPreview ? 1 : segmentsForDuration(durationSeconds),
+      dialogueAudio: stageDialogue
         ? {
             generated: true,
             provider: 'ElevenLabs',
@@ -154,9 +177,15 @@ export async function handler(event) {
                 }
               : {}),
           },
-      note:
-        'Grolo is slow: ~35 min GPU per 81-frame segment. Poll grolo-status; ' +
-        'the finished clip is mono AAC 24kHz with real animal/ambience audio.',
+      note: isPreview
+        ? 'Macher 240p grainy preview only: 416x240, first ~5s, 2 steps, silent, NOT final quality. ' +
+          'Poll grolo-status, judge it, then approve before upscale + refine burns more GPU.'
+        : 'Grolo is slow: ~35 min GPU per 81-frame segment. Poll grolo-status; ' +
+          'the finished clip is mono AAC 24kHz with real animal/ambience audio. ' +
+          (stage === 'refine'
+            ? 'Refine re-generates at exact final settings; preview frames were not pixel input. ' +
+              'Quality vs direct exact final is unproven until A/B.'
+            : ''),
     });
   } catch (err) {
     return json(err.missingSecret ? 503 : 502, {

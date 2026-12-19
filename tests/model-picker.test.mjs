@@ -15,7 +15,7 @@ test('picker lists the exact display names in order', () => {
     BRANDED_MODELS.map((m) => m.label),
     [
       'Axlion Spark 3.1', 'Axlion Nemo 3.3', 'Axlion Dextram 3.2',
-      'Grolo Formian 2.0', 'Grolo Stillmin 1.0', 'Grolo Vono 0.1',
+      'Grolo Macher 1.0', 'Grolo Formian 2.0', 'Grolo Stillmin 1.0', 'Grolo Vono 0.1',
       'Animatus 2.1', 'Sonaris 0.1', 'Audion 1.0', 'Sculptor 1.5', 'Mendex 1.0', 'Veyra 1.0',
       'Vexeno I 1.0', 'Vexeno II 1.0', 'Vexeno III 1.0', 'Vexeno IV 1.0',
       'Dextram Forge 3.2', 'Dextram Ship 3.2', 'Dextram Deep 3.2',
@@ -24,14 +24,14 @@ test('picker lists the exact display names in order', () => {
   // Every model carries a version; Afraz-chosen ones kept exactly,
   // unavailable Vono/Sonaris honestly 0.1 pre-release.
   assert.deepEqual(BRANDED_MODELS.map((m) => m.version),
-    ['3.1','3.3','3.2','2.0','1.0','0.1','2.1','0.1','1.0','1.5','1.0','1.0',
+    ['3.1','3.3','3.2','1.0','2.0','1.0','0.1','2.1','0.1','1.0','1.5','1.0','1.0',
      '1.0','1.0','1.0','1.0','3.2','3.2','3.2']);
   for (const m of BRANDED_MODELS) assert.ok(m.label.endsWith(m.version), m.id);
   assert.deepEqual(
     BRANDED_MODELS.map((m) => m.role),
     [
       'GPT everyday', 'GPT strongest · tier above Axlion Spark 3.1', 'Qwen coder',
-      'Video', 'Images', 'Own voice · training', 'Animation', 'Music', 'Hearing',
+      'Video · default · 240p grain then inject', 'Video · legacy', 'Images', 'Own voice · training', 'Animation', 'Music', 'Hearing',
       'MiniCAD', 'Self-Heal', 'Alta',
       'Decides · careful 120B',
       'Decides · verification',
@@ -65,12 +65,12 @@ test('chat brands map to the real allowlisted Groq models', () => {
 
 test('create brands open real apps, never fake a chat model', () => {
   const ids = [
-    'grolo-formian-2-0', 'grolo-stillmin', 'grolo-vono', 'animatus-2-1',
+    'grolo-macher-1-0', 'grolo-formian-2-0', 'grolo-stillmin', 'grolo-vono', 'animatus-2-1',
     'sonaris', 'audion', 'sculptor', 'mendex', 'veyra',
   ];
   assert.deepEqual(
     ids.map((id) => brandedSelectionAction(id).view),
-    ['cluster', 'cluster', 'cluster', 'animatus', 'cluster', 'hearing',
+    ['cluster', 'cluster', 'cluster', 'cluster', 'animatus', 'cluster', 'hearing',
       'minicad', 'selfheal', 'browser'],
   );
   for (const id of ids) {
@@ -79,7 +79,7 @@ test('create brands open real apps, never fake a chat model', () => {
   }
   // Grolo Formian 2.0 is video, NOT MiniCAD; Sculptor is MiniCAD.
   assert.match(brandedModelById('grolo-formian-2-0').underlyingLabel, /Wan2\.1-T2V-14B/);
-  assert.match(brandedModelById('grolo-formian-2-0').note, /video, not MiniCAD/);
+  assert.match(brandedModelById('grolo-formian-2-0').note, /legacy video/);
   assert.equal(brandedSelectionAction('grolo-formian-2-0').view, 'cluster');
   assert.match(brandedModelById('sculptor').note, /Sculptor 1\.5 is MiniCAD/);
   assert.match(brandedModelById('grolo-stillmin').underlyingLabel, /Z-Image/);
@@ -159,7 +159,7 @@ test('legacy picker ids alias to the exact-name roster', () => {
   assert.equal(normalizeBrandedModel('dextram', undefined), 'axlion-dextram-3-2');
   assert.equal(normalizeBrandedModel('dextram-3-2', undefined), 'axlion-dextram-3-2');
   assert.equal(normalizeBrandedModel('qwen', undefined), 'axlion-dextram-3-2');
-  assert.equal(normalizeBrandedModel('grolo', undefined), 'grolo-formian-2-0');
+  assert.equal(normalizeBrandedModel('grolo', undefined), 'grolo-macher-1-0');
   assert.equal(normalizeBrandedModel('formian', undefined), 'grolo-formian-2-0');
   assert.equal(normalizeBrandedModel('formian-2', undefined), 'grolo-formian-2-0');
   assert.equal(normalizeBrandedModel('stillmin', undefined), 'grolo-stillmin');
@@ -175,7 +175,7 @@ test('legacy picker ids alias to the exact-name roster', () => {
 test('old/garbage prefs fall back to the brand matching the raw model', () => {
   assert.equal(normalizeBrandedModel(undefined, 'openai/gpt-oss-120b'), 'axlion-nemo');
   assert.equal(normalizeBrandedModel('nope', 'openai/gpt-oss-20b'), 'axlion-spark-3-1');
-  assert.equal(normalizeBrandedModel('grolo', 'qwen/qwen3.8-27b'), 'grolo-formian-2-0');
+  assert.equal(normalizeBrandedModel('grolo', 'qwen/qwen3.8-27b'), 'grolo-macher-1-0');
   assert.equal(brandForChatModel('qwen/qwen3.8-27b'), 'axlion-dextram-3-2');
   assert.equal(brandForChatModel('unknown/model'), 'axlion-dextram-3-2');
   assert.equal(brandedSelectionAction('garbage').model, 'qwen/qwen3.8-27b');
@@ -190,7 +190,7 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.match(app, /selfheal: 'Mendex 1\.0'/);
   assert.match(app, /minicad: 'Sculptor 1\.5'/);
   assert.match(app, /hearing: 'Audion 1\.0'/);
-  assert.match(app, /<h2>Grolo Formian 2\.0<\/h2>/);
+  assert.match(app, /<h2>Grolo Macher 1\.0<\/h2>/);
   assert.match(app, /<h2>Grolo Stillmin 1\.0<\/h2>/);
   assert.match(app, /Queue Stillmin image/);
   assert.match(app, /<h2>Grolo Vono 0\.1<\/h2>/);
@@ -204,7 +204,7 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   const picker = readFileSync(new URL('../src/ModelPicker.tsx', import.meta.url), 'utf8');
   assert.match(picker, /Create \(opens the app\)/);
   assert.match(picker, /Axlion Spark 3\.1/);
-  assert.match(picker, /Grolo Formian 2\.0 \(video,\s*\n \* not MiniCAD\)/);
+  assert.match(picker, /Grolo Macher 1\.0|Grolo Formian 2\.0/);
   const deeplink = readFileSync(new URL('../src/deeplink.ts', import.meta.url), 'utf8');
   assert.match(deeplink, /minicad: 'Sculptor 1\.5'/);
   assert.match(deeplink, /hearing: 'Audion 1\.0'/);

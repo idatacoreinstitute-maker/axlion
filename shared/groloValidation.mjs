@@ -3,6 +3,7 @@
 // (src/selfHeal.ts). One implementation, so break tests attack the real
 // 20-second cap and field limits instead of a copy that can drift.
 // Validation only — this module never calls Kaggle, ElevenLabs, or Groq.
+import { MACHER_LANES, routeMacherTask } from './macherLanes.mjs';
 
 export const GROLO_MAX_DURATION_SECONDS = 20;
 export const GROLO_LENGTHS = [5, 10, 15, 20];
@@ -10,6 +11,45 @@ export const GROLO_OVER_LIMIT_MESSAGE =
   'Grolo clips are limited to 20 seconds for now.';
 export const GROLO_MAX_PROMPT_CHARS = 2000;
 export const GROLO_MAX_DIALOGUE_CHARS = 500;
+
+// Macher generation strategy (Afraz correction): generate a grainy 240p
+// preview FIRST, stop for his approval, only then upscale + refine.
+// Honest limits, stated everywhere this plan is shown:
+// - Preview is 416x240 (240p class, dimensions divisible by 16), first
+//   81 frames (~5.06s), 2 steps, silent. It is NOT final quality.
+// - "Upscale + refine" re-generates at the exact final settings
+//   (832x480 raw -> 720x480/24fps finished, user's steps/dialogue) and
+//   post-process upscales/sharpens. Preview frames are NOT pixel input
+//   to refine, so composition can drift from the preview.
+// - Refine quality vs a direct exact final is UNPROVEN until an A/B
+//   against the direct route / sunny-park reference frame is judged.
+export const GROLO_STAGES = ['preview240', 'refine', 'final'];
+export const GROLO_MACHER_PREVIEW_240 = Object.freeze({
+  stage: 'preview240',
+  label: 'Macher 240p grainy preview — NOT final quality',
+  width: 416, height: 240, frames: 81, seconds: 5.0625, steps: 2,
+  silent: true, approvalRequired: true,
+  note: 'First ~5s only, 416x240, 2 steps, grain added in post. Approve it before any upscale + refine GPU burn.',
+});
+export const GROLO_MACHER_REFINE = Object.freeze({
+  stage: 'refine',
+  label: 'Upscale + refine — exact final settings, A/B unproven',
+  rawWidth: 832, rawHeight: 480, finishedWidth: 720, finishedHeight: 480,
+  finishedFps: 24,
+  method: 'Exact-settings re-generation (same prompt/seed family) + lanczos/unsharp post upscale. Preview frames are not pixel input, so composition can drift.',
+  qualityClaim: 'Unproven until A/B vs direct exact final / quality-reference frame.',
+});
+export function groloStagePlan({ preview240 = true, durationSeconds = 10, steps = 4 } = {}) {
+  if (!preview240) {
+    return [{ stage: 'final', label: 'Direct exact final (no 240p preview)', durationSeconds, steps }];
+  }
+  return [
+    { ...GROLO_MACHER_PREVIEW_240 },
+    { stage: 'approval', label: 'Your approval — refine does not start without it' },
+    { ...GROLO_MACHER_REFINE, durationSeconds, steps },
+    { stage: 'ab', label: 'A/B: 240p preview vs refined — judge quality honestly' },
+  ];
+}
 
 // --- Dialogue cleaning: ElevenLabs must never read speaker labels aloud ---
 // Afraz heard "THE man:" and "cat:" spoken in the v28 clip. Dialogue is
@@ -170,5 +210,45 @@ export function validateGroloRequest(body) {
   }
   const watermark = input.watermark !== false;
 
-  return { value: { prompt, durationSeconds, steps, dialogue, watermark } };
+  // 240p-first strategy is default ON. Default stage is the preview;
+  // refine is approval-gated here server-side, not just in the UI.
+  if (input.preview240 !== undefined && typeof input.preview240 !== 'boolean') {
+    return { error: 'preview240 must be true or false.' };
+  }
+  const preview240 = input.preview240 !== false;
+  const stage = input.stage ?? (preview240 ? 'preview240' : 'final');
+  if (!GROLO_STAGES.includes(stage)) {
+    return { error: `stage must be one of: ${GROLO_STAGES.join(', ')}.` };
+  }
+  if (input.previewApproved !== undefined && typeof input.previewApproved !== 'boolean') {
+    return { error: 'previewApproved must be true or false.' };
+  }
+  const previewApproved = input.previewApproved === true;
+  if (stage === 'preview240' && !preview240) {
+    return { error: 'stage preview240 needs preview240:true.' };
+  }
+  if (stage === 'refine' && (!preview240 || !previewApproved)) {
+    return { error: 'Approve the 240p preview before upscale + refine.' };
+  }
+  if (stage === 'final' && preview240) {
+    return {
+      error:
+        '240p preview is on: submit stage preview240 first, approve it, then stage refine — ' +
+        'or set preview240:false for a direct exact final.',
+    };
+  }
+
+  // Triple-arch compute lane for GENERATION itself. Default GPU (T4 x2).
+  // CPU is generation-adjacent only and TPU is blocked/unproven, so both
+  // are refused here with the honest reason instead of silently rerouting.
+  const computeLane = input.computeLane ?? 'gpu';
+  if (!MACHER_LANES.includes(computeLane)) {
+    return { error: `computeLane must be one of: ${MACHER_LANES.join(', ')}.` };
+  }
+  const routed = routeMacherTask('diffusion', { preferLane: computeLane });
+  if (routed.error) return { error: routed.error };
+
+  return {
+    value: { prompt, durationSeconds, steps, dialogue, watermark, preview240, stage, previewApproved, computeLane },
+  };
 }

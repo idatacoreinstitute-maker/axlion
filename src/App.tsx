@@ -2806,7 +2806,7 @@ export default function App() {
       note: 'Planned in-browser fallback. Not downloaded or running in this build — nothing is faked.',
     },
     {
-      name: 'Grolo Formian 2.0',
+      name: 'Grolo Macher 1.0',
       role: 'Video Generation · Kaggle T4 x2 · max 20s',
       model: 'Wan2.1-T2V-14B',
       badge: secretBadge(status?.secrets.kaggleReady, 'KAGGLE_API_TOKEN'),
@@ -2908,7 +2908,7 @@ export default function App() {
             </section>
 
             <section className="panel">
-              <h2>Grolo Formian 2.0</h2>
+              <h2>Grolo Macher 1.0</h2>
               <p className="muted">
                 Dense Wan2.1-T2V-14B, INT4/NF4, fp16 (~14GB), queued on Kaggle T4 x2 — not
                 in-browser, not a trained LoRA. 4 steps, guidance 1.0, stitched 81-frame
