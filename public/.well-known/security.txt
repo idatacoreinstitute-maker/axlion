@@ -1,0 +1,4 @@
+Contact: https://github.com/idatacoreinstitute-maker/axlion
+Preferred-Languages: en
+Canonical: https://axlion.vercel.app/.well-known/security.txt
+Policy: Axlion is a private personal app. It never asks for payment, phone calls, remote access, or software installs.

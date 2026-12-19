@@ -4019,7 +4019,7 @@ export default function App() {
           <div className="brand gate-brand">Axlion</div>
           <h1 className="gate-title">Enter security code</h1>
           <p className="muted gate-sub">
-            Authorized people only. Asked every time Axlion loads.
+            Axlion is a private personal app. This code is the owner's own app lock. Asked every time Axlion loads. Axlion never asks for payment, phone calls, or software installs.
           </p>
           {gateSetup ? (
             <p className="error-note" role="alert">{gateSetup}</p>

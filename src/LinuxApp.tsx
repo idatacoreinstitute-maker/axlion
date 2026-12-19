@@ -895,7 +895,7 @@ export default function LinuxApp({
         <button type="button" className="astraos-overlay-btn" onClick={onExit}>
           ← Chat
         </button>
-        <span className="astraos-overlay-title"><img className="astraos-logo-inline" src="/astraos-logo.svg" alt="" aria-hidden="true" />AstraOS</span>
+        <span className="astraos-overlay-title"><img className="astraos-logo-inline" src="/astraos-logo.svg" alt="" aria-hidden="true" />AstraOS in Axlion (in your browser)</span>
         <span className="astraos-overlay-status" role="status">
           {bootOverlay ? bootStageLabel(log) : linuxStatusLine(state)}
         </span>
@@ -950,7 +950,7 @@ export default function LinuxApp({
           className="astraos-overlay-btn"
           onClick={toggleFullscreen}
         >
-          ⛶ Fullscreen
+          ⛶ Fullscreen (Esc exits)
         </button>
         {running ? (
           <button type="button" className="astraos-overlay-btn" onClick={stop}>
