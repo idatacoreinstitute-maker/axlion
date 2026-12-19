@@ -40,6 +40,7 @@ export type View =
   | 'appstore'
   | 'minicad'
   | 'hearing'
+  | 'n4m'
   | 'settings';
 
 export interface DisplayMessage {
@@ -654,7 +655,7 @@ export const ALTA_PASSWORD_SELECTOR =
 // icons inside the guest.
 export const SIDEBAR_VIEWS = [
   'astraos', 'browser', 'cluster', 'animatus', 'minicad', 'hearing',
-  'neois', 'maker', 'selfheal', 'files', 'terminal', 'appstore', 'settings',
+  'n4m', 'neois', 'maker', 'selfheal', 'files', 'terminal', 'appstore', 'settings',
 ] as const;
 
 export type BrowseOrigin = 'user' | 'ai' | 'internal';

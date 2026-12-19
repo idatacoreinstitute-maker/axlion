@@ -1138,3 +1138,10 @@ with an auto-resume countdown; Render re-claims the job from its
 checkpoint once the Studio is back.
 
 Redeploy note 2026-12-16: quota writer + Lightning checkpoint (c2a7a35) redeployed after Vercel deploy failure.
+
+## n4m 1.0
+
+n4m (all lowercase) is the personal agent in the sidebar: memory
+(local to this device, owner-scoped, search/forget), honestly
+labelled tools, and approvals. Approving records the decision
+only — nothing external runs, sends, or spends from approval alone.

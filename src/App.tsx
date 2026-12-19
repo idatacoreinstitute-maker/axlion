@@ -154,6 +154,7 @@ const Hearing = lazy(() => import('./Hearing'));
 const AppStore = lazy(() => import('./AppStore'));
 const MiniCad = lazy(() => import('./MiniCad'));
 const LinuxApp = lazy(() => import('./LinuxApp'));
+const AgentPanel = lazy(() => import('./n4m'));
 
 function preloadAstraOS(): void {
   void import('./LinuxApp').then((m) => m.preloadAstraOS());
@@ -182,6 +183,7 @@ const VIEW_LABELS: Record<View, string> = {
   appstore: 'App Store',
   minicad: 'Sculptor 1.5',
   hearing: 'Audion 1.0',
+  n4m: 'n4m 1.0',
   settings: 'Settings',
 };
 
@@ -196,6 +198,7 @@ const SIDEBAR_APPS: { view: View; glyph: string; hint: string; keywords: string 
   { view: 'animatus', glyph: '▶', hint: 'Animation studio', keywords: 'animation cartoon frames grolo' },
   { view: 'minicad', glyph: '◆', hint: 'Press & sculpt 3D', keywords: '3d sculptor mesh cad' },
   { view: 'hearing', glyph: '∿', hint: 'Audio hearing', keywords: 'audion music sound listen' },
+  { view: 'n4m', glyph: 'n4', hint: 'personal agent · memory + approvals', keywords: 'n4m agent memory tools approvals personal' },
   { view: 'neois', glyph: '⬢', hint: 'Your AI team', keywords: 'agents webi family computer' },
   { view: 'maker', glyph: '✦', hint: 'Build & ship apps', keywords: 'dextram code deploy live maker' },
   { view: 'selfheal', glyph: '✚', hint: 'Self-heal inbox', keywords: 'mendex heal fix bugs' },
@@ -2825,6 +2828,8 @@ export default function App() {
   // same panels the guest desktop icons open in Epiphany.
   function renderAppContent(app: Exclude<View, 'comms' | 'astraos' | 'linux'>) {
     switch (app) {
+      case 'n4m':
+        return <AgentPanel ownerId={profile.ownerId} onOpenChat={() => go('comms')} />;
       case 'hearing':
         return (
           <Hearing
