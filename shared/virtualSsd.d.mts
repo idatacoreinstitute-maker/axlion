@@ -35,3 +35,7 @@ export function ssdSyncPlan(
   guestRelPaths: string[],
 ): { extract: string[]; missing: string[]; unchangedCount: number };
 export const SSD_SEED_README: { path: string; text: string };
+export const TINY_SSD_GUEST_DIR: string;
+export const SSD_MANIFEST: string;
+export function tinyGuestPathFor(relPath: string): string | null;
+export function parseSsdManifest(text: string): string[];

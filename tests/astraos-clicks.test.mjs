@@ -50,7 +50,7 @@ test('clicks: guest never drops BTN_LEFT, every down clicks', () => {
 
 test('clicks: cache pairing can never resurrect an old guest', () => {
   // Versioned tiny assets + network-first SW + EXACT-match fallback.
-  assert.match(linux, /TINY_ASSET_VERSION = '20261219-store-clickguard'/);
+  assert.match(linux, /TINY_ASSET_VERSION = '20261219-msstore-ssd-browser-1gb'/);
   assert.match(linux, /kernelB64Url: `\/astraos-tiny-bzimage\.b64\.txt\?v=\$\{TINY_ASSET_VERSION\}`/);
   assert.match(linux, /initrdB64Url: `\/astraos-tiny-initrd\.b64\.txt\?v=\$\{TINY_ASSET_VERSION\}`/);
   assert.match(sw, /astraos-blobs-v7/);
@@ -72,8 +72,8 @@ test('clicks: behavioral harness exists and covers the killers', () => {
 test('store: Firefox/Steam/Chromium honest, real apps installable', () => {
   // Real measured sizes (Alpine v3.21 x86 closure), can't-run verdicts.
   assert.match(guest, /"Firefox","firefox"[^}]*657 MiB installed/);
-  assert.match(guest, /more than ALL 500MB guest RAM/);
-  assert.match(guest, /"Firefox ESR","firefox-esr"[^}]*320 MiB installed/);
+  assert.match(guest, /657 MiB installed/);
+  assert.match(guest, /"Firefox ESR","firefox-esr"[^}]*351 MiB installed/);
   assert.match(guest, /"Steam","steam"[^}]*no x86 package/);
   assert.match(guest, /"Chromium","chromium"[^}]*no x86 package/);
   assert.match(guest, /Can't run/);
@@ -81,7 +81,7 @@ test('store: Firefox/Steam/Chromium honest, real apps installable', () => {
   assert.match(guest, /store_blocked_why\(pkg\)/);
   // RAM guard refuses installs that would OOM the desktop.
   assert.match(guest, /MemAvailable:/);
-  assert.match(guest, /install refused \(500MB cap/);
+  assert.match(guest, /install refused \(1GB cap/);
   // Real fitting apps are installable via real apk.
   for (const pkg of ['links', 'lynx', 'mc', 'htop', 'nano', 'vim', 'curl', 'git', 'python3', 'jq', 'sl']) {
     assert.match(guest, new RegExp(`"${pkg}"`), pkg);
@@ -89,4 +89,34 @@ test('store: Firefox/Steam/Chromium honest, real apps installable', () => {
   assert.match(guest, /execl\("\/sbin\/apk\.static","apk","add"/);
   // cowsay was never in Alpine x86 repos; it must not come back.
   assert.doesNotMatch(guest, /"cowsay"/);
+});
+
+test('store: MS Store wide catalog, categories, search, pager', () => {
+  assert.match(guest, /new_win\(W_STORE,"App Store",50,32,1180,620\)/);
+  assert.match(guest, /STORE_CATS\[\]=\{"All apps","Browsers","Games","Dev","Media","Productivity","Tools","Security"\}/);
+  assert.match(guest, /#define NSTORE 96/);
+  assert.match(guest, /Search apps \(click, type\/Ctrl\+V\)/);
+  assert.match(guest, /store_match\(Win\*w,int i\)/);
+  assert.match(guest, /Page %d \/ %d/);
+  assert.match(guest, /AstraOS App Store/);
+});
+
+test('ssd: tiny 9p persistence, installed apps survive, 1GB RAM', () => {
+  assert.match(guest, /\.astra-installed\.txt/);
+  assert.match(guest, /ASTRA_SSD_REINSTALL/);
+  assert.match(guest, /\.astra-manifest/);
+  assert.match(guest, /\/root\/ssd\/art\.ppm/);
+  assert.match(app, /filesystem: \{\}/);
+  assert.match(app, /injectTinySsdToGuest/);
+  assert.match(app, /extractTinySsdFromGuest/);
+  assert.match(linux, /memoryMb: 1024/);
+});
+
+test('browser: host-rendered hybrid over Astra window', () => {
+  assert.match(guest, /ASTRA_BROWSER_OPEN/);
+  assert.match(app, /AstraBrowserHybrid/);
+  const hybrid = readFileSync(new URL('../src/AstraBrowserHybrid.tsx', import.meta.url), 'utf8');
+  assert.match(hybrid, /callFunction<BrowseData>\('browse'/);
+  assert.match(hybrid, /assessLink/);
+  assert.match(hybrid, /host Chromium/);
 });

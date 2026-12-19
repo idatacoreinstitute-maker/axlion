@@ -10,6 +10,9 @@ import {
   SSD_SEED_README,
   effectiveCapacity,
   guestPathFor,
+  parseSsdManifest,
+  SSD_MANIFEST,
+  tinyGuestPathFor,
   parseSsdFindOutput,
   sortSsdRecords,
   ssdFindCommand,
@@ -281,4 +284,80 @@ export async function extractSsdFromGuest(
     note: `Synced ${count} files from guest ~/ssd to the virtual SSD`
       + (plan.missing.length ? ` (${plan.missing.length} deleted in guest removed).` : '.'),
   };
+}
+
+/** Tiny AstraOS: inject IndexedDB SSD into guest 9p (/root/ssd). */
+export async function injectTinySsdToGuest(
+  emu: SsdEmulator, store: SsdStore = ssdStore(),
+): Promise<SsdSyncResult> {
+  const files = await store.list();
+  if (!emu.create_file) return { ok: false, files: 0, bytes: 0, errors: [],
+    note: 'Guest 9p filesystem unavailable in this v86 build.' };
+  // v86 create_file cannot create parent dirs: ask guest (via
+  // .astra-dirs, mkdir in its 5s SSD tick) then inject.
+  const dirs = [...new Set(files.flatMap((f) => {
+    const parts = f.path.split('/').slice(0, -1);
+    return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+  }))];
+  if (dirs.length) {
+    try {
+      await emu.create_file('/.astra-dirs', new TextEncoder().encode(dirs.join('\n')));
+      await new Promise((r) => setTimeout(r, 6500));
+    } catch { /* nested inject errors labelled below */ }
+  }
+  let count = 0; let bytes = 0; const errors: string[] = [];
+  for (const meta of files) {
+    const record = await store.get(meta.path);
+    const guestPath = tinyGuestPathFor(meta.path);
+    if (!record || !guestPath) continue;
+    try { await emu.create_file(guestPath, new Uint8Array(record.data)); count += 1; bytes += record.size; }
+    catch (e) { errors.push(`${meta.path}: ${e instanceof Error ? e.message : 'inject failed'}`); }
+  }
+  return { ok: errors.length === 0, files: count, bytes, errors,
+    note: `Virtual SSD ready at /root/ssd (${count} files, survives power off).` };
+}
+
+/** Tiny: extract via guest manifest -> IndexedDB. Prunes only
+ * when manifest read succeeds (guest wrote it within ~5s). */
+export async function extractTinySsdFromGuest(
+  emu: SsdEmulator, store: SsdStore = ssdStore(),
+): Promise<SsdSyncResult> {
+  if (!emu.read_file) return { ok: false, files: 0, bytes: 0, errors: [],
+    note: 'Guest 9p filesystem unavailable in this v86 build.' };
+  let manifest: string;
+  try {
+    const raw = await emu.read_file(`/${SSD_MANIFEST}`);
+    manifest = new TextDecoder().decode(raw);
+  } catch {
+    return { ok: false, files: 0, bytes: 0, errors: [],
+      note: 'SSD manifest not ready yet — stored SSD untouched.' };
+  }
+  const guestPaths = parseSsdManifest(manifest);
+  const stored = await store.list();
+  const total = await ssdTotalBytes();
+  const plan = ssdSyncPlan(stored, guestPaths);
+  const incoming: SsdRecord[] = []; const errors: string[] = [];
+  for (const rel of plan.extract) {
+    const guestPath = tinyGuestPathFor(rel);
+    if (!guestPath) continue;
+    try {
+      const data = await emu.read_file(guestPath);
+      incoming.push({ path: rel, size: data.byteLength, updatedAt: Date.now(),
+        data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer });
+    } catch (e) { errors.push(`${rel}: ${e instanceof Error ? e.message : 'read failed'}`); }
+  }
+  if (incoming.reduce((n, r) => n + r.size, 0) > total) {
+    return { ok: false, files: 0, bytes: 0, errors,
+      note: 'Guest SSD larger than virtual SSD total — stored SSD untouched.' };
+  }
+  // Only prune when every listed file read OK (manifest may be
+  // mid-write); a partial read must never delete stored files.
+  if (errors.length) return { ok: false, files: 0, bytes: 0, errors,
+    note: `SSD sync incomplete (${errors[0]}) — stored SSD untouched.` };
+  for (const record of incoming) await store.put(record);
+  for (const missing of plan.missing) await store.remove(missing);
+  return { ok: true, files: incoming.length,
+    bytes: incoming.reduce((n, r) => n + r.size, 0), errors,
+    note: `SSD synced: ${incoming.length} files saved on this device`
+      + (plan.missing.length ? ` (${plan.missing.length} deleted in guest removed).` : '.') };
 }

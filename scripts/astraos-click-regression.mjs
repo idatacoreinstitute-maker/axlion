@@ -30,7 +30,7 @@ const buf = (p) => {
 let serial = '';
 const emu = new V86({
   wasm_path: join(V86_DIR, 'package/build/v86.wasm'),
-  memory_size: 500 * 1024 * 1024,
+  memory_size: 1024 * 1024 * 1024,
   vga_memory_size: 8 * 1024 * 1024,
   bios: { buffer: buf(join(V86_DIR, 'seabios.bin')) },
   vga_bios: { buffer: buf(join(V86_DIR, 'vgabios.bin')) },
@@ -38,6 +38,7 @@ const emu = new V86({
   initrd: { buffer: buf(join(TINY_DIR, 'initrd32.cpio.xz')) },
   cmdline: 'console=ttyS0 quiet loglevel=3 video=Virtual-1:1280x720 astra_host_cursor=1',
   net_device: { type: 'virtio', relay_url: 'fetch', cors_proxy: 'https://axlion.vercel.app/api/netproxy?url=' },
+  filesystem: {},
   autostart: true,
   disable_mouse: true,
 });

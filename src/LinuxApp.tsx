@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import SnakeGame from './SnakeGame';
 import PrecomputedDesktop from './PrecomputedDesktop';
 import VirtualSsdPanel from './VirtualSsdPanel';
+import AstraBrowserHybrid from './AstraBrowserHybrid';
 import {
   ensureSsdSeed,
   extractSsdFromGuest,
+  extractTinySsdFromGuest,
   injectSsdToGuest,
+  injectTinySsdToGuest,
   type SsdEmulator,
 } from './virtualSsd';
 import { writeQuotaToVirtualSsd } from './quotaWriter';
@@ -235,6 +238,8 @@ export default function LinuxApp({
   const [showSsd, setShowSsd] = useState(false);
   const [ssdNote, setSsdNote] = useState('');
   const ssdInjectedBootRef = useRef(0);
+  const [hybridBrowser, setHybridBrowser] = useState(false);
+  const browserMarkerRef = useRef(0);
   const [cacheProgress, setCacheProgress] = useState<PrefetchProgress | null>(null);
   useEffect(() => subscribePrefetchProgress(setCacheProgress), []);
   const [fixerBusy, setFixerBusy] = useState(false);
@@ -598,7 +603,7 @@ export default function LinuxApp({
   // per boot when the desktop paints, so AstraOS pickers/save
   // dialogs work on the SSD. Failure is labelled, never faked.
   useEffect(() => {
-    if (!desktopReady || imageId !== 'alpine-xfce') return;
+    if (!desktopReady) return;
     if (ssdInjectedBootRef.current === bootCount) return;
     ssdInjectedBootRef.current = bootCount;
     void (async () => {
@@ -609,9 +614,12 @@ export default function LinuxApp({
         await ensureSsdSeed();
         const emu = emuRef.current as SsdEmulator | null;
         if (!emu) return;
-        const result = await injectSsdToGuest(emu);
-        // Quota app reads /root/quota.txt; Alpine SSD is ~/ssd.
-        try { emu.serial0_send(`${QUOTA_COPY_COMMAND}\n`); } catch { /* labelled by missing file */ }
+        const result = imageId === 'tiny-astraos'
+          ? await injectTinySsdToGuest(emu)
+          : await injectSsdToGuest(emu);
+        if (imageId !== 'tiny-astraos') {
+          try { emu.serial0_send(`${QUOTA_COPY_COMMAND}\n`); } catch { /* labelled by missing file */ }
+        }
         setSsdNote(result.errors.length
           ? `${result.note} ${result.errors[0]}`
           : result.note);
@@ -620,6 +628,28 @@ export default function LinuxApp({
       }
     })();
   }, [desktopReady, imageId, bootCount]);
+
+  // SSD auto-sync every 30s + guest Browser opens host-rendered
+  // hybrid overlay (serial marker from guest open_browser).
+  useEffect(() => {
+    if (!desktopReady || state !== 'running') return;
+    const timer = setInterval(() => {
+      const emu = emuRef.current as SsdEmulator | null;
+      if (!emu) return;
+      void extractTinySsdFromGuest(emu)
+        .then((r) => { if (r.ok) setSsdNote(r.note); })
+        .catch(() => { /* next tick retries; stored SSD untouched */ });
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [desktopReady, state, bootCount]);
+
+  useEffect(() => {
+    const count = (log.match(/ASTRA_BROWSER_OPEN/g) || []).length;
+    if (count > browserMarkerRef.current) {
+      browserMarkerRef.current = count;
+      setHybridBrowser(true);
+    }
+  }, [log]);
 
   useEffect(() => () => {
     registerLinuxCommandSender(null);
@@ -676,6 +706,7 @@ export default function LinuxApp({
     setError('');
     setLog('');
     setDesktopReady(false);
+    setHybridBrowser(false);
     setManualShow(false);
     setShowSerial(false);
     setGuestScreen(GUEST_SCREEN_DEFAULT);
@@ -752,7 +783,7 @@ export default function LinuxApp({
               },
             }
           : tiny
-          ? { bzimage: { url: tinyKernel }, initrd: { url: tinyInitrd }, cmdline: TINY_IMAGE.cmdline }
+          ? { bzimage: { url: tinyKernel }, initrd: { url: tinyInitrd }, cmdline: TINY_IMAGE.cmdline, filesystem: {} } // empty 9p = Virtual SSD at guest /root/ssd
           : { cdrom: { url: LINUX_IMAGE.cdromUrl } }),
         ...(netDevice ? { net_device: netDevice } : {}),
         autostart: true,
@@ -810,9 +841,11 @@ export default function LinuxApp({
     // saved files persist. Bounded: a silent shell never hangs
     // power off, and the note says exactly what happened.
     const emu = emuRef.current as SsdEmulator | null;
-    if (emu && imageId === 'alpine-xfce' && state === 'running') {
+    if (emu && state === 'running') {
       try {
-        const result = await extractSsdFromGuest(emu, undefined, 5000);
+        const result = imageId === 'tiny-astraos'
+          ? await extractTinySsdFromGuest(emu)
+          : await extractSsdFromGuest(emu, undefined, 5000);
         setSsdNote(result.note);
       } catch (e) {
         setSsdNote(`SSD sync before power off failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -958,6 +991,17 @@ export default function LinuxApp({
           <svg width="14" height="20" viewBox="0 0 22 30"><path d="M2 1 L2 24 L8 18.5 L11.5 27 L15 25.5 L11.5 17 L19 17 Z" fill="#fff" stroke="#111" strokeWidth="1.6" strokeLinejoin="round"/></svg>
         </div>
         <div ref={clickProofRef} className="astraos-click-proof" aria-hidden="true" />
+        {hybridBrowser && fit.width > 0 && (
+          <AstraBrowserHybrid
+            rect={{
+              left: (stageSize.width - fit.width) / 2 + (120 / 1280) * fit.width,
+              top: (stageSize.height - fit.height) / 2 + (24 / 720) * fit.height,
+              width: (1020 / 1280) * fit.width,
+              height: (640 / 720) * fit.height,
+            }}
+            onClose={() => setHybridBrowser(false)}
+          />
+        )}
       </div>
 
       {bootOverlay && shouldShowPrecomputedFrame({ running, desktopReady, manualShow, alpine }) && (
@@ -1059,9 +1103,9 @@ export default function LinuxApp({
               </button>
             </div>
             <p className="muted small">
-              Files in ~/ssd persist on the virtual SSD (IndexedDB,
-              this device) between boots. Installed apps and
-              everything outside ~/ssd still reset at power off.
+              Virtual SSD: files in /root/ssd, settings, art and
+              installed-app list persist (IndexedDB, this device).
+              Apps auto-reinstall next boot. RAM 1 GB.
             </p>
             {ssdNote && <p className="muted small" role="status">{ssdNote}</p>}
           </div>
@@ -1071,12 +1115,12 @@ export default function LinuxApp({
 
       {showSsd && (
         <VirtualSsdPanel
-          guestRunning={state === 'running' && alpine}
+          guestRunning={state === 'running'}
           syncNote={ssdNote}
           onSyncFromGuest={async () => {
             const emu = emuRef.current as SsdEmulator | null;
             if (!emu) return;
-            const result = await extractSsdFromGuest(emu);
+            const result = await extractTinySsdFromGuest(emu);
             setSsdNote(result.errors.length
               ? `${result.note} ${result.errors[0]}` : result.note);
           }}
@@ -1084,7 +1128,7 @@ export default function LinuxApp({
             const emu = emuRef.current as SsdEmulator | null;
             if (!emu) return;
             await ensureSsdSeed();
-            const result = await injectSsdToGuest(emu);
+            const result = await injectTinySsdToGuest(emu);
             setSsdNote(result.errors.length
               ? `${result.note} ${result.errors[0]}` : result.note);
           }}

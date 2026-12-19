@@ -193,3 +193,21 @@ export const SSD_SEED_README = {
     + 'Use the SSD button in Axlion to see used/total space,\n'
     + 'sync, or explicitly import/export device files.\n',
 };
+
+// Tiny AstraOS: 9p host root mounts at /root/ssd in guest, so
+// create_file/read_file paths are '/'+rel. Guest writes a
+// manifest (.astra-manifest) listing SSD files for host extract.
+export const TINY_SSD_GUEST_DIR = '/root/ssd';
+export const SSD_MANIFEST = '.astra-manifest';
+export function tinyGuestPathFor(relPath) {
+  const rel = normalizeSsdPath(relPath);
+  return rel ? `/${rel}` : null;
+}
+export function parseSsdManifest(text) {
+  const seen = new Set(); const paths = [];
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const rel = normalizeSsdPath(line.trim());
+    if (rel && rel !== SSD_MANIFEST && !seen.has(rel)) { seen.add(rel); paths.push(rel); }
+  }
+  return paths.slice(0, SSD_MAX_FILES);
+}
