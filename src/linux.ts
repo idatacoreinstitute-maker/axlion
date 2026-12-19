@@ -128,11 +128,11 @@ export const ALPINE_IMAGE = {
   loginHint: 'Desktop auto-logs in as axlion; serial terminal is root (no password)',
 };
 
-export const TINY_ASSET_VERSION = '20261219-art-stroke-browser';
+export const TINY_ASSET_VERSION = '20261219-ram500-store-browser';
 
 export const TINY_IMAGE = {
   label: 'Tiny AstraOS (2.6 MB graphics OS, 32-bit)',
-  note: 'Tiny AstraOS is the tiny graphics edition (own desktop + BNG, ~2.6 MB, 128 MB RAM). ' +
+  note: 'Tiny AstraOS is the tiny graphics edition (own desktop + BNG, ~2.7 MB, 500 MB RAM max). ' +
     'AstraOS Alpine is the full Alpine+Xfce desktop with App Store. Tiny has no App Store and resets at power off.',
   // Versioned URLs (2026-12-19 click/cache fix): unversioned
   // kernel/initrd let a device pair a NEW bundle (glued host
@@ -141,7 +141,7 @@ export const TINY_IMAGE = {
   // Bump TINY_ASSET_VERSION on every kernel/initrd change.
   kernelB64Url: `/astraos-tiny-bzimage.b64.txt?v=${TINY_ASSET_VERSION}`,
   initrdB64Url: `/astraos-tiny-initrd.b64.txt?v=${TINY_ASSET_VERSION}`,
-  memoryMb: 128,
+  memoryMb: 500, // Afraz cap: 500 MB total guest RAM max
   cmdline: 'console=ttyS0 console=tty0 video=Virtual-1:1280x720 astra_host_cursor=1', // true 16:9 guest (verified headless v86: screen 1280x720x32, desktop up)
 };
 export type LinuxImageId = 'buildroot' | 'alpine-xfce' | 'tiny-astraos';

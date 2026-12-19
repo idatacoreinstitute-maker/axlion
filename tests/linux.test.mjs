@@ -153,7 +153,7 @@ test('alpine xfce image: built, selector present, hosted on Supabase', () => {
   assert.match(LINUX_NETWORK_NOTE, /apk/);
 });
 
-test('guest internet: net_device per mode, selector defaults to relay, alpine only', () => {
+test('guest internet: net_device per mode, selector defaults to relay, alpine + tiny', () => {
   assert.equal(LINUX_NET_RELAY_URL, 'wss://relay.widgetry.org/');
   assert.equal(LINUX_NET_FETCH_RELAY_URL, 'fetch');
   assert.equal(LINUX_NET_FETCH_CORS_PROXY, '/api/netproxy?url=');
@@ -183,7 +183,7 @@ test('guest internet: net_device per mode, selector defaults to relay, alpine on
   assert.match(linuxApp, /AstraOS internet mode/);
   assert.match(linuxApp, /LINUX_NET_MODE_LABELS/);
   assert.match(linuxApp, /LINUX_NET_MODE_NOTES\[netMode\]/);
-  assert.match(linuxApp, /const netDevice = alpine \? linuxNetDevice\(mode\) : undefined;/);
+  assert.match(linuxApp, /const netDevice = \(alpine \|\| tiny\) \? linuxNetDevice\(mode\) : undefined;/);
   assert.match(linuxApp, /\.\.\.\(netDevice \? \{ net_device: netDevice \} : \{\}\)/);
   assert.match(linuxApp, /Boot AstraOS/);
   assert.match(linuxApp, /<h2><img className=\"astraos-logo-inline\" src=\"\/astraos-logo\.svg\"[^>]*\/>AstraOS<\/h2>/);
@@ -372,7 +372,7 @@ test('astraos clicks + loop redesign: own pointer layer, dock, no sun', () => {
   assert.match(app, /astraos-click-proof/);
   assert.match(app, /mouse-click/);
   assert.match(app, /setTimeout\(\(\) => setDesktopReady\(true\), 12000\)/);
-  assert.match(linux, /20261219-art-stroke-browser/);
+  assert.match(linux, /20261219-ram500-store-browser/);
   // Guest two-pass input: position before buttons, REL ignored after ABS.
   assert.match(guest, /TWO-PASS/);
   assert.match(guest, /abs_seen/);

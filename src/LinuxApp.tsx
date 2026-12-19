@@ -687,7 +687,7 @@ export default function LinuxApp({
       const [tinyKernel, tinyInitrd] = tiny
         ? await Promise.all([tinyBlob(TINY_IMAGE.kernelB64Url), tinyBlob(TINY_IMAGE.initrdB64Url)])
         : [null, null];
-      const netDevice = alpine ? linuxNetDevice(mode) : undefined;
+      const netDevice = (alpine || tiny) ? linuxNetDevice(mode) : undefined; // tiny Browser/App Store need guest net too
       const hostedFs = `${ALPINE_IMAGE.assetBaseUrl.replace(/\/$/, '')}/${ASTRAOS_FS_JSON_FILE}`;
       // Parallel: driver script, snapshot, and fs metadata fetch
       // at once instead of waterfalling (WASM load speed).
