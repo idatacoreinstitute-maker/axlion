@@ -450,3 +450,33 @@ test('free video hand tracking: tremor/pressure/speed measured, training rows', 
   assert.match(ui, /no EMG hardware/);
   assert.match(ui, /animatusHandProfile/);
 });
+
+test('ActiveTrack compensation: camera pan removed, hand motion recovered', async () => {
+  const track = await import('../src/animatusHandTracking.ts');
+  // Camera pans right following the hand (ActiveTrack): in image
+  // coords the fingertip looks almost still; a fixed paper corner
+  // appears to move left. Compensation must recover true hand motion.
+  const frames = [];
+  const reference = [];
+  for (let i = 0; i < 240; i++) {
+    const t = i / 60;
+    const camX = 0.2 * t; // gimbal pan, normalized units
+    const tipWorldX = 0.3 + 0.2 * t + Math.sin(t * 2 * Math.PI * 10) * 0.004;
+    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.8, z: 0 }));
+    landmarks[0] = { x: 0.5, y: 0.85, z: 0 };
+    landmarks[9] = { x: 0.5, y: 0.65, z: 0 };
+    landmarks[8] = { x: tipWorldX - camX, y: 0.45, z: 0 };
+    landmarks[4] = { x: tipWorldX - camX + 0.03, y: 0.47, z: 0 };
+    frames.push({ tMs: i * (1000 / 60), landmarks });
+    reference.push({ tMs: i * (1000 / 60), x: 0.1 - camX, y: 0.9 });
+  }
+  const raw = track.analyzeHandTrack(frames);
+  const fixed = track.analyzeHandTrack(track.compensateCameraMotion(frames, reference));
+  assert.ok(raw && fixed);
+  // True hand speed ~0.2 normalized/s = 256 stage px/s. Raw ActiveTrack
+  // image coords hide most of it; compensated recovers it.
+  assert.ok(fixed.avgSpeed > raw.avgSpeed * 1.3,
+    `raw ${raw.avgSpeed} vs compensated ${fixed.avgSpeed}`);
+  assert.ok(Math.abs(fixed.avgSpeed - 256) < 90, `compensated ${fixed.avgSpeed}`);
+  assert.ok(Math.abs(fixed.tremorHz - 10) <= 1.5, `tremor ${fixed.tremorHz}`);
+});

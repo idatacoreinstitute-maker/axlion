@@ -214,3 +214,45 @@ export function handTrackToTrainingSamples(frames: HandTrackFrame[]): {
   }
   return { features, targets };
 }
+
+/**
+ * ActiveTrack compensation. DJI ActiveTrack is especially useful for
+ * hand tracking: the gimbal follows the hand, so wide drawing never
+ * leaves the frame (the exact problem with a fixed phone). But a
+ * moving camera moves the coordinate frame — fingertip speed/tremor
+ * in image coords then mixes hand motion with camera motion.
+ *
+ * Fix: track one FIXED reference in the scene (paper corner, printed
+ * marker, desk edge) per frame. Subtracting its apparent motion
+ * reconstructs hand motion in world/paper coordinates:
+ *   tipWorld = tipImage - referenceImage + referenceStart
+ * With compensation, ActiveTrack footage measures honestly for
+ * speed/strokes/pressure. For pure micro-vibration, locked-tripod
+ * footage is still cleanest: gimbal stabilization itself smooths
+ * some tremor before the sensor ever sees it.
+ */
+export interface ReferenceTrackPoint { tMs: number; x: number; y: number }
+
+export function compensateCameraMotion(
+  frames: HandTrackFrame[],
+  reference: ReferenceTrackPoint[],
+): HandTrackFrame[] {
+  if (!frames.length || !reference.length) return frames;
+  const ref0 = reference[0];
+  const refAt = (tMs: number): ReferenceTrackPoint => {
+    let best = reference[0];
+    for (const r of reference) {
+      if (Math.abs(r.tMs - tMs) < Math.abs(best.tMs - tMs)) best = r;
+    }
+    return best;
+  };
+  return frames.map((f) => {
+    const ref = refAt(f.tMs);
+    const dx = ref0.x - ref.x;
+    const dy = ref0.y - ref.y;
+    return {
+      tMs: f.tMs,
+      landmarks: f.landmarks.map((lm) => ({ ...lm, x: lm.x + dx, y: lm.y + dy })),
+    };
+  });
+}

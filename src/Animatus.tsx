@@ -1070,7 +1070,7 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
           </label>
           <span className="muted small">
             {ANIMATUS_HAND_MODEL}: visible pen, pressure, speed, tremor — then it animates.
-            Osmo Pocket 3 on tripod (gimbal locked, ActiveTrack off, 60fps) or any camera: measures your real micro-vibrations on-device; no EMG hardware.
+            Osmo Pocket 3 on tripod — ActiveTrack keeps your hand in frame for wide drawing, locked gimbal for pure tremor drills, 60fps — or any camera: measures your real micro-vibrations on-device; no EMG hardware.
           </span>
           {tracking && (
             <video ref={videoRef} className="animatus-track-video" muted playsInline
