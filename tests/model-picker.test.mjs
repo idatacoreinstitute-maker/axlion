@@ -96,7 +96,7 @@ test('create brands open real apps, never fake a chat model', () => {
   assert.doesNotMatch(brandedModelById('grolo-vono').underlying, /ElevenLabs/);
   assert.equal(brandedModelById('grolo-vono').availability, 'unavailable');
   assert.match(brandedModelById('grolo-vono').note, /external voice is not Vono/);
-  assert.match(brandedModelById('grolo-vono').afrazStep, /open-license voice dataset/);
+  assert.match(brandedModelById('grolo-vono').afrazStep, /A\/B verdict on trained Vono/);
   // Sonaris honesty: music generation not wired yet, no fake song.
   assert.match(brandedModelById('sonaris').note, /UNAVAILABLE/);
   assert.match(brandedModelById('sonaris').note, /does not fake/);
@@ -200,7 +200,7 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.match(app, /<h2>Grolo Stillmin 1\.0<\/h2>/);
   assert.match(app, /Queue Stillmin image/);
   assert.match(app, /<h2>Grolo Vono 0\.1<\/h2>/);
-  assert.match(app, /UNAVAILABLE — own voice model is not trained yet/);
+  assert.match(app, /UNAVAILABLE — own voice model is trained but not wired yet/);
   assert.match(app, /external voice — not Vono/);
   assert.doesNotMatch(app, /GPT-OSS|Qwen3|Wan2\.1|Z-Image|ElevenLabs|ChatGPT/);
   assert.match(app, /<h2>Sonaris 0\.1<\/h2>/);

@@ -55,7 +55,7 @@ test('config status is names-only and names Afraz step for every gap', () => {
   assert.equal(byId['grolo-vono'].availability, 'unavailable');
   assert.equal(byId['grolo-vono'].configured, false);
   assert.deepEqual(byId['grolo-vono'].missingEnv, []);
-  assert.match(byId['grolo-vono'].afrazStep, /open-license voice dataset/);
+  assert.match(byId['grolo-vono'].afrazStep, /A\/B verdict on trained Vono/);
   assert.match(byId['grolo-vono'].underlyingLabel, /Own-voice LoRA/);
   assert.equal(status.groups.find((g) => g.id === 'elevenlabs').label,
     'External voice (not Vono)');

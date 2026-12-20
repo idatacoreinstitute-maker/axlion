@@ -3135,7 +3135,7 @@ export default function App() {
 
             <section className="panel">
               <h2>Grolo Vono 0.1</h2>
-              <p className="error-note">UNAVAILABLE — own voice model is not trained yet.</p>
+              <p className="error-note">UNAVAILABLE — own voice model is trained but not wired yet.</p>
               <p className="muted">
                 Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA to be
                 trained on open-license audio. No Vono voice is wired, and
@@ -3144,7 +3144,7 @@ export default function App() {
                 dialogue — that external voice is not Vono.
               </p>
               <p className="muted small">
-                Afraz step: approve the open-license voice dataset + Vono LoRA
+                Afraz step: A/B verdict on trained Vono samples, then approve wiring the adapter + Vono LoRA
                 training plan and a GPU training block. No env var makes Vono work yet.
               </p>
             </section>
