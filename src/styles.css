@@ -1262,3 +1262,20 @@ button:active { transform: scale(0.985); }
 .ahb-shortcuts button { border:1px solid #d5dae4; background:#f7f9fc; border-radius:12px; padding:14px 20px; font-size:15px; font-weight:600; }
 .ahb-note { color:#667; font-size:13px; max-width:560px; margin:0 auto; }
 .animatus-layer-row { display: inline-flex; gap: 0.3rem; align-items: center; }
+
+/* Digital hand pen: tip-anchored, tilts/squashes with pressure,
+   shadow grows when the pen lifts and hovers between strokes. */
+.animatus-pen {
+  position: absolute; z-index: 4; pointer-events: none;
+  transform-origin: 7px 52px; will-change: left, top, transform;
+}
+.animatus-pen-label {
+  position: absolute; left: 38px; top: 34px; white-space: nowrap;
+  background: rgba(22, 38, 92, 0.88); color: #fff; font-size: 0.72rem;
+  font-weight: 600; border-radius: 999px; padding: 0.2rem 0.6rem;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+.animatus-track-video {
+  width: 220px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px;
+  border: 2px solid var(--accent); transform: scaleX(-1);
+}

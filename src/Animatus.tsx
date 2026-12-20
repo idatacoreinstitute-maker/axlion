@@ -53,6 +53,22 @@ import {
   type AnimProject,
   type AnimShape,
 } from './animatus';
+import {
+  ANIMATUS_HAND_MODEL,
+  applyLineBoil,
+  drawHandStrokeUntil,
+  handPoseAt,
+  planHandDrawing,
+  starryNightHandPlan,
+  type HandPlan,
+} from './animatusHand';
+import {
+  analyzeHandTrack,
+  handTrackToTrainingSamples,
+  profileFromAnalysis,
+  type HandProfile,
+  type HandTrackFrame,
+} from './animatusHandTracking.ts';
 
 type Tool = 'brush' | 'eraser' | 'line' | 'rect' | 'ellipse' | 'star' | 'heart' | 'fill' | 'text';
 
@@ -68,6 +84,10 @@ interface Props {
   externalProject?: { id: string; spec: unknown } | null;
   onSaveFile: (name: string, kind: 'app' | 'animation', content: string) => void;
   onNotice: (message: string) => void;
+}
+
+function s0IsBrush(shape: AnimShape | null): boolean {
+  return shape?.kind === 'stroke';
 }
 
 function storageKey(ownerId: string): string {
@@ -123,6 +143,30 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
   const [squash, setSquash] = useState(true);
   const [inbetweens, setInbetweens] = useState(2);
   const [cursor, setCursor] = useState<{ x: number; y: number; label: string } | null>(null);
+  // Digital hand: a visible pen draws stroke by stroke (pressure +
+  // speed + tremor), then the painting animates with line boil.
+  const [handDrawing, setHandDrawing] = useState(false);
+  const [imperfection, setImperfection] = useState(1);
+  const penRef = useRef<HTMLDivElement | null>(null);
+  const penLabelRef = useRef<HTMLSpanElement | null>(null);
+  const handRef = useRef<{
+    plan: HandPlan;
+    raf: number;
+    lastNow: number;
+    elapsed: number;
+    drawn: number[];
+    offscreen: HTMLCanvasElement;
+    doneProject: AnimProject | null;
+    labelAt: number;
+  } | null>(null);
+  const handSamplesRef = useRef<{ count: number; pressure: number }>({ count: 0, pressure: 0 });
+  // Free video hand tracking (camera + MediaPipe, on-device): measures
+  // real tremor/pressure/speed. EMG hardware is expensive — not needed.
+  const [tracking, setTracking] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const trackRef = useRef<{
+    stream: MediaStream; raf: number; frames: HandTrackFrame[]; startedAt: number;
+  } | null>(null);
   const [selfAnimating, setSelfAnimating] = useState(false);
   const selfAnimCancelRef = useRef(false);
   const undoRef = useRef<string[]>([]);
@@ -192,6 +236,7 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
 
   // ---------- Stage rendering ----------
   const render = useCallback(async () => {
+    if (handRef.current) return; // digital hand owns the stage
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -347,6 +392,12 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
     const drawing = drawingRef.current;
     if (!drawing?.shape) return;
     const point = stagePoint(e);
+    if (s0IsBrush(drawing.shape)) {
+      // The hand learns from Afraz's own painting: pressure samples
+      // (real training data for the next Hand Model version).
+      handSamplesRef.current.count += 1;
+      handSamplesRef.current.pressure += e.pressure || 0.5;
+    }
     const s = drawing.shape;
     if (s.kind === 'stroke') {
       drawing.points.push(point);
@@ -366,6 +417,15 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
   }
 
   async function onPointerUp() {
+    if (handSamplesRef.current.count > 0) {
+      const prev = load<{ count: number; pressure: number }>(
+        `animatusHandCalibration:${ownerId}`, { count: 0, pressure: 0 });
+      save(`animatusHandCalibration:${ownerId}`, {
+        count: prev.count + handSamplesRef.current.count,
+        pressure: prev.pressure + handSamplesRef.current.pressure,
+      });
+      handSamplesRef.current = { count: 0, pressure: 0 };
+    }
     const drawing = drawingRef.current;
     drawingRef.current = null;
     if (!drawing?.shape) return;
@@ -445,6 +505,14 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
     // Dedicated Animatus Motion Model first: known animated styles
     // generate instantly with real motion, no text LLM at all.
     const motion = generateMotionScene(description, ownerId);
+    if (motion && /hand|pen|draw it|paint it/.test(description.toLowerCase())) {
+      startHandDrawing(
+        planHandDrawing(motion.frames[0], measuredHandOpts()),
+        motion,
+        motion.frames[0].background,
+      );
+      return;
+    }
     if (motion) {
       mutate(motion);
       setFrameIndex(0);
@@ -642,6 +710,230 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
 
   useEffect(() => { speedRef.current = speed; }, [speed]);
 
+
+  // ---------- Digital hand: pen moves like a human, lo-fi imperfect ----------
+  function stopHandDrawing(restore = true) {
+    const hand = handRef.current;
+    if (hand) cancelAnimationFrame(hand.raf);
+    handRef.current = null;
+    setHandDrawing(false);
+    if (penRef.current) penRef.current.style.display = 'none';
+    if (restore) void render();
+  }
+
+  function startHandDrawing(plan: HandPlan, doneProject: AnimProject | null, background: string) {
+    stopHandDrawing(false);
+    setPlaying(false);
+    setError(null);
+    const offscreen = document.createElement('canvas');
+    offscreen.width = ANIMATUS_STAGE.width * ANIMATUS_RENDER_SCALE;
+    offscreen.height = ANIMATUS_STAGE.height * ANIMATUS_RENDER_SCALE;
+    const octx = offscreen.getContext('2d')!;
+    octx.setTransform(ANIMATUS_RENDER_SCALE, 0, 0, ANIMATUS_RENDER_SCALE, 0, 0);
+    octx.fillStyle = background;
+    octx.fillRect(0, 0, ANIMATUS_STAGE.width, ANIMATUS_STAGE.height);
+    // Lo-fi paper grain under the paint.
+    octx.globalAlpha = 0.05;
+    octx.fillStyle = '#ffffff';
+    for (let i = 0; i < 900; i++) {
+      octx.fillRect((i * 613) % 1280, (i * 389) % 720, 2, 2);
+    }
+    octx.globalAlpha = 1;
+    const hand = {
+      plan, raf: 0, lastNow: performance.now(), elapsed: 0,
+      drawn: plan.strokes.map(() => 0), offscreen, doneProject, labelAt: 0,
+    };
+    handRef.current = hand;
+    setHandDrawing(true);
+    onNotice(
+      `${ANIMATUS_HAND_MODEL} is drawing by hand: ${plan.stats.strokeCount} pen strokes, ` +
+        `pressure + speed + tremor, ${(plan.totalMs / 1000).toFixed(0)}s timelapse. ` +
+        'Watch the pen — it lifts, hovers, overshoots and corrects like a person.',
+    );
+    const tick = (now: number) => {
+      if (handRef.current !== hand) return;
+      hand.elapsed += Math.min(80, now - hand.lastNow) * speedRef.current;
+      hand.lastNow = now;
+      const elapsed = hand.elapsed;
+      plan.strokes.forEach((stroke, i) => {
+        hand.drawn[i] = drawHandStrokeUntil(octx, stroke, elapsed, hand.drawn[i]);
+      });
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (canvas && ctx) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(offscreen, 0, 0);
+      }
+      const pose = handPoseAt(plan, elapsed);
+      const pen = penRef.current;
+      if (pose && pen) {
+        pen.style.display = 'block';
+        pen.style.left = `${(pose.x / ANIMATUS_STAGE.width) * 100}%`;
+        pen.style.top = `${(pose.y / ANIMATUS_STAGE.height) * 100}%`;
+        const liftScale = pose.penDown ? 1 : 1.22;
+        const squash = pose.penDown ? 1 - pose.pressure * 0.08 : 1;
+        pen.style.transform =
+          `translate(-7px, -52px) rotate(${pose.tilt - 28}deg) scale(${liftScale}, ${liftScale * squash})`;
+        pen.style.filter = pose.penDown
+          ? 'drop-shadow(2px 3px 2px rgba(0,0,0,0.35))'
+          : 'drop-shadow(10px 16px 6px rgba(0,0,0,0.30))';
+        if (penLabelRef.current && now - hand.labelAt > 140) {
+          hand.labelAt = now;
+          penLabelRef.current.textContent = pose.penDown
+            ? `${pose.label} · pressure ${Math.round(pose.pressure * 100)}% · ${Math.round(pose.speed)} px/s`
+            : pose.label;
+        }
+      }
+      if (elapsed >= plan.totalMs) {
+        const finished = hand.doneProject;
+        stopHandDrawing(false);
+        if (finished) {
+          mutate(applyLineBoil(finished, 0.6 + imperfection * 0.6));
+          setFrameIndex(0);
+          setPlaying(true);
+          onNotice(
+            'Hand finished — now it animates with lo-fi line boil: ' +
+              'the lines vibrate a little every frame, like real hand-drawn animation.',
+          );
+        } else {
+          void render();
+          onNotice('Digital hand finished drawing this frame, stroke by stroke.');
+        }
+        return;
+      }
+      hand.raf = requestAnimationFrame(tick);
+    };
+    hand.raf = requestAnimationFrame(tick);
+  }
+
+
+  async function stopHandTracking(analyze = true) {
+    const track = trackRef.current;
+    if (!track) return;
+    cancelAnimationFrame(track.raf);
+    track.stream.getTracks().forEach((t) => t.stop());
+    trackRef.current = null;
+    setTracking(false);
+    if (!analyze) return;
+    const analysis = analyzeHandTrack(track.frames);
+    if (!analysis) {
+      setError('Hand tracking got too few frames — keep your hand in view and try again.');
+      return;
+    }
+    const profile = profileFromAnalysis(analysis);
+    save(`animatusHandProfile:${ownerId}`, profile);
+    const samples = handTrackToTrainingSamples(track.frames);
+    save(`animatusHandTrainingSamples:${ownerId}`, samples);
+    onNotice(
+      `Measured your real hand (free video tracking, on-device): ` +
+        `micro-vibration ${analysis.tremorHz.toFixed(1)} Hz at ` +
+        `${analysis.tremorAmpPx.toFixed(1)}px, avg pressure ` +
+        `${Math.round(analysis.avgPressure * 100)}%, avg speed ` +
+        `${Math.round(analysis.avgSpeed)} px/s, ${analysis.strokeCount} strokes. ` +
+        `Digital hand now uses your tremor ×${profile.tremorScale.toFixed(2)} / ` +
+        `pressure ×${profile.pressureScale.toFixed(2)}. ` +
+        `${samples.features.length} training samples saved locally for Hand Model 0.2.`,
+    );
+  }
+
+  async function startHandTracking(file?: File) {
+    if (tracking) { void stopHandTracking(); return; }
+    setError(null);
+    try {
+      // Osmo Pocket 3 on tripod, two free routes: import the recorded
+      // MP4 (best: 4K/60, wide lens keeps hand in frame) or live
+      // webcam mode over USB. No EMG hardware.
+      const stream = file
+        ? new MediaStream()
+        : await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: 640, height: 480 }, audio: false,
+          });
+      setTracking(true);
+      // Wait a tick for the <video> element to mount.
+      await new Promise((r) => setTimeout(r, 60));
+      const video = videoRef.current;
+      if (!video) throw new Error('camera preview missing');
+      if (file) {
+        video.srcObject = null;
+        video.src = URL.createObjectURL(file);
+        video.muted = true;
+      } else {
+        video.srcObject = stream;
+      }
+      await video.play();
+      onNotice(file
+        ? `Measuring hand from “${file.name}” on-device (Osmo tripod video) — ` +
+          'landmarks frame by frame, nothing uploads.'
+        : 'Measuring your hand for up to 30s: draw in the air or on paper in view, ' +
+          'pinch thumb+index = pen down, open hand = pen up. Video stays on this device. ' +
+          'Tap “Stop measuring” when done.');
+      // MediaPipe Tasks Vision from CDN (CSP already allows jsdelivr +
+      // wasm). Free, on-device inference; no EMG hardware.
+      const visionUrl: string =
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+      const vision = await import(/* @vite-ignore */ visionUrl) as {
+        FilesetResolver: { forVisionTasks: (url: string) => Promise<unknown> };
+        HandLandmarker: {
+          createFromOptions: (fileset: unknown, options: unknown) => Promise<{
+            detectForVideo: (video: HTMLVideoElement, ts: number) => {
+              landmarks?: { x: number; y: number; z: number }[][];
+            };
+          }>;
+        };
+      };
+      const fileset = await vision.FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
+      );
+      const landmarker = await vision.HandLandmarker.createFromOptions(fileset, {
+        baseOptions: {
+          modelAssetPath:
+            'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+        },
+        runningMode: 'VIDEO',
+        numHands: 1,
+      });
+      const track = { stream, raf: 0, frames: [] as HandTrackFrame[], startedAt: performance.now() };
+      trackRef.current = track;
+      const loop = () => {
+        if (trackRef.current !== track) return;
+        const now = performance.now();
+        try {
+          const result = landmarker.detectForVideo(video, now);
+          const landmarks = result.landmarks?.[0];
+          if (landmarks && landmarks.length >= 21) {
+            track.frames.push({ tMs: now, landmarks });
+          }
+        } catch { /* frame skip */ }
+        const limitMs = file ? 180000 : 30000;
+        if (now - track.startedAt > limitMs || (file && video.ended)) {
+          void stopHandTracking(); return;
+        }
+        track.raf = requestAnimationFrame(loop);
+      };
+      track.raf = requestAnimationFrame(loop);
+    } catch (err) {
+      setTracking(false);
+      setError(
+        `Hand tracking could not start (${err instanceof Error ? err.message : String(err)}). ` +
+          'Camera permission + internet for the free MediaPipe model are needed; nothing was recorded.',
+      );
+    }
+  }
+
+  function measuredHandOpts() {
+    const profile = load<HandProfile | null>(`animatusHandProfile:${ownerId}`, null);
+    return profile
+      ? { imperfection, tremorScale: profile.tremorScale, pressureScale: profile.pressureScale }
+      : { imperfection };
+  }
+
+  function handDrawStarryNight() {
+    if (handDrawing) { stopHandDrawing(); return; }
+    const { project: starry, plan } = starryNightHandPlan(measuredHandOpts());
+    startHandDrawing(plan, { ...starry, ownerId }, starry.frames[0].background);
+  }
+
   // AI animates itself: cursor visibly moves tool-to-canvas, paints each
   // frame's shapes in order, frame by frame, at chosen speed.
   async function aiAnimatesItself() {
@@ -759,6 +1051,31 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
               ▶ {style.label}
             </button>
           ))}
+          <button className="primary-button" onClick={handDrawStarryNight}>
+            {handDrawing ? 'Stop hand' : '✋ Hand draws Starry Night'}
+          </button>
+          <button className="ghost-button" onClick={() => void startHandTracking()}>
+            {tracking ? 'Stop measuring' : '📷 Measure my hand (free video tracking)'}
+          </button>
+          <label className="ghost-button animatus-import-video">
+            🎥 Import Osmo Pocket 3 video
+            <input
+              type="file" accept="video/*" hidden disabled={tracking}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void startHandTracking(file);
+              }}
+            />
+          </label>
+          <span className="muted small">
+            {ANIMATUS_HAND_MODEL}: visible pen, pressure, speed, tremor — then it animates.
+            Osmo Pocket 3 on tripod (gimbal locked, ActiveTrack off, 60fps) or any camera: measures your real micro-vibrations on-device; no EMG hardware.
+          </span>
+          {tracking && (
+            <video ref={videoRef} className="animatus-track-video" muted playsInline
+              aria-label="Hand tracking camera preview" />
+          )}
         </div>
         {error && <p className="error-note" role="alert">{error}</p>}
 
@@ -786,6 +1103,16 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
               <span className="animatus-cursor-label">AI · {cursor.label}</span>
             </div>
           )}
+          <div ref={penRef} className="animatus-pen" style={{ display: 'none' }} aria-live="polite">
+            <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
+              <path d="M8 50 L14 34 L40 6 Q46 0 50 4 Q54 8 48 14 L22 42 Z"
+                fill="#f2c94c" stroke="#8a6642" strokeWidth="2" />
+              <path d="M8 50 L14 34 L22 42 Z" fill="#1f2321" />
+              <path d="M36 12 L44 20" stroke="#8a6642" strokeWidth="3" />
+              <circle cx="8" cy="50" r="2.4" fill="#16265c" />
+            </svg>
+            <span ref={penLabelRef} className="animatus-pen-label">hand</span>
+          </div>
         </div>
 
         <div className="animatus-transport">
@@ -849,6 +1176,15 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
               <button className="ghost-button" onClick={smoothChoppiness}>
                 Tween keyframes (fix choppy)
               </button>
+              <button
+                className="ghost-button"
+                onClick={() => handDrawing
+                  ? stopHandDrawing()
+                  : startHandDrawing(
+                      planHandDrawing(frame, measuredHandOpts()), null, frame.background)}
+              >
+                {handDrawing ? 'Stop hand' : '✋ Digital hand draws this frame'}
+              </button>
             </div>
           </div>
           <label className="field">
@@ -865,7 +1201,12 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
             />
           </label>
           <label className="field">
-            <span>Speed: {speed}× (cursor + playback)</span>
+            <span>Lo-fi imperfection: {imperfection.toFixed(2)}× (tremor, overshoot, corrections, line boil)</span>
+            <input type="range" min={0} max={2} step={0.25} value={imperfection}
+              onChange={(e) => setImperfection(Number(e.target.value))} />
+          </label>
+          <label className="field">
+            <span>Speed: {speed}× (hand + cursor + playback)</span>
             <input type="range" min={0.25} max={3} step={0.25} value={speed}
               onChange={(e) => setSpeed(Number(e.target.value))} />
           </label>

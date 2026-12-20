@@ -326,3 +326,127 @@ test('dedicated motion model: Starry Night swirls actually move, no text LLM', a
   assert.match(ui, /ANIMATUS_MOTION_STYLES\.map/);
   assert.match(ui, /no Qwen\/text model used/);
 });
+
+test('digital hand: trained dynamics, pen strokes, pressure/speed, tremor, boil', async () => {
+  const hand = await import('../src/animatusHand.ts');
+  const weights = await import('../src/animatusHandWeights.ts');
+  // Trained prototype really trained (held-out metrics exported).
+  assert.ok(weights.HAND_WEIGHTS.trainSamples > 50000);
+  assert.ok(weights.HAND_WEIGHTS.heldOut.logSpeedFactor.r2 > 0.9);
+  assert.ok(weights.HAND_WEIGHTS.heldOut.pressure.r2 > 0.9);
+  // Human dynamics: slow+light touchdown, fast mid-stroke, slow in
+  // tight curves with more pressure, light lift-off.
+  const dyn = (phase, curvature, turn) => hand.predictHandDynamics({
+    phase, curvature, turn, length: 600, width: 10,
+    prevPressure: 0.5, prevSpeedFactor: 0.8,
+  });
+  assert.ok(dyn(0.5, 0.001, 0).speedFactor > dyn(0.02, 0.001, 0).speedFactor * 1.8);
+  assert.ok(dyn(0.5, 0.08, 1.2).speedFactor < dyn(0.5, 0.001, 0).speedFactor);
+  assert.ok(dyn(0.5, 0.08, 1.2).pressure > dyn(0.5, 0.001, 0).pressure);
+  assert.ok(dyn(0.98, 0.001, 0).pressure < dyn(0.5, 0.001, 0).pressure);
+  // Starry Night planned as ordered pen work with hover lifts.
+  const { project, plan } = hand.starryNightHandPlan();
+  assert.ok(plan.stats.strokeCount > 150, `strokes ${plan.stats.strokeCount}`);
+  assert.ok(plan.pointCount > 5000);
+  assert.ok(plan.totalMs >= 20000 && plan.totalMs <= 40000);
+  assert.ok(plan.strokes[0].label === 'background wash');
+  assert.ok(plan.strokes.some((s) => s.hover.length > 2 && !s.hover[0].penDown));
+  assert.ok(plan.strokes.every((s) => s.points.every((p) => p.penDown
+    && p.pressure > 0 && p.pressure <= 1 && p.speed > 0)));
+  assert.ok(plan.stats.avgPressure > 0.35 && plan.stats.avgPressure < 0.85);
+  assert.ok(plan.stats.correctionStrokes > 0, 'sketchy corrections exist');
+  // Pose: hovering at start, done (pen up) at end, progress bounded.
+  const start = hand.handPoseAt(plan, 0);
+  assert.equal(start.penDown, false);
+  assert.equal(start.progress, 0);
+  const end = hand.handPoseAt(plan, plan.totalMs);
+  assert.equal(end.penDown, false);
+  assert.equal(end.label, 'done');
+  // Imperfection slider really changes vibration/corrections.
+  const jitter = (pl) => {
+    let s = 0; let n = 0;
+    for (const st of pl.strokes) {
+      const p = st.points;
+      for (let i = 2; i < p.length; i++) {
+        s += Math.abs(p[i].x - 2 * p[i - 1].x + p[i - 2].x)
+          + Math.abs(p[i].y - 2 * p[i - 1].y + p[i - 2].y);
+        n += 1;
+      }
+    }
+    return s / n;
+  };
+  const steady = hand.planHandDrawing(project.frames[0], { imperfection: 0 });
+  const shaky = hand.planHandDrawing(project.frames[0], { imperfection: 2 });
+  assert.ok(jitter(shaky) > jitter(steady) * 1.25,
+    `jitter ${jitter(steady)} vs ${jitter(shaky)}`);
+  assert.equal(steady.stats.correctionStrokes, 0);
+  assert.ok(shaky.stats.correctionStrokes > 0);
+  // Tremor: light pressure vibrates more than hard pressure.
+  const vib = (pressure) => {
+    let s = 0;
+    for (let t = 0; t < 2000; t += 16) {
+      const v = hand.handVibration(t, pressure, 3);
+      s += Math.hypot(v.dx, v.dy);
+    }
+    return s;
+  };
+  assert.ok(vib(0.1) > vib(0.95));
+  // Line boil: frames vibrate, bounded, deterministic.
+  const boiled = hand.applyLineBoil(project, 1.1);
+  const pts = (p, f) => JSON.stringify(p.frames[f].shapes[10].points);
+  assert.notEqual(pts(boiled, 3), pts(project, 3));
+  assert.notEqual(pts(boiled, 3), pts(boiled, 4));
+  assert.equal(pts(hand.applyLineBoil(project, 1.1), 3), pts(boiled, 3));
+  // UI wiring: visible pen, hand button, imperfection slider.
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /Hand draws Starry Night/);
+  assert.match(ui, /animatus-pen/);
+  assert.match(ui, /Lo-fi imperfection/);
+  assert.match(ui, /applyLineBoil\(finished/);
+  assert.match(ui, /pressure \$\{Math\.round\(pose\.pressure/);
+});
+
+test('free video hand tracking: tremor/pressure/speed measured, training rows', async () => {
+  const track = await import('../src/animatusHandTracking.ts');
+  // Synthetic camera track: fingertip sweeps + 10 Hz micro-vibration,
+  // pinch tight (pen down) in bursts. 60 fps like Osmo Pocket 3.
+  const frames = [];
+  for (let i = 0; i < 360; i++) {
+    const t = i / 60;
+    const down = (t % 2) < 1.4;
+    const tipX = 0.3 + 0.25 * Math.sin(t * 1.4) + Math.sin(t * 2 * Math.PI * 10) * 0.004;
+    const tipY = 0.45 + 0.15 * Math.cos(t * 1.1) + Math.cos(t * 2 * Math.PI * 10) * 0.003;
+    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.8, z: 0 }));
+    landmarks[0] = { x: 0.5, y: 0.85, z: 0 }; // wrist
+    landmarks[9] = { x: 0.5, y: 0.65, z: 0 }; // middle MCP (hand size 0.2)
+    landmarks[8] = { x: tipX, y: tipY, z: 0 }; // index tip
+    landmarks[4] = { x: tipX + (down ? 0.03 : 0.16), y: tipY + 0.02, z: 0 }; // thumb
+    frames.push({ tMs: i * (1000 / 60), landmarks });
+  }
+  const a = track.analyzeHandTrack(frames);
+  assert.ok(a);
+  assert.ok(Math.abs(a.sampleHz - 60) < 2, `hz ${a.sampleHz}`);
+  assert.ok(Math.abs(a.tremorHz - 10) <= 1.5, `tremor ${a.tremorHz} Hz`);
+  assert.ok(a.tremorAmpPx > 1 && a.tremorAmpPx < 30, `amp ${a.tremorAmpPx}`);
+  assert.ok(a.avgPressure > 0.4, `pressure ${a.avgPressure}`);
+  assert.ok(a.avgSpeed > 50 && a.maxSpeed >= a.avgSpeed);
+  assert.ok(a.strokeCount >= 2, `strokes ${a.strokeCount}`);
+  assert.ok(a.penDownRatio > 0.4 && a.penDownRatio < 0.9);
+  const profile = track.profileFromAnalysis(a);
+  assert.ok(profile.tremorScale >= 0.3 && profile.tremorScale <= 2.5);
+  assert.ok(profile.pressureScale >= 0.6 && profile.pressureScale <= 1.5);
+  const samples = track.handTrackToTrainingSamples(frames);
+  assert.ok(samples.features.length > 100);
+  assert.equal(samples.features[0].length, 8);
+  assert.equal(samples.targets[0].length, 2);
+  assert.equal(track.analyzeHandTrack([]), null);
+  // UI: free tracking + Osmo import, no EMG purchase path.
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /Measure my hand \(free video tracking\)/);
+  assert.match(ui, /Import Osmo Pocket 3 video/);
+  assert.match(ui, /tasks-vision/);
+  assert.match(ui, /no EMG hardware/);
+  assert.match(ui, /animatusHandProfile/);
+});
