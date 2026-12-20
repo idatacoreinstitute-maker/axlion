@@ -69,6 +69,13 @@ import {
   type HandProfile,
   type HandTrackFrame,
 } from './animatusHandTracking.ts';
+import {
+  extractImperfectionStyle,
+  styleToHandOpts,
+  traceImageToStrokes,
+  type ImperfectionStyle,
+  type SampleStroke,
+} from './animatusHandStyle.ts';
 
 type Tool = 'brush' | 'eraser' | 'line' | 'rect' | 'ellipse' | 'star' | 'heart' | 'fill' | 'text';
 
@@ -160,6 +167,9 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
     labelAt: number;
   } | null>(null);
   const handSamplesRef = useRef<{ count: number; pressure: number }>({ count: 0, pressure: 0 });
+  // Afraz sample drawings: his own paint strokes (copy-then-invent).
+  const sampleStrokesRef = useRef<SampleStroke[]>([]);
+  const currentSampleRef = useRef<SampleStroke | null>(null);
   // Free video hand tracking (camera + MediaPipe, on-device): measures
   // real tremor/pressure/speed. EMG hardware is expensive — not needed.
   const [tracking, setTracking] = useState(false);
@@ -385,6 +395,11 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
       });
     }
     drawingRef.current = { points: [point], start: point, shape };
+    if (tool === 'brush') {
+      currentSampleRef.current = {
+        points: [{ x: point[0], y: point[1], tMs: performance.now(), pressure: e.pressure || 0.5, width: brushSize }],
+      };
+    }
     void render();
   }
 
@@ -397,6 +412,10 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
       // (real training data for the next Hand Model version).
       handSamplesRef.current.count += 1;
       handSamplesRef.current.pressure += e.pressure || 0.5;
+      currentSampleRef.current?.points.push({
+        x: point[0], y: point[1], tMs: performance.now(),
+        pressure: e.pressure || 0.5, width: brushSize,
+      });
     }
     const s = drawing.shape;
     if (s.kind === 'stroke') {
@@ -426,6 +445,10 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
       });
       handSamplesRef.current = { count: 0, pressure: 0 };
     }
+    if (currentSampleRef.current && currentSampleRef.current.points.length >= 4) {
+      sampleStrokesRef.current = [...sampleStrokesRef.current.slice(-119), currentSampleRef.current];
+    }
+    currentSampleRef.current = null;
     const drawing = drawingRef.current;
     drawingRef.current = null;
     if (!drawing?.shape) return;
@@ -923,9 +946,79 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
 
   function measuredHandOpts() {
     const profile = load<HandProfile | null>(`animatusHandProfile:${ownerId}`, null);
-    return profile
-      ? { imperfection, tremorScale: profile.tremorScale, pressureScale: profile.pressureScale }
-      : { imperfection };
+    const style = load<ImperfectionStyle | null>(`animatusHandStyle:${ownerId}`, null);
+    // Sample-drawing style (copy-then-invent) wins for imperfection;
+    // video-tracked profile wins for tremor/pressure when present.
+    const styleOpts = style ? styleToHandOpts(style) : null;
+    return {
+      imperfection: styleOpts ? styleOpts.imperfection * imperfection : imperfection,
+      tremorScale: profile?.tremorScale ?? styleOpts?.tremorScale,
+      pressureScale: profile?.pressureScale ?? styleOpts?.pressureScale,
+      overshootScale: styleOpts?.overshootScale,
+      correctionRate: styleOpts?.correctionRate,
+    };
+  }
+
+  function trainHandOnSamples() {
+    const style = extractImperfectionStyle(sampleStrokesRef.current);
+    if (!style) {
+      setError('Draw a few sample strokes with the brush first — the hand learns your imperfection from them.');
+      return;
+    }
+    save(`animatusHandStyle:${ownerId}`, style);
+    onNotice(
+      `Hand trained on your ${style.sampleStrokes} sample strokes (${style.samplePoints} points): ` +
+        `wobble ${style.wobbleAmpPx.toFixed(1)}px @ ${style.wobbleHz.toFixed(1)}Hz, ` +
+        `pressure ${Math.round(style.avgPressure * 100)}%, overshoot ${style.overshootPx.toFixed(1)}px, ` +
+        `corrections ${Math.round(style.correctionRate * 100)}%. ` +
+        'Now “Hand draws Starry Night” invents with YOUR hand.',
+    );
+  }
+
+  async function copySampleDrawing(file: File) {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 900 / bitmap.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const traced = traceImageToStrokes(
+        { width: canvas.width, height: canvas.height, data: pixels.data },
+      );
+      if (!traced.length) {
+        setError('No drawing lines found in that image — dark pen/pencil on light paper works best.');
+        return;
+      }
+      // Fit traced strokes into the 1280x720 stage.
+      const fit = Math.min(1180 / canvas.width, 640 / canvas.height);
+      const ox = (1280 - canvas.width * fit) / 2;
+      const oy = (720 - canvas.height * fit) / 2;
+      const fitted: SampleStroke[] = traced.map((stroke) => ({
+        points: stroke.points.map((p) => ({ x: ox + p.x * fit, y: oy + p.y * fit })),
+      }));
+      const style = extractImperfectionStyle(fitted);
+      if (style) save(`animatusHandStyle:${ownerId}`, style);
+      const copyFrame = makeFrame({
+        background: '#fdfbf5',
+        shapes: fitted.map((stroke) => makeShape({
+          kind: 'stroke', brush: 'pencil', stroke: '#2b2b2b', fill: '#2b2b2b',
+          strokeWidth: 5, layer: 'character',
+          points: stroke.points.map((p) => [p.x, p.y] as [number, number]),
+        })),
+      });
+      startHandDrawing(
+        planHandDrawing(copyFrame, measuredHandOpts()), null, '#fdfbf5',
+      );
+      onNotice(
+        `Copying your sample drawing stroke-for-stroke (${fitted.length} traced strokes) ` +
+          'with your imperfection signature — then the same hand invents new scenes.',
+      );
+    } catch (err) {
+      setError(`Sample drawing import failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   function handDrawStarryNight() {
@@ -1068,8 +1161,23 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
               }}
             />
           </label>
+          <button className="ghost-button" onClick={trainHandOnSamples}>
+            🎨 Train hand on my sample strokes
+          </button>
+          <label className="ghost-button animatus-import-video">
+            ✏️ Copy my sample drawing
+            <input
+              type="file" accept="image/*" hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void copySampleDrawing(file);
+              }}
+            />
+          </label>
           <span className="muted small">
             {ANIMATUS_HAND_MODEL}: visible pen, pressure, speed, tremor — then it animates.
+            Copy-then-invent: train imperfection on your samples, hand copies them, then invents in your style.
             Osmo Pocket 3 on tripod — ActiveTrack keeps your hand in frame for wide drawing, locked gimbal for pure tremor drills, 60fps — or any camera: measures your real micro-vibrations on-device; no EMG hardware.
           </span>
           {tracking && (

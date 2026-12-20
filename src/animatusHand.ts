@@ -343,6 +343,9 @@ export interface HandPlanOptions {
   /** From free video hand-tracking measurement (profileFromAnalysis). */
   tremorScale?: number;
   pressureScale?: number;
+  /** From Afraz sample-drawing style (animatusHandStyle). */
+  overshootScale?: number;
+  correctionRate?: number;
 }
 
 /**
@@ -378,7 +381,7 @@ export function planHandDrawing(frame: AnimFrame, opts: HandPlanOptions = {}): H
     const [ex, ey] = pts[pts.length - 1];
     const [px, py] = pts[pts.length - 2];
     const el = Math.hypot(ex - px, ey - py) || 1;
-    const over = (2 + rand() * 5) * imperfection;
+    const over = (2 + rand() * 5) * imperfection * (opts.overshootScale ?? 1);
     pts = [...pts, [ex + ((ex - px) / el) * over, ey + ((ey - py) / el) * over], [ex, ey]];
 
     const length = pts.reduce(
@@ -463,7 +466,7 @@ export function planHandDrawing(frame: AnimFrame, opts: HandPlanOptions = {}): H
       layer: r.layer, hover, points, correction: false,
     });
     // Sketchy double-line: sometimes the hand retraces, offset + lighter.
-    if (imperfection > 0 && rand() < 0.16 && length > 90 && r.baseWidth < 30) {
+    if (imperfection > 0 && rand() < (opts.correctionRate ?? 0.16) && length > 90 && r.baseWidth < 30) {
       corrections += 1;
       const off = (1.5 + rand() * 2.5) * imperfection;
       const retrace = points.map((p) => ({

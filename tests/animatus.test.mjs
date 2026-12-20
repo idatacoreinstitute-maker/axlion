@@ -480,3 +480,74 @@ test('ActiveTrack compensation: camera pan removed, hand motion recovered', asyn
   assert.ok(Math.abs(fixed.avgSpeed - 256) < 90, `compensated ${fixed.avgSpeed}`);
   assert.ok(Math.abs(fixed.tremorHz - 10) <= 1.5, `tremor ${fixed.tremorHz}`);
 });
+
+test('copy-then-invent: imperfection style from sample drawings + tracing', async () => {
+  const style = await import('../src/animatusHandStyle.ts');
+  const hand = await import('../src/animatusHand.ts');
+  // Afraz-like samples: wobbly strokes, some retraced corrections,
+  // pressure + timing recorded.
+  const samples = [];
+  for (let sIdx = 0; sIdx < 12; sIdx++) {
+    const points = [];
+    for (let i = 0; i < 60; i++) {
+      const t = i / 59;
+      points.push({
+        x: 100 + t * 700 + Math.sin(t * 40 + sIdx) * 3.2,
+        y: 120 + sIdx * 34 + Math.sin(t * 9 + sIdx) * 26 + Math.cos(t * 44) * 2.6,
+        tMs: sIdx * 2000 + i * 22,
+        pressure: 0.35 + 0.45 * Math.sin(Math.PI * t),
+        width: 6 + Math.sin(t * 12) * 2,
+      });
+    }
+    samples.push({ points });
+    if (sIdx % 3 === 0) { // correction retrace, offset slightly
+      samples.push({ points: points.map((p) => ({ ...p, x: p.x + 3, y: p.y - 2, tMs: p.tMs + 1500 })) });
+    }
+  }
+  const profile = style.extractImperfectionStyle(samples);
+  assert.ok(profile);
+  assert.ok(profile.wobbleAmpPx > 0.8, `wobble ${profile.wobbleAmpPx}`);
+  assert.ok(profile.avgPressure > 0.45 && profile.avgPressure < 0.8);
+  assert.ok(profile.correctionRate > 0.1, `corrections ${profile.correctionRate}`);
+  assert.ok(profile.avgSpeed > 100);
+  assert.ok(profile.boilPx >= 0.3 && profile.boilPx <= 2.4);
+  const opts = style.styleToHandOpts(profile);
+  assert.ok(opts.imperfection > 0.4 && opts.tremorScale > 0.5);
+  assert.ok(opts.correctionRate > 0.1);
+  // Invent mode: Starry Night plan carries his correction signature.
+  const { plan } = hand.starryNightHandPlan(opts);
+  assert.ok(plan.stats.correctionStrokes > 0);
+  // Copy mode: trace a sample drawing image (dark circle + line on
+  // white) into stroke paths near the drawn shapes.
+  const W = 400; const H = 300;
+  const data = new Uint8ClampedArray(W * H * 4).fill(255);
+  const ink = (x, y) => {
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const px = Math.round(x + dx); const py = Math.round(y + dy);
+      if (px < 0 || py < 0 || px >= W || py >= H) continue;
+      const i = (py * W + px) * 4;
+      data[i] = 30; data[i + 1] = 30; data[i + 2] = 30; data[i + 3] = 255;
+    }
+  };
+  for (let i = 0; i <= 180; i++) {
+    const a = (i / 180) * Math.PI * 2;
+    ink(200 + Math.cos(a) * 90, 140 + Math.sin(a) * 80);
+  }
+  for (let i = 0; i <= 120; i++) ink(60 + i * 2.3, 265 - i * 0.4);
+  const traced = style.traceImageToStrokes({ width: W, height: H, data });
+  assert.ok(traced.length >= 2, `traced ${traced.length}`);
+  const allPts = traced.flatMap((s) => s.points);
+  assert.ok(allPts.length > 80);
+  const nearCircle = allPts.filter((p) =>
+    Math.abs(Math.hypot((p.x - 200) / 90, (p.y - 140) / 80) - 1) < 0.16);
+  assert.ok(nearCircle.length > 40, `circle pts ${nearCircle.length}`);
+  const tracedStyle = style.extractImperfectionStyle(traced);
+  assert.ok(tracedStyle && tracedStyle.sampleStrokes >= 2);
+  // UI wiring.
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /Train hand on my sample strokes/);
+  assert.match(ui, /Copy my sample drawing/);
+  assert.match(ui, /traceImageToStrokes/);
+  assert.match(ui, /animatusHandStyle/);
+});
