@@ -25,6 +25,13 @@ export const GROQ_MODELS = [
   'openai/gpt-oss-20b',
 ];
 
+// Nemo variants (Afraz 2026-12-19): exact Gemini model ids, free tier.
+// Picking one routes Gemini FIRST with that exact id (never the tier
+// map / AXLION_GEMINI_MODEL override); only on failure does the chain
+// fall back, and the reply labels the real provider/model that answered.
+export const GEMINI_NEMO_MODELS = ['gemini-helium', 'gemini-4-hydrogen'];
+export const CHAT_MODELS = [...GROQ_MODELS, ...GEMINI_NEMO_MODELS];
+
 // Tier = which Groq model was requested; each provider maps it to its
 // closest free model. Env override per provider: AXLION_<ID>_MODEL.
 const PROVIDERS = [
@@ -253,7 +260,12 @@ export async function runProviderChain({
   shouldRetrySameModel,
   formatAttempt,
 } = {}) {
-  const usable = PROVIDERS.filter((p) => providerUsable(p, env));
+  const nemoVariant = GEMINI_NEMO_MODELS.includes(requestedModel);
+  const usableAll = PROVIDERS.filter((p) => providerUsable(p, env));
+  // Nemo 3.4/3.5: Gemini first (exact id), then the usual chain.
+  const usable = nemoVariant
+    ? [...usableAll.filter((p) => p.id === 'gemini'), ...usableAll.filter((p) => p.id !== 'gemini')]
+    : usableAll;
   if (usable.length === 0) {
     const err = new Error(
       `No AI provider key is set. Add one of ${PROVIDER_ENV_NAMES.join(', ')} in Vercel Production env vars, then redeploy.`,
@@ -270,9 +282,13 @@ export async function runProviderChain({
     if (budgetOut) break;
     // Groq: requested model first, then the rest of the fixed order.
     const models =
-      provider.id === 'groq' && !cleanEnv(env, 'AXLION_GROQ_MODEL')
-        ? [requestedModel, ...GROQ_MODELS.filter((m) => m !== requestedModel)]
-        : [modelFor(provider, requestedModel, env)];
+      nemoVariant && provider.id === 'gemini'
+        ? [requestedModel]
+        : provider.id === 'groq' && !cleanEnv(env, 'AXLION_GROQ_MODEL')
+          ? nemoVariant
+            ? ['openai/gpt-oss-120b', ...GROQ_MODELS.filter((m) => m !== 'openai/gpt-oss-120b')]
+            : [requestedModel, ...GROQ_MODELS.filter((m) => m !== requestedModel)]
+          : [modelFor(provider, nemoVariant ? 'openai/gpt-oss-120b' : requestedModel, env)];
 
     let providerDead = false;
     for (const model of models) {
@@ -366,7 +382,7 @@ export async function runProviderChain({
           model,
           message,
           attempts,
-          fallback: provider.id !== 'groq',
+          fallback: nemoVariant ? !(provider.id === 'gemini' && model === requestedModel) : provider.id !== 'groq',
         };
       }
     }

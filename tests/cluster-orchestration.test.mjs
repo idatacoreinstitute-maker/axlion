@@ -189,6 +189,6 @@ test('cluster view wires the text bar above the node cards', () => {
   assert.match(component, /Cluster text bar/);
   assert.match(component, /3 rows × 5 slots/);
   assert.match(component, /mode: 'neois'/);
-  assert.match(component, /Answered by/);
+  assert.match(component, /Answered · backup route/);
   assert.match(styles, /\.cluster-grid \{[^}]*repeat\(5,/);
 });

@@ -2,7 +2,7 @@
 // Grolo (Kaggle AI video, slow) vs Animatus (code/canvas animation,
 // instant). Stage 1280x720 scaled to fit; one-touch pointer drawing.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { callFunction, load, save, type GroqModel } from './lib';
+import { callFunction, load, save, type ChatModel } from './lib';
 import {
   MP4_RECORDER_CANDIDATES,
   WEBM_RECORDER_CANDIDATES,
@@ -86,7 +86,7 @@ const PALETTE = [
 
 interface Props {
   ownerId: string;
-  model: GroqModel;
+  model: ChatModel;
   /** Spec staged from an MCP view link; validated before loading. */
   externalProject?: { id: string; spec: unknown } | null;
   onSaveFile: (name: string, kind: 'app' | 'animation', content: string) => void;
@@ -542,7 +542,7 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
       setPlaying(true);
       onNotice(
         `${ANIMATUS_MOTION_MODEL} generated “${motion.title}” instantly ` +
-          `(${motion.frames.length} animated frames, seamless loop) — no Qwen/text model used.`,
+          `(${motion.frames.length} animated frames, seamless loop) — no text model used.`,
       );
       return;
     }

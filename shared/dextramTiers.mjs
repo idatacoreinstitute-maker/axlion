@@ -3,25 +3,25 @@
 // gated, never deploys), Deep Qwen->120B review->Qwen patch->gate (4).
 export const DEXTRAM_MODELS={coder:'qwen/qwen3.8-27b',reviewer:'openai/gpt-oss-120b'};
 export const DEXTRAM_TIERS=[
- {id:'dextram-forge',label:'Dextram Forge 3.2',strategy:'forge',oneLiner:'Codes + self-check + fix · Qwen ×3 calls',calls:3,steps:[
-  {key:'draft',label:'Draft code (Qwen)',model:DEXTRAM_MODELS.coder},
-  {key:'check',label:'Check code (Qwen)',model:DEXTRAM_MODELS.coder},
-  {key:'fix',label:'Fix + final code (Qwen)',model:DEXTRAM_MODELS.coder}]},
- {id:'dextram-ship',label:'Dextram Ship 3.2',strategy:'ship',oneLiner:'Forge + deploy plan · Qwen ×4 calls, approval-gated',calls:4,steps:[
-  {key:'draft',label:'Draft code (Qwen)',model:DEXTRAM_MODELS.coder},
-  {key:'check',label:'Check code (Qwen)',model:DEXTRAM_MODELS.coder},
-  {key:'fix',label:'Fix + final code (Qwen)',model:DEXTRAM_MODELS.coder},
-  {key:'deploy-plan',label:'Deploy plan (Qwen)',model:DEXTRAM_MODELS.coder}]},
- {id:'dextram-deep',label:'Dextram Deep 3.2',strategy:'deep',oneLiner:'Cluster coding · Qwen → 120B review → Qwen patch + gate (4 calls)',calls:4,steps:[
-  {key:'draft',label:'Draft code (Qwen)',model:DEXTRAM_MODELS.coder},
-  {key:'review',label:'Review architecture (GPT-OSS-120B)',model:DEXTRAM_MODELS.reviewer},
-  {key:'patch',label:'Patch code (Qwen)',model:DEXTRAM_MODELS.coder},
-  {key:'gate',label:'Test gate + final (Qwen)',model:DEXTRAM_MODELS.coder}]},
+ {id:'dextram-forge',label:'Dextram Forge 3.2',strategy:'forge',oneLiner:'Codes + self-check + fix · Dextram ×3 calls',calls:3,steps:[
+  {key:'draft',label:'Draft code (Dextram)',model:DEXTRAM_MODELS.coder},
+  {key:'check',label:'Check code (Dextram)',model:DEXTRAM_MODELS.coder},
+  {key:'fix',label:'Fix + final code (Dextram)',model:DEXTRAM_MODELS.coder}]},
+ {id:'dextram-ship',label:'Dextram Ship 3.2',strategy:'ship',oneLiner:'Forge + deploy plan · Dextram ×4 calls, approval-gated',calls:4,steps:[
+  {key:'draft',label:'Draft code (Dextram)',model:DEXTRAM_MODELS.coder},
+  {key:'check',label:'Check code (Dextram)',model:DEXTRAM_MODELS.coder},
+  {key:'fix',label:'Fix + final code (Dextram)',model:DEXTRAM_MODELS.coder},
+  {key:'deploy-plan',label:'Deploy plan (Dextram)',model:DEXTRAM_MODELS.coder}]},
+ {id:'dextram-deep',label:'Dextram Deep 3.2',strategy:'deep',oneLiner:'Cluster coding · Dextram → Nemo review → Dextram patch + gate (4 calls)',calls:4,steps:[
+  {key:'draft',label:'Draft code (Dextram)',model:DEXTRAM_MODELS.coder},
+  {key:'review',label:'Review architecture (Nemo)',model:DEXTRAM_MODELS.reviewer},
+  {key:'patch',label:'Patch code (Dextram)',model:DEXTRAM_MODELS.coder},
+  {key:'gate',label:'Test gate + final (Dextram)',model:DEXTRAM_MODELS.coder}]},
 ];
 export const dextramTier=(id)=>DEXTRAM_TIERS.find(t=>t.id===id)??null;
 const trim=(s,n)=>{s=String(s??'').trim();return s.length<=n?s:s.slice(0,n-10).trimEnd()+' [trimmed]';};
 export function dextramStepPrompt(tierId,step,task,prior=[]){
- const head=`You are ${dextramTier(tierId)?.label??'Dextram'} in Axlion, a coding tier on real Groq engines. Be precise, never invent test/deploy results.`;
+ const head=`You are ${dextramTier(tierId)?.label??'Dextram'} in Axlion, a coding tier. Be precise, never invent test/deploy results.`;
  const jobs={draft:'Write the code for the task. Complete, runnable, minimal.',
   check:'Statically check the draft: bugs, edge cases, security, missing tests. List concrete fixes only. You did not run it — never claim tests passed.',
   fix:'Apply every valid check fix. Output final code first, then a short change list and exact test commands to run.',

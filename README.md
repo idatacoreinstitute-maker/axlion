@@ -134,10 +134,11 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   (400/404/429/503); auth errors are reported exactly, never masked. Order:
   `openai/gpt-oss-20b` (picker in the COMMS header).
 - Branded model picker (COMMS header + Settings), exact display names:
-  Axlion Spark 3.1 (GPT everyday = GPT-OSS-20B/Groq, not ChatGPT),
-  Axlion Nemo 3.3 (GPT strongest, one tier above Axlion Spark 3.1 =
-  GPT-OSS-120B/Groq), Axlion Dextram 3.2 (Qwen coder =
-  Qwen3.8-27B/Groq), Grolo Formian 2.0 (video, not MiniCAD =
+  Axlion Spark 3.1 (everyday chat), Axlion Nemo 3.4 +
+  Axlion Nemo 3.5 (strong Nemo variants, tier above Spark, free tier, main chat only;
+  exact underlying ids in code/gated status, branded names only in UI),
+  Axlion Nemo 3.3 (strongest chat, one tier above Axlion Spark 3.1),
+  Axlion Dextram 3.2 (coder), Grolo Formian 2.0 (video, not MiniCAD =
   Wan2.1-T2V-14B/Kaggle, opens Model Cluster composer), Grolo Stillmin 1.0
   (images = Z-Image-Turbo bf16 on Kaggle T4; real composer in Model
   Cluster — `POST /api/stillmin-submit` queues the smoke-verified

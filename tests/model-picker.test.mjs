@@ -14,7 +14,8 @@ test('picker lists the exact display names in order', () => {
   assert.deepEqual(
     BRANDED_MODELS.map((m) => m.label),
     [
-      'Axlion Spark 3.1', 'Axlion Nemo 3.3', 'Axlion Dextram 3.2',
+      'Axlion Spark 3.1', 'Axlion Nemo 3.3',
+      'Axlion Nemo 3.4', 'Axlion Nemo 3.5', 'Axlion Dextram 3.2',
       'Grolo Macher 1.0', 'Grolo Formian 2.0', 'Grolo Stillmin 1.0', 'Grolo Vono 0.1',
       'Animatus 2.1', 'Sonaris 0.1', 'Audion 1.0', 'Sculptor 1.5', 'Mendex 1.0', 'Veyra 1.0',
       'Vexeno I 1.0', 'Vexeno II 1.0', 'Vexeno III 1.0', 'Vexeno IV 1.0',
@@ -24,16 +25,17 @@ test('picker lists the exact display names in order', () => {
   // Every model carries a version; Afraz-chosen ones kept exactly,
   // unavailable Vono/Sonaris honestly 0.1 pre-release.
   assert.deepEqual(BRANDED_MODELS.map((m) => m.version),
-    ['3.1','3.3','3.2','1.0','2.0','1.0','0.1','2.1','0.1','1.0','1.5','1.0','1.0',
+    ['3.1','3.3','3.4','3.5','3.2','1.0','2.0','1.0','0.1','2.1','0.1','1.0','1.5','1.0','1.0',
      '1.0','1.0','1.0','1.0','3.2','3.2','3.2']);
   for (const m of BRANDED_MODELS) assert.ok(m.label.endsWith(m.version), m.id);
   assert.deepEqual(
     BRANDED_MODELS.map((m) => m.role),
     [
-      'GPT everyday', 'GPT strongest · tier above Axlion Spark 3.1', 'Qwen coder',
+      'Everyday chat', 'Strongest chat · tier above Axlion Spark 3.1',
+      'Strong chat · tier above Spark', 'Strong chat · tier above Spark', 'Coder',
       'Video · default · 240p grain then inject', 'Video · legacy', 'Images', 'Own voice · training', 'Animation', 'Music', 'Hearing',
       'MiniCAD', 'Self-Heal', 'Alta',
-      'Decides · careful 120B',
+      'Decides · careful',
       'Decides · verification',
       'Decides · cluster debate',
       'Decides · full orchestration',
@@ -47,20 +49,24 @@ test('picker lists the exact display names in order', () => {
   }
 });
 
-test('chat brands map to the real allowlisted Groq models', () => {
+test('chat brands map to the real allowlisted models', () => {
   assert.deepEqual(brandedSelectionAction('axlion-dextram-3-2'), {
     type: 'chat', id: 'axlion-dextram-3-2', model: 'qwen/qwen3.8-27b',
-    note: BRANDED_MODELS[2].note, availability: 'ready',
-    afrazStep: BRANDED_MODELS[2].afrazStep, oneLiner: null,
+    note: BRANDED_MODELS[4].note, availability: 'ready',
+    afrazStep: BRANDED_MODELS[4].afrazStep, oneLiner: null,
   });
   assert.equal(brandedSelectionAction('axlion-spark-3-1').model, 'openai/gpt-oss-20b');
   assert.equal(brandedSelectionAction('axlion-nemo').model, 'openai/gpt-oss-120b');
-  // GPT brands are honest: GPT-OSS, not ChatGPT / OpenAI API.
-  assert.match(brandedModelById('axlion-spark-3-1').note, /not ChatGPT/);
-  assert.match(brandedModelById('axlion-nemo').note, /not ChatGPT/);
+  // Nemo variants: exact Gemini ids internally, branded in UI.
+  assert.equal(brandedSelectionAction('axlion-nemo-3-5').model, 'gemini-helium');
+  assert.equal(brandedSelectionAction('axlion-nemo-3-4').model, 'gemini-4-hydrogen');
+  assert.match(brandedModelById('axlion-nemo-3-5').underlyingLabel, /gemini-helium.*free tier/);
+  assert.match(brandedModelById('axlion-nemo-3-4').underlyingLabel, /gemini-4-hydrogen.*free tier/);
+  assert.equal(brandForChatModel('gemini-helium'), 'axlion-nemo-3-5');
+  assert.equal(normalizeBrandedModel('helium', undefined), 'axlion-nemo-3-5');
+  assert.equal(normalizeBrandedModel('hydrogen', undefined), 'axlion-nemo-3-4');
   assert.match(brandedModelById('axlion-nemo').role, /tier above Axlion Spark 3\.1/);
-  assert.match(brandedModelById('axlion-nemo').note, /strongest GPT route/);
-  assert.match(brandedModelById('axlion-nemo').note, /not a new foundation model/);
+  assert.match(brandedModelById('axlion-nemo').note, /strongest chat route/);
 });
 
 test('create brands open real apps, never fake a chat model', () => {
@@ -89,7 +95,7 @@ test('create brands open real apps, never fake a chat model', () => {
   assert.match(brandedModelById('grolo-vono').underlyingLabel, /Own-voice LoRA.*UNAVAILABLE/);
   assert.doesNotMatch(brandedModelById('grolo-vono').underlying, /ElevenLabs/);
   assert.equal(brandedModelById('grolo-vono').availability, 'unavailable');
-  assert.match(brandedModelById('grolo-vono').note, /ElevenLabs is not Vono/);
+  assert.match(brandedModelById('grolo-vono').note, /external voice is not Vono/);
   assert.match(brandedModelById('grolo-vono').afrazStep, /open-license voice dataset/);
   // Sonaris honesty: music generation not wired yet, no fake song.
   assert.match(brandedModelById('sonaris').note, /UNAVAILABLE/);
@@ -114,7 +120,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
   assert.equal(brandedSelectionAction('vexeno-iv').model, undefined);
   // Picker one-liners: label + how it decides + call count, one line.
   assert.equal(brandedOptionLabel(brandedModelById('vexeno-i')),
-    'Vexeno I 1.0 — Decides careful · one GPT-OSS-120B call');
+    'Vexeno I 1.0 — Decides careful · one Nemo call');
   assert.match(brandedOptionLabel(brandedModelById('vexeno-ii')), /verification.*3 calls/);
   assert.match(brandedOptionLabel(brandedModelById('vexeno-iii')), /Cluster debate.*4 calls/);
   assert.match(brandedOptionLabel(brandedModelById('vexeno-iv')), /Full orchestration.*15 calls/);
@@ -123,9 +129,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
     assert.equal(brandedModelById(id).availability, 'ready', id);
     assert.match(brandedModelById(id).afrazStep, /GROQ_API_KEY/, id);
   }
-  // Honesty: real engines named, not new models, not ChatGPT.
-  assert.match(brandedModelById('vexeno-i').note, /Same engine as Axlion Nemo 3\.3/);
-  assert.match(brandedModelById('vexeno-i').note, /not ChatGPT/);
+  assert.match(brandedModelById('vexeno-i').note, /one Axlion Nemo 3\.3 call/);
   assert.match(brandedModelById('vexeno-ii').underlyingLabel, /Qwen3\.8-27B verifies/);
   assert.match(brandedModelById('vexeno-iii').note, /argue their own decision in parallel/);
   assert.match(brandedModelById('vexeno-iv').note, /not a single bigger model/);
@@ -141,11 +145,13 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
   assert.match(picker, /vexeno-/);
 });
 
-test('every option label names the real underlying engine', () => {
+test('every option label is branded-only, no underlying engine names', () => {
   for (const m of BRANDED_MODELS) {
     assert.ok(brandedOptionLabel(m).includes(m.label));
     if (m.oneLiner) assert.ok(brandedOptionLabel(m).includes(m.oneLiner), m.id);
-    else assert.ok(brandedOptionLabel(m).includes(m.underlyingLabel), m.id);
+    else assert.ok(brandedOptionLabel(m).includes(m.role), m.id);
+    assert.doesNotMatch(brandedOptionLabel(m), /GPT-OSS|Qwen|Gemini|Groq|Wan2|Z-Image|ElevenLabs|ChatGPT/, m.id);
+    assert.doesNotMatch(m.note, /GPT-OSS|Qwen|Gemini|Groq|Wan2|Z-Image|ElevenLabs|ChatGPT/, m.id);
     assert.ok(m.note.length > 20);
   }
 });
@@ -195,7 +201,8 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.match(app, /Queue Stillmin image/);
   assert.match(app, /<h2>Grolo Vono 0\.1<\/h2>/);
   assert.match(app, /UNAVAILABLE — own voice model is not trained yet/);
-  assert.match(app, /external ElevenLabs, Daniel — not Vono/);
+  assert.match(app, /external voice — not Vono/);
+  assert.doesNotMatch(app, /GPT-OSS|Qwen3|Wan2\.1|Z-Image|ElevenLabs|ChatGPT/);
   assert.match(app, /<h2>Sonaris 0\.1<\/h2>/);
   assert.match(app, /UNAVAILABLE — music generation is not wired/);
   assert.match(app, /brandedConfig=\{status\?\.brandedModels\}/);

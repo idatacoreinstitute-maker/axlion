@@ -58,7 +58,7 @@ test('config status is names-only and names Afraz step for every gap', () => {
   assert.match(byId['grolo-vono'].afrazStep, /open-license voice dataset/);
   assert.match(byId['grolo-vono'].underlyingLabel, /Own-voice LoRA/);
   assert.equal(status.groups.find((g) => g.id === 'elevenlabs').label,
-    'ElevenLabs external voice (not Vono)');
+    'External voice (not Vono)');
   assert.equal(byId.audion.configured, true);
   assert.equal(byId.veyra.route, 'browser');
   // Vexeno tiers: I-III chat on Groq, IV orchestra needs Groq too.
@@ -92,7 +92,7 @@ test('status endpoint exposes config + branded, gated, no values', async () => {
     assert.ok(!ok.body.includes('sentinel-groq'));
     assert.ok(!ok.body.includes('test-code'));
     const data = JSON.parse(ok.body);
-    assert.equal(data.brandedModels.length, 20);
+    assert.equal(data.brandedModels.length, 22);
     assert.equal(data.stillmin.composerWired, true);
     assert.equal(data.sonaris.availability, 'unavailable');
     assert.equal(data.vono.availability, 'unavailable');

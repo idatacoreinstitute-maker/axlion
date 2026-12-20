@@ -854,8 +854,8 @@ export default function Neois({
             <h2>Neois</h2>
             <p className="muted">
               An orchestra of models that work together. Give the team one task:
-              the Lead Neoi plans, worker Neois run in parallel on real Groq
-              models, then the Lead combines the results. One plan, workers,
+              the Lead Neoi plans, worker Neois run in parallel on real chat
+              calls, then the Lead combines the results. One plan, workers,
               synthesis — hard stop, no infinite loops.
             </p>
           </div>
@@ -881,7 +881,7 @@ export default function Neois({
             {running ? 'Neois working…' : 'Run the Neois'}
           </button>
           <p className="muted small">
-            Max {MAX_NEOS_PER_RUN} Neois per run. Each Neoi call uses Groq
+            Max {MAX_NEOS_PER_RUN} Neois per run. Each Neoi call uses chat
             quota: one Lead plan call, one call per worker, one synthesis
             call. Lean prompts, staggered workers — free-tier per-minute
             limits still apply.
@@ -1029,7 +1029,7 @@ export default function Neois({
         <h2>Make your own Neoi</h2>
         <p className="muted">
           Name it, describe the specialty, and the code model (Coder,
-          GPT-OSS-120B) codes that Neoi for you. Preview it, test-run the
+          Axlion Nemo 3.3) codes that Neoi for you. Preview it, test-run the
           specialty, save it, done — it joins the team and runs its code in
           team runs.
         </p>
@@ -1065,7 +1065,7 @@ export default function Neois({
             {coding ? 'Coding your Neoi…' : 'Code my Neoi'}
           </button>
           <p className="muted small">
-            One code-model call, uses Groq quota. {NEOI_SPECIALTY_LIMIT_NOTE}
+            One code-model call, uses chat quota. {NEOI_SPECIALTY_LIMIT_NOTE}
           </p>
         </div>
         {customError && <p className="error-note">{customError}</p>}

@@ -258,7 +258,7 @@ export default function ClusterOrchestration({ ownerId }: { ownerId: string }) {
                     {(result?.actualModel || result?.elapsedMs != null) && (
                       <p className="muted small">
                         {result.actualModel &&
-                          `Answered by ${result.actualModel}${result.providerLabel ? ` via ${result.providerLabel}` : ''}`}
+                          (result.providerLabel ? 'Answered · backup route' : 'Answered')}
                         {result.elapsedMs != null &&
                           ` · ${(result.elapsedMs / 1000).toFixed(1)}s`}
                       </p>

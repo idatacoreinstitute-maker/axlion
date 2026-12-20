@@ -5,7 +5,7 @@
 // local tools and sends results back for the next round (max ~5 rounds,
 // enforced client-side). The browser never sees GROQ_API_KEY.
 import { json, parseBody, accessGate, GROQ_MODELS, CHAT_TEMPERATURE } from '../lib/shared.mjs';
-import { runProviderChain } from '../lib/providers.mjs';
+import { runProviderChain, CHAT_MODELS } from '../lib/providers.mjs';
 import { ANIMATUS_DETAIL_RULES, ANIMATUS_MAX_TOKENS, ANIMATUS_SYSTEM_PROMPT, ANIMATUS_TEMPERATURE } from '../../shared/animatusPrompt.mjs';
 import { runVexeno, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
@@ -814,9 +814,12 @@ export async function handler(event) {
   if (!body) return json(400, { error: 'Request body must be valid JSON.' });
 
   const model = body.model || GROQ_MODELS[0];
-  if (!GROQ_MODELS.includes(model)) {
+  // Nemo 3.4/3.5 (Gemini ids) are main-chat variants only;
+  // Neois/Vexeno/Dextram keep the fixed Groq order.
+  const allowedModels = (body.mode === undefined || body.mode === 'chat') ? CHAT_MODELS : GROQ_MODELS;
+  if (!allowedModels.includes(model)) {
     return json(400, {
-      error: `Unknown model "${model}". Allowed models: ${GROQ_MODELS.join(', ')}.`,
+      error: `Unknown model "${model}". Allowed models: ${allowedModels.join(', ')}.`,
     });
   }
   if (body.mode === 'neois') return handleNeois(event, body, model);
@@ -876,6 +879,7 @@ export async function handler(event) {
       model: out.model,
       provider: out.provider,
       providerLabel: out.providerLabel,
+      fallback: out.fallback,
       message,
       attempts: out.attempts,
     });

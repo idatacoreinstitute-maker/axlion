@@ -235,3 +235,30 @@ test('catalog names missing env per provider, cloudflare needs both', () => {
   assert.deepEqual(byId.cloudflare.missingEnv, ['CLOUDFLARE_ACCOUNT_ID']);
   assert.match(byId.gemini.afrazStep, /Vercel Production/);
 });
+
+test('nemo 3.4/3.5 route Gemini first with exact id, free tier', async () => {
+  for (const model of ['gemini-helium', 'gemini-4-hydrogen']) {
+    const seen = [];
+    const out = await runProviderChain({
+      env: { GROQ_API_KEY: 'x', GEMINI_API_KEY: 'y', AXLION_GEMINI_MODEL: 'gemini-custom' },
+      fetchImpl: async (url, init) => { seen.push([url, JSON.parse(init.body).model]); return ok('spark hi'); },
+      requestedModel: model, buildBody: body,
+    });
+    assert.equal(out.provider, 'gemini');
+    assert.equal(out.model, model);
+    assert.equal(out.fallback, false);
+    assert.match(seen[0][0], /googleapis/);
+    assert.equal(seen.length, 1);
+  }
+});
+
+test('nemo variant falls back honestly to strong backup when Gemini fails', async () => {
+  const out = await runProviderChain({
+    env: { GROQ_API_KEY: 'x', GEMINI_API_KEY: 'y' },
+    fetchImpl: async (url) => url.includes('googleapis') ? err(429, 'quota') : ok('backup hi'),
+    requestedModel: 'gemini-helium', buildBody: body,
+  });
+  assert.equal(out.provider, 'groq');
+  assert.equal(out.model, 'openai/gpt-oss-120b');
+  assert.equal(out.fallback, true);
+});

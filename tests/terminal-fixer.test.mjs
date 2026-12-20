@@ -19,7 +19,7 @@ test('parse fixer JSON reply', () => {
 });
 test('UI requires approval before run', () => {
   const app = readFileSync(new URL('../src/LinuxApp.tsx', import.meta.url), 'utf8');
-  assert.match(app, /Fix with GPT-OSS-20B/);
+  assert.match(app, /Fix with Axlion Spark 3\.1/);
   assert.match(app, /Run it/);
   assert.match(app, /blockedFixerCommand/);
 });

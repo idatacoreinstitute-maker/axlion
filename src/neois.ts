@@ -25,9 +25,9 @@ export type NeoiModel =
   | 'grolo';
 
 export const NEOI_MODEL_OPTIONS: { value: NeoiModel; label: string }[] = [
-  { value: 'qwen/qwen3.8-27b', label: 'Qwen3.8-27B (Groq)' },
-  { value: 'openai/gpt-oss-120b', label: 'GPT-OSS-120B (Groq)' },
-  { value: 'openai/gpt-oss-20b', label: 'GPT-OSS-20B (Groq)' },
+  { value: 'qwen/qwen3.8-27b', label: 'Axlion Dextram 3.2' },
+  { value: 'openai/gpt-oss-120b', label: 'Axlion Nemo 3.3' },
+  { value: 'openai/gpt-oss-20b', label: 'Axlion Spark 3.1' },
   { value: 'animatus', label: 'Animatus (specialist)' },
   { value: 'grolo', label: 'Grolo (specialist)' },
 ];
@@ -152,7 +152,7 @@ export const NEOIS_EMPTY_NOTE =
   'No Neois yet. Create your first Neoi and build up slowly — maximum 12 Neois.';
 export const NEOIS_MAX_NOTE = 'Maximum 12 Neois. Delete one before creating another.';
 export const NEOIS_QUOTA_NOTE =
-  'Each Neoi call uses Groq quota: one Lead plan call, one call per worker Neoi, and one Lead synthesis call. Lean prompts only, workers staggered, free-tier per-minute limits still apply. One plan, then workers, then synthesis — hard stop, no infinite loops.';
+  'Each Neoi call uses chat quota: one Lead plan call, one call per worker Neoi, and one Lead synthesis call. Lean prompts only, workers staggered, free-tier per-minute limits still apply. One plan, then workers, then synthesis — hard stop, no infinite loops.';
 
 /** Lean-call input caps (chars). Qwen free tier allows 7000 input
  *  tokens/minute; every Neoi prompt is kept far under that (~chars/4). */

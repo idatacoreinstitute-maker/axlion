@@ -1142,7 +1142,7 @@ export default function LinuxApp({
           </pre>
           <div className="field-row">
             <button type="button" className="ghost-button" disabled={fixerBusy || state !== 'running'} onClick={() => void askFixer()}>
-              {fixerBusy ? 'GPT-OSS-20B thinking…' : '🤖 Fix with GPT-OSS-20B'}
+              {fixerBusy ? 'Axlion Spark 3.1 thinking…' : '🤖 Fix with Axlion Spark 3.1'}
             </button>
             {fixerNote && <span className="muted small">{fixerNote}</span>}
           </div>

@@ -74,22 +74,22 @@ export function configStatus(env = process.env) {
   const groups = [
     group('gate', 'Security gate', Boolean(c.accessCode),
       c.accessCode ? [] : ['AXLION_ACCESS_CODE'], pasteStep(['AXLION_ACCESS_CODE'])),
-    group('groq', 'Groq chat (primary)', Boolean(c.groqApiKey),
+    group('groq', 'Primary chat route', Boolean(c.groqApiKey),
       c.groqApiKey ? [] : ['GROQ_API_KEY'], pasteStep(['GROQ_API_KEY'])),
     // Chat works on ANY configured provider: Groq primary, then the
     // free alt chain. This group is the honest fallback state — when
     // no alt key is set, Groq quota-out means chat is down, and the
     // step names the exact env vars that fix it.
-    group('ai-fallback', 'Alt AI providers (Groq fallback)',
+    group('ai-fallback', 'Backup chat routes',
       c.aiProviders.some((p) => p.id !== 'groq'),
       c.aiProviders.some((p) => p.id !== 'groq') ? []
         : ['GEMINI_API_KEY (or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY)'],
       'Afraz step: paste ONE free fallback key in Vercel Production env, then redeploy. '
-      + 'First choice GEMINI_API_KEY (Google AI Studio, no card). Alternatives: '
+      + 'First choice GEMINI_API_KEY (no card). Alternatives: '
       + 'CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, OPENROUTER_API_KEY, SAMBANOVA_API_KEY. '
-      + 'Until one is set, Groq running out means chat stops — there is nothing to fall back to.',
+      + 'Until one is set, the primary route running out means chat stops — there is nothing to fall back to.',
       { providers: c.aiProviderCatalog }),
-    group('elevenlabs', 'ElevenLabs external voice (not Vono)', Boolean(c.elevenLabsApiKey),
+    group('elevenlabs', 'External voice (not Vono)', Boolean(c.elevenLabsApiKey),
       c.elevenLabsApiKey ? [] : ['ELEVENLABS_API_KEY'], pasteStep(['ELEVENLABS_API_KEY'])),
     group('kaggle', 'Kaggle GPU (Grolo/Stillmin)', c.kaggleReady,
       c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)'],
@@ -143,8 +143,11 @@ export function configStatus(env = process.env) {
 }
 
 const anyAiProvider = (c) => (c.aiProviders.length ? [] : ['GROQ_API_KEY (or a free alt key: GEMINI_API_KEY / OPENROUTER_API_KEY / SAMBANOVA_API_KEY)']);
+const geminiKey = (c) => (c.aiProviders.some((p) => p.id === 'gemini') ? [] : ['GEMINI_API_KEY']);
 const BRAND_REQUIREMENTS = {
   chat: anyAiProvider,
+  'axlion-nemo-3-5': geminiKey,
+  'axlion-nemo-3-4': geminiKey,
   'grolo-formian-2-0': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   'grolo-stillmin': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   // Grolo Vono is unavailable own-voice LoRA training; no env var

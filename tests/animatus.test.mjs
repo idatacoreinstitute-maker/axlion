@@ -324,7 +324,7 @@ test('dedicated motion model: Starry Night swirls actually move, no text LLM', a
   const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
   assert.match(ui, /generateMotionScene\(description, ownerId\)/);
   assert.match(ui, /ANIMATUS_MOTION_STYLES\.map/);
-  assert.match(ui, /no Qwen\/text model used/);
+  assert.match(ui, /no text model used/);
 });
 
 test('digital hand: trained dynamics, pen strokes, pressure/speed, tremor, boil', async () => {

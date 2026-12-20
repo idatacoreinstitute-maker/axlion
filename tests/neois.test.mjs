@@ -130,7 +130,7 @@ test('planTeamRun caps at 6, picks Qwen Lead, honest errors', () => {
   assert.equal(plan.capped, true);
   assert.equal(plan.workers.length + 1, MAX_NEOS_PER_RUN);
   assert.equal(plan.lead.name, 'Neoi3');
-  assert.match(plan.quotaNote, /uses Groq quota/);
+  assert.match(plan.quotaNote, /uses chat quota/);
   assert.match(plan.quotaNote, /no infinite loops/);
 
   assert.match(planTeamRun('  ', many).error, /Give the Neois a task/);

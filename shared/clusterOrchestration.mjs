@@ -12,9 +12,9 @@ export const CLUSTER_COLS = 5;
 export const CLUSTER_SLOT_COUNT = CLUSTER_ROWS * CLUSTER_COLS;
 
 export const CLUSTER_TEXT_MODELS = [
-  { value: 'qwen/qwen3.8-27b', label: 'Qwen3.8-27B' },
-  { value: 'openai/gpt-oss-120b', label: 'GPT-OSS-120B' },
-  { value: 'openai/gpt-oss-20b', label: 'GPT-OSS-20B' },
+  { value: 'qwen/qwen3.8-27b', label: 'Axlion Dextram 3.2' },
+  { value: 'openai/gpt-oss-120b', label: 'Axlion Nemo 3.3' },
+  { value: 'openai/gpt-oss-20b', label: 'Axlion Spark 3.1' },
 ];
 export const CLUSTER_MODEL_VALUES = CLUSTER_TEXT_MODELS.map((m) => m.value);
 
@@ -48,7 +48,7 @@ export const CLUSTER_CAPS = {
 
 export const CLUSTER_HONEST_NOTE =
   '15 slots, 3 real text models: slots are orchestration lanes that reuse ' +
-  'Qwen3.8-27B, GPT-OSS-120B and GPT-OSS-20B. Off slots make no call. ' +
+  'Axlion Dextram 3.2, Axlion Nemo 3.3 and Axlion Spark 3.1. Off slots make no call. ' +
   'SmolLM2 is not wired, Grolo makes video and Animatus makes canvas ' +
   'animation, so none of them are text slots here.';
 

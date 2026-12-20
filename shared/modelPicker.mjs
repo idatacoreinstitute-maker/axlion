@@ -1,7 +1,13 @@
 // Branded Axlion model picker catalog.
 //
 // Exact display names (Afraz correction 2026-12-16):
-//   Chat:    Axlion Spark 3.1, Axlion Nemo 3.3, Axlion Dextram 3.2
+//   Chat:    Axlion Spark 3.1, Axlion Nemo 3.3,
+//            Axlion Nemo 3.4, Axlion Nemo 3.5,
+//            Axlion Dextram 3.2
+//   Names (Afraz 2026-12-19): user-facing labels/roles/notes are
+//            branded names ONLY — no underlying engine names in UI.
+//            `underlying`/`underlyingLabel` stay honest in code and
+//            gated /api/status for verification, never rendered.
 //   Create:  Grolo Macher 1.0 (video default — NOT MiniCAD),
 //            Grolo Formian 2.0 (legacy video), Grolo Stillmin 1.0
 //            (images), Grolo Vono 0.1 (voice), Animatus 2.1 (animation)
@@ -41,37 +47,61 @@ export const BRANDED_MODELS = [
     id: 'axlion-spark-3-1',
     label: 'Axlion Spark 3.1', version: '3.1',
     kind: 'chat',
-    role: 'GPT everyday',
+    role: 'Everyday chat',
     underlying: 'openai/gpt-oss-20b',
     underlyingLabel: 'GPT-OSS-20B via Groq',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Axlion Spark 3.1 is the everyday GPT: the open GPT-OSS-20B model on Groq for fast daily chat — not ChatGPT and not an OpenAI API model.',
+    note: 'Axlion Spark 3.1 is the everyday chat model for fast daily chat with tools.',
   },
   {
     id: 'axlion-nemo',
     label: 'Axlion Nemo 3.3', version: '3.3',
     kind: 'chat',
-    role: 'GPT strongest · tier above Axlion Spark 3.1',
+    role: 'Strongest chat · tier above Axlion Spark 3.1',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B via Groq',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Axlion Nemo 3.3 is one tier above Axlion Spark 3.1 and the strongest GPT route in Axlion: the open GPT-OSS-120B model on Groq for heavier reasoning — not ChatGPT, not an OpenAI API model, and not a new foundation model. Axlion Dextram 3.2 (Qwen) stays the coder.',
+    note: 'Axlion Nemo 3.3 is one tier above Axlion Spark 3.1, the strongest chat route in Axlion for heavier reasoning. Axlion Dextram 3.2 stays the coder.',
+  },
+  {
+    id: 'axlion-nemo-3-4',
+    label: 'Axlion Nemo 3.4', version: '3.4',
+    kind: 'chat',
+    role: 'Strong chat · tier above Spark',
+    underlying: 'gemini-4-hydrogen',
+    underlyingLabel: 'Gemini 4 Hydrogen (gemini-4-hydrogen) via Gemini API, free tier',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GEMINI_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Axlion Nemo 3.4 is a strong Nemo variant for heavier reasoning and chat with tools, one tier above Spark, free tier. If it is unavailable the backup route answers instead and the reply says so.',
+  },
+  {
+    id: 'axlion-nemo-3-5',
+    label: 'Axlion Nemo 3.5', version: '3.5',
+    kind: 'chat',
+    role: 'Strong chat · tier above Spark',
+    underlying: 'gemini-helium',
+    underlyingLabel: 'Gemini Helium (gemini-helium) via Gemini API, free tier',
+    route: 'comms',
+    availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GEMINI_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Axlion Nemo 3.5 is a strong Nemo variant for heavier reasoning and chat with tools, one tier above Spark, free tier. If it is unavailable the backup route answers instead and the reply says so.',
   },
   {
     id: 'axlion-dextram-3-2',
     label: 'Axlion Dextram 3.2', version: '3.2',
     kind: 'chat',
-    role: 'Qwen coder',
+    role: 'Coder',
     underlying: 'qwen/qwen3.8-27b',
     underlyingLabel: 'Qwen3.8-27B via Groq',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Axlion Dextram 3.2 is the Qwen coder: Qwen3.8-27B on Groq, the default chat + tools + code model.',
+    note: 'Axlion Dextram 3.2 is the coder: the default chat + tools + code model.',
   },
   {
     id: 'grolo-macher-1-0',
@@ -95,7 +125,7 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy.',
-    note: 'Grolo Formian 2.0 is legacy video (Macher 1.0 is default), not MiniCAD and not chat: Wan2.1-T2V-14B on Kaggle, max 20s. Picking it opens the Grolo composer in Model Cluster. MiniCAD is Sculptor 1.5.',
+    note: 'Grolo Formian 2.0 is legacy video (Macher 1.0 is default), not MiniCAD and not chat, max 20s. Picking it opens the Grolo composer in Model Cluster. MiniCAD is Sculptor 1.5.',
   },
   {
     id: 'grolo-stillmin',
@@ -106,8 +136,8 @@ export const BRANDED_MODELS = [
     underlyingLabel: 'Z-Image-Turbo on Kaggle T4 (smoke verified)',
     route: 'cluster',
     availability: 'ready',
-    afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy. First composer submit is the live verification (smoke notebook already verified).',
-    note: 'Grolo Stillmin 1.0 is images: Z-Image-Turbo on Kaggle T4 (bf16, smoke verified 832x480). Picking it opens the Stillmin composer in Model Cluster: prompt in, queued Kaggle job, finished PNG back. Cold runs take minutes (model download/load), not seconds.',
+    afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy. First composer submit is the live verification.',
+    note: 'Grolo Stillmin 1.0 is images. Picking it opens the Stillmin composer in Model Cluster: prompt in, queued job, finished PNG back. Cold runs take minutes, not seconds.',
   },
   {
     id: 'grolo-vono',
@@ -118,8 +148,8 @@ export const BRANDED_MODELS = [
     underlyingLabel: 'Own-voice LoRA on open-license audio · UNAVAILABLE — not trained yet',
     route: 'cluster',
     availability: 'unavailable',
-    afrazStep: 'Afraz step: approve the open-license voice dataset + Vono LoRA training plan and a GPU training block. No env var makes Vono work yet; ELEVENLABS_API_KEY only enables the external ElevenLabs voice route, which is not Vono.',
-    note: 'Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA to be trained on open-license audio. It is UNAVAILABLE — not trained or wired yet, and it does not fake a voice. ElevenLabs Daniel is the external voice route used today for spoken replies and Grolo character dialogue; ElevenLabs is not Vono. Picking Vono opens its panel in Model Cluster.',
+    afrazStep: 'Afraz step: approve the open-license voice dataset + Vono LoRA training plan and a GPU training block. No env var makes Vono work yet; ELEVENLABS_API_KEY only enables the external voice route, which is not Vono.',
+    note: 'Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA to be trained on open-license audio. It is UNAVAILABLE — not trained or wired yet, and it does not fake a voice. An external voice route is used today for spoken replies and Grolo character dialogue; that external voice is not Vono. Picking Vono opens its panel in Model Cluster.',
   },
   {
     id: 'animatus-2-1',
@@ -197,40 +227,40 @@ export const BRANDED_MODELS = [
     id: 'vexeno-i',
     label: 'Vexeno I 1.0', version: '1.0',
     kind: 'chat',
-    role: 'Decides · careful 120B',
-    oneLiner: 'Decides careful · one GPT-OSS-120B call',
+    role: 'Decides · careful',
+    oneLiner: 'Decides careful · one Nemo call',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B via Groq, careful decision prompt',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno I 1.0 decides careful: one GPT-OSS-120B call on Groq with a careful decision prompt (options, main risk, one decision, next action). Same engine as Axlion Nemo 3.3, not a new model and not ChatGPT. Decision only, no Axlion tools.',
+    note: 'Vexeno I 1.0 decides careful: one Axlion Nemo 3.3 call with a careful decision prompt (options, main risk, one decision, next action). Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-ii',
     label: 'Vexeno II 1.0', version: '1.0',
     kind: 'chat',
     role: 'Decides · verification',
-    oneLiner: 'Decides + verification · 120B → Qwen checks → 120B final (3 calls)',
+    oneLiner: 'Decides + verification · Nemo → Dextram checks → Nemo final (3 calls)',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B decides, Qwen3.8-27B verifies, GPT-OSS-120B finals, via Groq',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno II 1.0 decides with verification: GPT-OSS-120B drafts the decision, Qwen3.8-27B checks it for wrong facts, missed options and risks, then GPT-OSS-120B gives the corrected final. 3 real calls on Groq, not a new model. Decision only, no Axlion tools.',
+    note: 'Vexeno II 1.0 decides with verification: Axlion Nemo 3.3 drafts the decision, Axlion Dextram 3.2 checks it for wrong facts, missed options and risks, then Nemo gives the corrected final. 3 real calls. Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-iii',
     label: 'Vexeno III 1.0', version: '1.0',
     kind: 'chat',
     role: 'Decides · cluster debate',
-    oneLiner: 'Cluster debate · 120B vs Qwen vs 20B, 120B judges (4 calls)',
+    oneLiner: 'Cluster debate · Nemo vs Dextram vs Spark, Nemo judges (4 calls)',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B + Qwen3.8-27B + GPT-OSS-20B debate, GPT-OSS-120B judges, via Groq',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno III 1.0 is a cluster debate: GPT-OSS-120B, Qwen3.8-27B and GPT-OSS-20B each argue their own decision in parallel, then GPT-OSS-120B judges one winner. 4 real calls on Groq, not a new model and not ChatGPT. Decision only, no Axlion tools.',
+    note: 'Vexeno III 1.0 is a cluster debate: Axlion Nemo 3.3, Axlion Dextram 3.2 and Axlion Spark 3.1 each argue their own decision in parallel, then Nemo judges one winner. 4 real calls. Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-iv',
@@ -247,27 +277,27 @@ export const BRANDED_MODELS = [
   },
   {
     id: 'dextram-forge', label: 'Dextram Forge 3.2', version: '3.2', kind: 'chat',
-    role: 'Codes · self-check + fix', oneLiner: 'Codes + self-check + fix · Qwen ×3 calls',
+    role: 'Codes · self-check + fix', oneLiner: 'Codes + self-check + fix · Dextram ×3 calls',
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B via Groq, draft/check/fix passes',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Dextram Forge 3.2 is an effort preset on Axlion Dextram 3.2 engine (Qwen3.8-27B): draft, static self-check, fix. 3 calls, not a new model, and the check is not a test run.',
+    note: 'Dextram Forge 3.2 is an effort preset on Axlion Dextram 3.2: draft, static self-check, fix. 3 calls, and the check is not a test run.',
   },
   {
     id: 'dextram-ship', label: 'Dextram Ship 3.2', version: '3.2', kind: 'chat',
-    role: 'Codes · forge + deploy plan', oneLiner: 'Forge + deploy plan · Qwen ×4 calls, approval-gated',
+    role: 'Codes · forge + deploy plan', oneLiner: 'Forge + deploy plan · Dextram ×4 calls, approval-gated',
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B via Groq + approval-gated deploy planner',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy. Deploy itself needs Afraz approval of exact target + URL.',
-    note: 'Dextram Ship 3.2 is Forge plus a deploy plan (secret scan, free target, approval question, verify-live). 4 Qwen calls. It never deploys by itself and never claims deployed.',
+    note: 'Dextram Ship 3.2 is Forge plus a deploy plan (secret scan, free target, approval question, verify-live). 4 Dextram calls. It never deploys by itself and never claims deployed.',
   },
   {
     id: 'dextram-deep', label: 'Dextram Deep 3.2', version: '3.2', kind: 'chat',
-    role: 'Codes · cluster review', oneLiner: 'Cluster coding · Qwen → 120B review → Qwen patch + gate (4 calls)',
+    role: 'Codes · cluster review', oneLiner: 'Cluster coding · Dextram → Nemo review → Dextram patch + gate (4 calls)',
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B drafts/patches, GPT-OSS-120B reviews, via Groq',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Dextram Deep 3.2 is cluster coding: Qwen drafts, GPT-OSS-120B reviews architecture, Qwen patches and gates. 4 calls on existing engines, not a bigger coder model.',
+    note: 'Dextram Deep 3.2 is cluster coding: Dextram drafts, Axlion Nemo 3.3 reviews architecture, Dextram patches and gates. 4 calls.',
   },
 ];
 
@@ -283,6 +313,8 @@ export const BRANDED_MODEL_IDS = BRANDED_MODELS.map((m) => m.id);
 export const LEGACY_BRANDED_MODEL_IDS = {
   spark: 'axlion-spark-3-1',
   'spark-3-1': 'axlion-spark-3-1',
+  helium: 'axlion-nemo-3-5', 'spark-helium': 'axlion-nemo-3-5', 'nemo-helium': 'axlion-nemo-3-5',
+  hydrogen: 'axlion-nemo-3-4', 'spark-hydrogen': 'axlion-nemo-3-4', 'nemo-hydrogen': 'axlion-nemo-3-4',
   nemo: 'axlion-nemo',
   gpt: 'axlion-nemo',
   gravon: 'axlion-nemo',
@@ -344,5 +376,7 @@ export function brandedOptionLabel(entry) {
   // Vexeno tiers carry a picker one-liner: label + how it decides +
   // call count, one line, no engine essay.
   if (entry.oneLiner) return `${entry.label} — ${entry.oneLiner}`;
-  return `${entry.label} — ${entry.role} · ${entry.underlyingLabel}`;
+  // Branded names only in UI (Afraz 2026-12-19): underlyingLabel is
+  // code/status honesty, never rendered in the picker.
+  return `${entry.label} — ${entry.role}`;
 }

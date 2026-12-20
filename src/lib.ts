@@ -19,6 +19,10 @@ export const GROQ_MODELS = [
   'openai/gpt-oss-20b',
 ] as const;
 export type GroqModel = (typeof GROQ_MODELS)[number];
+// Nemo variants: exact Gemini ids (free tier), main chat only.
+export const GEMINI_NEMO_MODELS = ['gemini-helium', 'gemini-4-hydrogen'] as const;
+export const CHAT_MODELS = [...GROQ_MODELS, ...GEMINI_NEMO_MODELS] as const;
+export type ChatModel = (typeof CHAT_MODELS)[number];
 
 export const GROLO_MAX_DURATION_SECONDS = 20;
 export const GROLO_LENGTHS = [5, 10, 15, 20] as const;
@@ -124,7 +128,7 @@ export interface GroloJob {
 }
 
 export interface Preferences {
-  model: GroqModel;
+  model: ChatModel;
   /** Branded picker selection (shared/modelPicker.mjs). Chat brands
    * keep `model` in sync; app brands leave the last chat model. */
   brandedModel?: string;

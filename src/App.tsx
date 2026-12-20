@@ -31,6 +31,7 @@ import {
   altaTriggerSite,
   BROWSER_VIEWPORT,
   GROQ_MODELS,
+  CHAT_MODELS,
   GROLO_LENGTHS,
   GROLO_MAX_DURATION_SECONDS,
   GROLO_OVER_LIMIT_MESSAGE,
@@ -68,7 +69,7 @@ import {
   type Chat,
   type DisplayMessage,
   type GroloJob,
-  type GroqModel,
+  type ChatModel,
   type Preferences,
   type StatusResponse,
   type ToolCall,
@@ -214,6 +215,7 @@ interface ChatFunctionResponse {
   model: string;
   provider?: string;
   providerLabel?: string;
+  fallback?: boolean;
   message: { role: string; content: string | null; tool_calls?: ToolCall[] };
   vexeno?: { tier: string; label: string; callsMade: number; degraded: string };
   dextram?: { tier: string; label: string; callsMade: number; degraded: string };
@@ -347,7 +349,7 @@ export default function App() {
   );
   const [groloError, setGroloError] = useState<string | null>(null);
   const [groloPreview240, setGroloPreview240] = useState(true);
-  // Grolo Stillmin image composer (Z-Image-Turbo on Kaggle)
+  // Grolo Stillmin image composer
   const [stillminPrompt, setStillminPrompt] = useState('');
   const [stillminSize, setStillminSize] = useState('832x480');
   const [stillminSeed, setStillminSeed] = useState(42);
@@ -749,7 +751,7 @@ export default function App() {
   function selectBrandedModel(id: string) {
     const action = brandedSelectionAction(id);
     if (action.type === 'chat') {
-      setPrefs({ ...prefsRef.current, brandedModel: action.id, model: action.model as GroqModel });
+      setPrefs({ ...prefsRef.current, brandedModel: action.id, model: action.model as ChatModel });
     } else {
       setPrefs({ ...prefsRef.current, brandedModel: action.id });
       // Vexeno IV = full orchestration: Model Cluster opens on the
@@ -2498,9 +2500,9 @@ export default function App() {
         if (typeof args.spokenReplies === 'boolean') next.spokenReplies = args.spokenReplies;
         if (
           typeof args.model === 'string' &&
-          (GROQ_MODELS as readonly string[]).includes(args.model)
+          (CHAT_MODELS as readonly string[]).includes(args.model)
         ) {
-          next.model = args.model as GroqModel;
+          next.model = args.model as ChatModel;
           next.brandedModel = brandForChatModel(next.model);
         }
         setPrefs(next);
@@ -2624,7 +2626,7 @@ export default function App() {
         });
         const reply = (data.message.content ?? '').trim() || '(Dextram returned empty code.)';
         persist({ ...chat, messages: [...chat.messages, { id: uid(), role: 'assistant', content: reply,
-          providerLabel: data.dextram ? `${data.dextram.label} · ${data.dextram.callsMade} calls · ${data.model}` : undefined }],
+          providerLabel: data.dextram ? `${data.dextram.label} · ${data.dextram.callsMade} calls` : undefined }],
           api: [...chat.api, { role: 'assistant', content: reply }] });
         if (prefsRef.current.spokenReplies) void speak(reply);
         return;
@@ -2640,7 +2642,7 @@ export default function App() {
           messages: [...chat.messages, {
             id: uid(), role: 'assistant', content: reply,
             providerLabel: data.vexeno
-              ? `${data.vexeno.label} · ${data.vexeno.callsMade} call${data.vexeno.callsMade === 1 ? '' : 's'} · ${data.model}`
+              ? `${data.vexeno.label} · ${data.vexeno.callsMade} call${data.vexeno.callsMade === 1 ? '' : 's'}`
               : undefined,
           }],
           api: [...chat.api, { role: 'assistant', content: reply }],
@@ -2660,7 +2662,7 @@ export default function App() {
           const reply = (message.content ?? '').trim() || '(The model returned an empty reply.)';
           persist({
             ...chat,
-            messages: [...chat.messages, { id: uid(), role: 'assistant', content: reply, providerLabel: data.provider && data.provider !== 'groq' ? `${data.providerLabel ?? data.provider} · ${data.model}` : undefined }],
+            messages: [...chat.messages, { id: uid(), role: 'assistant', content: reply, providerLabel: data.fallback ? 'backup route answered' : undefined }],
             api: [...chat.api, { role: 'assistant', content: reply }],
           });
           if (prefsRef.current.spokenReplies) void speak(reply);
@@ -2772,48 +2774,58 @@ export default function App() {
 
   const clusterNodes = [
     {
-      name: 'Axlion Dextram 3.2 · Qwen3.8-27B',
-      role: 'Chat + tools · Groq',
-      model: 'qwen/qwen3.8-27b',
+      name: 'Axlion Dextram 3.2',
+      role: 'Coder · chat + tools',
+      model: 'Chat + tools',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
       note: status?.secrets.GROQ_API_KEY
         ? 'Ready via the chat function.'
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'Axlion Nemo 3.3 · GPT-OSS-120B',
-      role: 'Chat + tools · Groq',
-      model: 'openai/gpt-oss-120b',
+      name: 'Axlion Nemo 3.3',
+      role: 'Strongest chat + tools',
+      model: 'Chat + tools',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
       note: status?.secrets.GROQ_API_KEY
         ? 'Ready via the chat function.'
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'Axlion Spark 3.1 · GPT-OSS-20B',
-      role: 'Chat + tools · Groq',
-      model: 'openai/gpt-oss-20b',
+      name: 'Axlion Spark 3.1',
+      role: 'Everyday chat + tools',
+      model: 'Chat + tools',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
       note: status?.secrets.GROQ_API_KEY
         ? 'Ready via the chat function.'
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'SmolLM2-360M',
-      role: 'Local fallback · q4 · WebGPU/WASM',
-      model: 'local',
-      badge: <span className="badge badge-unknown">not wired yet</span>,
-      note: 'Planned in-browser fallback. Not downloaded or running in this build — nothing is faked.',
+      name: 'Axlion Nemo 3.4',
+      role: 'Strong chat · tier above Spark',
+      model: 'Chat + tools · free tier',
+      badge: secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY'),
+      note: status?.secrets.GEMINI_API_KEY
+        ? 'Ready via the chat function.'
+        : 'Needs GEMINI_API_KEY set in the host env (Vercel/Netlify).',
+    },
+    {
+      name: 'Axlion Nemo 3.5',
+      role: 'Strong chat · tier above Spark',
+      model: 'Chat + tools · free tier',
+      badge: secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY'),
+      note: status?.secrets.GEMINI_API_KEY
+        ? 'Ready via the chat function.'
+        : 'Needs GEMINI_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
       name: 'Grolo Macher 1.0',
-      role: 'Video Generation · Kaggle T4 x2 · max 20s',
-      model: 'Wan2.1-T2V-14B',
+      role: 'Video generation · max 20s',
+      model: 'Video',
       badge: secretBadge(status?.secrets.kaggleReady, 'KAGGLE_API_TOKEN'),
       note:
-        'Dense Wan2.1-T2V-14B, INT4/NF4, fp16. Wired: Axlion pulls idatacore/grolov2-ipynb, ' +
-        'injects your prompt/length/dialogue, generates the character voice with ElevenLabs ' +
-        'server-side, pushes a private Kaggle GPU run, and polls for the finished clip.',
+        'Wired: Axlion queues a private GPU run with your prompt/length/dialogue, ' +
+        'generates the character voice server-side, and polls for the finished clip.',
     },
     {
       name: 'Animatus 2.1',
@@ -2821,7 +2833,7 @@ export default function App() {
       model: 'scene spec + paint studio',
       badge: <span className="badge badge-ok">ready in-browser</span>,
       note:
-        'Grolo sibling: code/canvas animation rendered instantly, no Kaggle queue. ' +
+        'Grolo sibling: code/canvas animation rendered instantly, no GPU queue. ' +
         'AI scene specs, paint studio, editing workstation, and AI self-animation: ' +
         'a visible cursor paints frame by frame with tweening, blur, speed and easing ' +
         'when code motion looks flat or choppy.',
@@ -2874,7 +2886,7 @@ export default function App() {
             <section className="panel">
               <h2>Branded models — route + config</h2>
               <p className="muted">
-                Every brand names its real engine and route. Config is names-only from
+                Every brand, its role and route. Config is names-only from
                 /api/status; secrets stay server-side. Missing config names Afraz's step.
               </p>
               {!status?.brandedModels && <p className="muted">Checking config… (Refresh status above)</p>}
@@ -2887,7 +2899,7 @@ export default function App() {
                         {m.availability === 'unavailable' ? 'UNAVAILABLE' : m.configured ? 'configured' : 'missing config'}
                       </span>
                     </div>
-                    <p className="muted small">{m.role} · route: {m.route} · {m.underlyingLabel}</p>
+                    <p className="muted small">{m.role} · route: {m.route}</p>
                     {m.missingEnv.length > 0 && <p className="error-note">Missing: {m.missingEnv.join(', ')}</p>}
                     {m.afrazStep && <p className="muted small">{m.afrazStep}</p>}
                   </li>
@@ -2910,8 +2922,8 @@ export default function App() {
             <section className="panel">
               <h2>Grolo Macher 1.0</h2>
               <p className="muted">
-                Dense Wan2.1-T2V-14B, INT4/NF4, fp16 (~14GB), queued on Kaggle T4 x2 — not
-                in-browser, not a trained LoRA. 4 steps, guidance 1.0, stitched 81-frame
+                Grolo Macher 1.0, queued on GPU — not in-browser, not a trained LoRA.
+                4 steps, guidance 1.0, stitched 81-frame
                 segments, raw 832x480/16fps, finished 720x480/24fps. It is slow: ~35 min GPU
                 per segment, so a 10s clip takes ~80 min. Clips are limited to 20 seconds for now.
               </p>
@@ -2924,7 +2936,7 @@ export default function App() {
               </p>
               <p className="muted">
                 Audio: speech is the character in the scene, in character — there is NO narrator.
-                ElevenLabs only (Daniel, eleven_turbo_v2_5), server-side. Animal sounds and
+                External voice only, server-side — not Vono. Animal sounds and
                 ambience come from real open-license recordings with attribution recorded, never
                 synthesized. Final mix is mono AAC 24kHz, channels=1, ambience ducked under speech.
               </p>
@@ -3083,7 +3095,7 @@ export default function App() {
             <section className="panel">
               <h2>Grolo Stillmin 1.0</h2>
               <p className="muted">
-                Images: Z-Image-Turbo bf16 on Kaggle T4 (smoke verified 832x480,
+                Images: Grolo Stillmin 1.0 on GPU (smoke verified 832x480,
                 gen ~133s, cold total ~7 min with model load). Queue a prompt;
                 the finished PNG comes back here. No fake instant image.
               </p>
@@ -3127,9 +3139,9 @@ export default function App() {
               <p className="muted">
                 Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA to be
                 trained on open-license audio. No Vono voice is wired, and
-                nothing here fakes one. ElevenLabs Daniel is the external
+                nothing here fakes one. An external voice is the
                 voice route used today for spoken replies and Grolo character
-                dialogue — ElevenLabs is not Vono.
+                dialogue — that external voice is not Vono.
               </p>
               <p className="muted small">
                 Afraz step: approve the open-license voice dataset + Vono LoRA
@@ -3835,11 +3847,10 @@ export default function App() {
                 {secretBadge(status?.secrets.KAGGLE_KEY, 'KAGGLE_KEY')}
               </div>
               <p className="muted small">
-                Chat fallback chain: Groq → Gemini → Cloudflare Workers AI → OpenRouter (free) →
-                SambaNova → Mistral → Cerebras. Only providers with a key set are tried, so one free
-                alt key is the whole setup. {status?.aiProviders?.some((p) => p.id !== 'groq')
-                  ? `Fallback ready: ${status.aiProviders.filter((p) => p.id !== 'groq').map((p) => p.label).join(' → ')}.`
-                  : 'No alt provider key is set yet — if Groq runs out, chat stops. Paste GEMINI_API_KEY (Google AI Studio, no card) in Vercel Production env, then redeploy.'}
+                Chat fallback chain: primary route, then free backup routes. Only routes with a key set are tried, so one free
+                backup key is the whole setup. {status?.aiProviders?.some((p) => p.id !== 'groq')
+                  ? 'Backup route ready.' 
+                  : 'No backup key is set yet — if the primary route runs out, chat stops. Paste GEMINI_API_KEY (no card) in Vercel Production env, then redeploy.'}
               </p>
               <p className="muted small">
                 Add missing secrets in the host environment variables (Vercel Project settings or Netlify Site settings), then
@@ -3860,7 +3871,7 @@ export default function App() {
                   checked={prefs.spokenReplies}
                   onChange={(e) => setPrefs({ ...prefs, spokenReplies: e.target.checked })}
                 />
-                Speak replies aloud (external ElevenLabs, Daniel — not Vono)
+                Speak replies aloud (external voice — not Vono)
               </label>
               <label className="check-field">
                 <input
@@ -4453,7 +4464,7 @@ export default function App() {
                   )}
                   {status && status.aiProviders?.length === 1 && status.aiProviders[0].id === 'groq' && (
                     <p className="honest-note">
-                      Groq only — no alt provider key set, so Groq quota-out stops chat. Add GEMINI_API_KEY (free, Google AI Studio) in Vercel Production env and redeploy to arm the fallback.
+                      Primary route only — no backup key set, so quota-out stops chat. Add GEMINI_API_KEY (free) in Vercel Production env and redeploy to arm the fallback.
                     </p>
                   )}
                 </div>
@@ -4504,7 +4515,7 @@ export default function App() {
                       <div className="message-main">
                         <div className="bubble">
                           {m.content}
-                          {m.providerLabel && <div className="provider-label">via {m.providerLabel} (Groq fallback)</div>}
+                          {m.providerLabel && <div className="provider-label">{m.providerLabel}</div>}
                         </div>
                         <div className="message-actions">
                           <button
@@ -4588,7 +4599,7 @@ export default function App() {
                   placeholder="Message Axlion…"
                   rows={1}
                 />
-                <label className="speak-toggle" title="Speak replies aloud (external ElevenLabs, Daniel — not Vono)">
+                <label className="speak-toggle" title="Speak replies aloud (external voice — not Vono)">
                   <input
                     type="checkbox"
                     checked={prefs.spokenReplies}
