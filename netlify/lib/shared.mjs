@@ -9,6 +9,12 @@ export const GROQ_MODELS = [
   'openai/gpt-oss-20b',
 ];
 
+// Main chat sampling (Afraz, 2026-12-19): 0.6 = obedient + creative.
+// Low enough to follow instructions exactly, high enough to invent
+// inside them. Specialty paths (cluster argue, self-heal, split-compute)
+// keep their own temperatures on purpose.
+export const CHAT_TEMPERATURE = 0.6;
+
 export const ELEVENLABS_VOICE_ID = 'onwK4e9ZLuTAKqWW03F9'; // Daniel
 export const ELEVENLABS_MODEL_ID = 'eleven_turbo_v2_5';
 

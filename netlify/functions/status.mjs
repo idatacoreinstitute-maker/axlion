@@ -4,7 +4,7 @@
 // sweep): even yes/no secret presence is not public information. The
 // frontend only fetches status after unlock and callFunction already
 // sends the x-axlion-access-code header, so nothing changes for Afraz.
-import { json, secretStatus, accessGate, GROQ_MODELS, GROLO_MAX_DURATION_SECONDS } from '../lib/shared.mjs';
+import { json, secretStatus, accessGate, GROQ_MODELS, GROLO_MAX_DURATION_SECONDS, CHAT_TEMPERATURE } from '../lib/shared.mjs';
 import { configuredProviders, providerCatalog } from '../lib/providers.mjs';
 import { brandedConfigStatus, configStatus } from '../lib/config.mjs';
 
@@ -16,6 +16,7 @@ export async function handler(event) {
   if (blocked) return blocked;
   return json(200, {
     app: 'Axlion',
+    chat: { temperature: CHAT_TEMPERATURE, style: 'obedient + creative' },
     secrets: secretStatus(),
     groqModels: GROQ_MODELS,
     aiProviders: configuredProviders(),

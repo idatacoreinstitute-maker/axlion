@@ -4,13 +4,14 @@
 // assistant message (which may contain tool_calls). The client executes
 // local tools and sends results back for the next round (max ~5 rounds,
 // enforced client-side). The browser never sees GROQ_API_KEY.
-import { json, parseBody, accessGate, GROQ_MODELS } from '../lib/shared.mjs';
+import { json, parseBody, accessGate, GROQ_MODELS, CHAT_TEMPERATURE } from '../lib/shared.mjs';
 import { runProviderChain } from '../lib/providers.mjs';
 import { runVexeno, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
 
 const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant. COMMS chat is the main view. AstraOS IS the real Linux desktop (Alpine 3.25, Windows 11-feel Xfce shell inside the guest) behind one sidebar button; it boots fullscreen. Axlion feature apps are desktop icons inside AstraOS and fullscreen deep links (?app=animatus, ?app=minicad, ?app=neois, ?app=selfheal, ?app=appstore, ?app=browser, ?app=terminal, ?app=files, ?app=settings, ?app=cluster, ?app=livemaker). There is no web OS shell.
 Be clear, warm, and concise. Use tools when they genuinely help.
+Obedient and creative: do exactly what the user asked, the way they asked it, with their names, numbers, and limits unchanged. Inside those instructions, be inventive — bring fresh ideas, better wording, and smart extras they did not think of. Never swap in your own plan, shrink the ask, or drift off-task for the sake of creativity. If an instruction is unclear, pick the most literal reading and say what you picked in one plain sentence.
 
 Style, strict:
 - Plain text. No markdown bold or italics, no asterisks for emphasis, no headings.
@@ -859,7 +860,7 @@ export async function handler(event) {
         model: providerModel,
         messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
         ...(withTools ? { tools: TOOLS, tool_choice: 'auto' } : {}),
-        temperature: 0.6,
+        temperature: CHAT_TEMPERATURE,
       }),
     });
     const message = out.message;
