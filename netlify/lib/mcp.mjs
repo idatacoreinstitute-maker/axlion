@@ -35,6 +35,7 @@ import { handler as groloStatusHandler } from '../functions/grolo-status.mjs';
 import { handler as appstoreHandler } from '../functions/appstore.mjs';
 import { handler as browseHandler } from '../functions/browse.mjs';
 import { buildViewLink, VIEW_LINK_GATE_NOTE } from '../../shared/viewLinks.mjs';
+import { ANIMATUS_MODEL, buildAnimatusPrompt } from '../../shared/animatusPrompt.mjs';
 import { requestOrigin, verifyOAuthAccessToken, OAUTH_SCOPE } from './oauth.mjs';
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -160,7 +161,7 @@ export const MCP_TOOLS = [
   {
     name: 'animatus_create',
     description:
-      'Create an Animatus animation scene spec (structured JSON shapes/keyframes, stage 1280x720) from a prompt, validated server-side. Returns the spec JSON plus viewUrl/openUrl — a visible Axlion link (gate still applies, no secrets in URL) that opens Animatus with this exact animation loaded; no rendered video is produced server-side.',
+      'Create a DETAILED Animatus animation scene spec (45-75 layered shapes/frame, characters with faces/clothes/shadows, foreground texture, secondary motion; stage 1280x720) from a prompt via the creative lane (120B, temp 0.95), validated server-side. Returns the spec JSON plus viewUrl/openUrl — a visible Axlion link (gate still applies, no secrets in URL) that opens Animatus with this exact animation loaded; no rendered video is produced server-side.',
     inputSchema: {
       type: 'object',
       properties: { prompt: { type: 'string', description: 'What the animation shows.' } },
@@ -305,10 +306,7 @@ export function createMcpHandler(deps = {}) {
   async function generateSpec(kind, prompt) {
     const isAnim = kind === 'animatus';
     const instructions = isAnim
-      ? 'Output ONLY a JSON object, no markdown fences, for an Animatus animation scene. ' +
-        'Shape: {"title":string,"fps":12,"frames":[{"durationMs":500,"background":"#rrggbb","shapes":[' +
-        '{"kind":"rect|ellipse|line|text","x":0,"y":0,"w":100,"h":100,"x2":0,"y2":0,"text":"","fill":"#rrggbb","stroke":"#rrggbb","strokeWidth":4,"fontSize":48,"rotation":0,"opacity":1}]}]}. ' +
-        'Stage is 1280x720. Use 6-10 keyframes, shapes in the SAME order every frame (tweening matches by index), gradual movement between frames, consistent characters and background.'
+      ? buildAnimatusPrompt(prompt)
       : 'Output ONLY a JSON object, no markdown fences, for a MiniCAD 3D model. ' +
         'Shape: {"name":string,"description":string,"category":"biology|cad|custom","parts":[' +
         '{"label":string,"shape":"cube|sphere|cylinder|cone|torus|pyramid|gear|capsule|prism","position":[x,y,z],"rotation":[0,0,0],"scale":[1,1,1],"color":"#rrggbb","opacity":1}]}. ' +
@@ -317,9 +315,9 @@ export function createMcpHandler(deps = {}) {
     let lastError = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       const { model, text } = await leanGroq(
-        `${instructions}\n\nRequest: ${prompt}` +
+        (isAnim ? instructions : `${instructions}\n\nRequest: ${prompt}`) +
           (attempt ? `\n\nYour previous reply was invalid: ${lastError}. Output corrected JSON only.` : ''),
-        { callType: 'spec' },
+        isAnim ? { callType: 'animatus', model: ANIMATUS_MODEL } : { callType: 'spec' },
       );
       const checked = extract(text);
       if (!checked.error) return { model, spec: isAnim ? checked.project : checked.model };
@@ -440,7 +438,7 @@ export function createMcpHandler(deps = {}) {
       const prompt = str(args, 'prompt', { required: true, max: 2000 });
       const dialogue = str(args, 'dialogue', { max: 500 });
       const seconds = args?.seconds ?? args?.durationSeconds ?? 10;
-      const checked = validateGroloRequest({ prompt, dialogue, durationSeconds: seconds, watermark: args?.watermark });
+      const checked = validateGroloRequest({ prompt, dialogue, durationSeconds: seconds, watermark: args?.watermark, preview240: false, stage: 'final' });
       if (checked.error) throw new Error(checked.error);
       const { statusCode, data } = await callInternal(handlers.groloSubmit, {
         body: {
@@ -448,6 +446,7 @@ export function createMcpHandler(deps = {}) {
           dialogue: checked.value.dialogue,
           durationSeconds: checked.value.durationSeconds,
           watermark: checked.value.watermark,
+          preview240: false, stage: 'final',
         },
       });
       if (statusCode !== 202 || !data?.jobId) {

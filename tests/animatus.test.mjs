@@ -192,7 +192,7 @@ test('sprite layout and starter project', () => {
     cols: 3, rows: 3, sheetWidth: 3840, sheetHeight: 2160,
   });
   const starter = starterProject('local:test');
-  assert.equal(starter.frames.length, 8);
+  assert.equal(starter.frames.length, 12);
   assert.equal(starter.ownerId, 'local:test');
   assert.ok(starter.frames[0].shapes.some((s) => s.text === 'Animatus'));
 });
@@ -205,4 +205,124 @@ test('editing center and frames hidden by default, duration field replaces frame
   assert.match(source, /Editing center/);
   assert.match(source, /\{editingCenterOpen && \(/);
   assert.ok(!source.includes('{project.frames.length} frames ·'));
+});
+
+test('high-quality detailed rendering: supersample, HD export, rich starter', async () => {
+  const mod = await import('../src/animatus.ts');
+  assert.equal(mod.ANIMATUS_RENDER_SCALE, 2);
+  assert.equal(mod.ANIMATUS_EXPORT_WIDTH, 1920);
+  assert.equal(mod.ANIMATUS_EXPORT_HEIGHT, 1080);
+  const starter = starterProject('local:test');
+  assert.equal(starter.frames.length, 12);
+  assert.ok(starter.frames[0].shapes.length > 150,
+    `starter detail shapes ${starter.frames[0].shapes.length}`);
+  const html = exportStandaloneHtml(starter);
+  assert.match(html, /width="2560" height="1440"/);
+  assert.match(html, /createRadialGradient|createLinearGradient/);
+  assert.match(html, /imageSmoothingQuality = 'high'/);
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /ANIMATUS_STAGE\.width \* ANIMATUS_RENDER_SCALE/);
+  assert.match(ui, /videoBitsPerSecond: 16_000_000/);
+  assert.match(ui, /canvasToWebpBytes\(c, 0\.95\)/);
+  assert.match(ui, /buildAnimatusPrompt/);
+});
+
+test('creative lane: hot temp, big budget, layered detail prompt + detail layers', async () => {
+  const prompt = await import('../shared/animatusPrompt.mjs');
+  assert.equal(prompt.ANIMATUS_TEMPERATURE, 0.95);
+  assert.equal(prompt.ANIMATUS_MAX_TOKENS, 9000);
+  assert.equal(prompt.ANIMATUS_MODEL, 'openai/gpt-oss-120b');
+  const built = prompt.buildAnimatusPrompt('a cat chases a ball');
+  assert.match(built, /45-75 shapes in EVERY frame/);
+  assert.match(built, /background 12\+ shapes/);
+  assert.match(built, /NEVER one ellipse as a character/);
+  assert.match(built, /COMPACT JSON/);
+  assert.match(built, /a cat chases a ball/);
+  const chat = await import('../netlify/functions/chat.mjs');
+  assert.deepEqual(chat.NEOIS_CALL_TYPES.animatus,
+    { maxTokens: 9000, maxPromptChars: 6000, temperature: 0.95 });
+  const req = chat.buildNeoisRequest({ model: 'm', prompt: 'x', callType: 'animatus' });
+  assert.equal(req.temperature, 0.95);
+  assert.equal(req.max_tokens, 9000);
+  assert.match(req.messages[0].content, /Animatus/);
+  // Procedural detail layers rescue a sparse spec, same count per frame.
+  const mod = await import('../src/animatus.ts');
+  const sparse = mod.makeProject({ frames: [
+    mod.makeFrame({ background: '#bfe3f2', shapes: [mod.makeShape({ kind: 'ellipse' })] }),
+    mod.makeFrame({ background: '#bfe3f2', shapes: [mod.makeShape({ kind: 'ellipse', x: 300 })] }),
+  ] });
+  const detailed = mod.addDetailLayers(sparse);
+  assert.ok(detailed.frames[0].shapes.length > 100,
+    `detail shapes ${detailed.frames[0].shapes.length}`);
+  assert.equal(detailed.frames[0].shapes.length, detailed.frames[1].shapes.length);
+  assert.ok(detailed.frames.every((f) => f.shapes.length <= mod.ANIMATUS_MAX_SHAPES_PER_FRAME));
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /callType: 'animatus'/);
+  assert.match(ui, /buildAnimatusPrompt\(description\)/);
+  assert.match(ui, /addDetailLayers\(result\.project\)/);
+});
+
+test('painting studio: brushes, layers, blend, star/heart, color grade', async () => {
+  const mod = await import('../src/animatus.ts');
+  assert.deepEqual(mod.ANIMATUS_BRUSHES,
+    ['round', 'pencil', 'marker', 'airbrush', 'watercolor', 'crayon', 'neon']);
+  assert.deepEqual(mod.ANIMATUS_LAYERS,
+    ['background', 'midground', 'character', 'foreground', 'effects']);
+  const r = validateSceneSpec({ title: 'Paint', frames: [{
+    saturation: 180, contrast: 120, hue: 30, hiddenLayers: ['effects', 'bogus'],
+    shapes: [
+      { kind: 'stroke', points: [[0, 0], [100, 100]], brush: 'neon', layer: 'effects', blend: 'lighter' },
+      { kind: 'star', x: 10, y: 10, w: 80, h: 80, layer: 'foreground' },
+      { kind: 'heart', x: 200, y: 10, w: 80, h: 80, brush: 'bogus', layer: 'nope', blend: 'evil' },
+      { kind: 'ellipse', x: 0, y: 0, w: 50, h: 50, layer: 'background' },
+    ],
+  }] });
+  assert.ok('project' in r);
+  const f = r.project.frames[0];
+  assert.equal(f.saturation, 180);
+  assert.deepEqual(f.hiddenLayers, ['effects']);
+  assert.equal(f.shapes[0].brush, 'neon');
+  assert.equal(f.shapes[2].brush, 'round');
+  assert.equal(f.shapes[2].layer, 'midground');
+  assert.equal(f.shapes[2].blend, 'source-over');
+  // Layer order back-to-front, hidden effects skipped.
+  assert.deepEqual(mod.layeredShapes(f).map((s) => s.kind), ['ellipse', 'heart', 'star']);
+  const html = exportStandaloneHtml(r.project);
+  assert.match(html, /saturate\(/);
+  assert.match(html, /globalCompositeOperation/);
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /ANIMATUS_BRUSHES\.map/);
+  assert.match(ui, /Painting layers/);
+  assert.match(ui, /Blend mode/);
+  assert.match(ui, /Saturation:/);
+  const prompt = await import('../shared/animatusPrompt.mjs');
+  assert.match(prompt.buildAnimatusPrompt('x'), /PAINTING TOOLS/);
+  assert.match(prompt.buildAnimatusPrompt('x'), /airbrush/);
+});
+
+test('dedicated motion model: Starry Night swirls actually move, no text LLM', async () => {
+  const mod = await import('../src/animatus.ts');
+  const p = mod.generateMotionScene('Starry Night animated swirling stars');
+  assert.ok(p);
+  assert.match(p.title, /Starry Night/);
+  assert.equal(p.frames.length, 24);
+  assert.ok(p.frames[0].shapes.length > 150 && p.frames[0].shapes.length <= 200,
+    `shapes ${p.frames[0].shapes.length}`);
+  // Motion proof: spiral stroke points + star positions differ across frames.
+  const spiral = (f) => JSON.stringify(f.shapes.find((s) => s.kind === 'stroke').points);
+  assert.notEqual(spiral(p.frames[0]), spiral(p.frames[6]));
+  const starPos = (f) => f.shapes.filter((s) => s.kind === 'star').map((s) => [s.x, s.y]);
+  assert.notDeepEqual(starPos(p.frames[0]), starPos(p.frames[6]));
+  assert.ok(p.frames[0].shapes.some((s) => s.brush === 'watercolor' && s.blend === 'screen'));
+  assert.ok(mod.generateMotionScene('ocean waves with a sailboat'));
+  assert.ok(mod.generateMotionScene('fireworks over the city'));
+  assert.equal(mod.generateMotionScene('a robot drinking tea'), null);
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /generateMotionScene\(description, ownerId\)/);
+  assert.match(ui, /ANIMATUS_MOTION_STYLES\.map/);
+  assert.match(ui, /no Qwen\/text model used/);
 });

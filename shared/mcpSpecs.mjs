@@ -26,7 +26,10 @@ const ANIM_COLOR_RE =
   /^(#[0-9a-fA-F]{3,8}|rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*(,\s*[\d.]+\s*)?\)|transparent)$/;
 const sanitizeAnimColor = (value, fallback) =>
   typeof value === 'string' && ANIM_COLOR_RE.test(value.trim()) ? value.trim() : fallback;
-const SHAPE_KINDS = ['rect', 'ellipse', 'line', 'text', 'stroke'];
+const SHAPE_KINDS = ['rect', 'ellipse', 'line', 'text', 'stroke', 'star', 'heart'];
+const BRUSHES = ['round', 'pencil', 'marker', 'airbrush', 'watercolor', 'crayon', 'neon'];
+const LAYERS = ['background', 'midground', 'character', 'foreground', 'effects'];
+const BLENDS = ['source-over', 'multiply', 'screen', 'overlay', 'soft-light', 'lighter'];
 
 function sanitizeShape(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -63,6 +66,9 @@ function sanitizeShape(raw) {
     fontSize: clampNum(raw.fontSize, 8, 240, 48),
     rotation: clampNum(raw.rotation, -360, 360, 0),
     opacity: clampNum(raw.opacity, 0, 1, 1),
+    brush: BRUSHES.includes(raw.brush) ? raw.brush : 'round',
+    layer: LAYERS.includes(raw.layer) ? raw.layer : 'midground',
+    blend: BLENDS.includes(raw.blend) ? raw.blend : 'source-over',
   };
 }
 
@@ -83,6 +89,12 @@ function sanitizeFrame(raw) {
     blur: clampNum(raw.blur, 0, 40, 0),
     glow: clampNum(raw.glow, 0, 80, 0),
     shadow: clampNum(raw.shadow, 0, 80, 0),
+    saturation: clampNum(raw.saturation, 0, 300, 100),
+    contrast: clampNum(raw.contrast, 0, 300, 100),
+    hue: clampNum(raw.hue, -180, 180, 0),
+    hiddenLayers: Array.isArray(raw.hiddenLayers)
+      ? raw.hiddenLayers.filter((l) => LAYERS.includes(l))
+      : [],
   };
 }
 

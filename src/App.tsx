@@ -110,7 +110,7 @@ import {
   runModelCases,
   type SelfHealRun,
 } from './selfHeal';
-import { tweenProject, validateSceneSpec } from './animatus';
+import { addDetailLayers, tweenProject, validateSceneSpec } from './animatus';
 import {
   BrowserTanstackShell,
   cacheBrowseResult,
@@ -2284,7 +2284,7 @@ export default function App() {
           return JSON.stringify({ ok: false, error: checked.error,
             note: 'Scene spec was invalid; nothing was created. Fix the spec and retry.' });
         }
-        const smoothed = tweenProject(checked.project, 2, 'ease-in-out', true);
+        const smoothed = tweenProject(addDetailLayers(checked.project), 2, 'ease-in-out', true);
         const project = { ...smoothed, ownerId: profileRef.current.ownerId };
         save(`animatusProject:${profileRef.current.ownerId}`, project);
         const file: AxlionFile = {

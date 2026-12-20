@@ -71,7 +71,8 @@ test('lean request: short system, one prompt, no tools, capped output', () => {
     assert.equal(payload.tools, undefined);
     assert.equal(payload.tool_choice, undefined);
     assert.equal(payload.messages.length, 2);
-    assert.equal(payload.messages[0].content, NEOIS_SYSTEM_PROMPT);
+    if (callType === 'animatus') assert.match(payload.messages[0].content, /Animatus/);
+    else assert.equal(payload.messages[0].content, NEOIS_SYSTEM_PROMPT);
     assert.ok(NEOIS_SYSTEM_PROMPT.length < 500);
     assert.ok(payload.messages[1].content.length <= spec.maxPromptChars);
     assert.match(payload.messages[1].content, /Trimmed to fit/);

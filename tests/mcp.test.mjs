@@ -26,7 +26,7 @@ function mockHandlers(calls = []) {
     chat: async (event) => {
       const body = JSON.parse(event.body);
       calls.push(body);
-      if (body.mode === 'neois' && body.callType === 'spec') {
+      if (body.mode === 'neois' && (body.callType === 'spec' || body.callType === 'animatus')) {
         const isAnim = body.prompt.includes('Animatus');
         return json(200, {
           model: body.model,

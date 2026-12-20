@@ -6,6 +6,7 @@
 // enforced client-side). The browser never sees GROQ_API_KEY.
 import { json, parseBody, accessGate, GROQ_MODELS, CHAT_TEMPERATURE } from '../lib/shared.mjs';
 import { runProviderChain } from '../lib/providers.mjs';
+import { ANIMATUS_DETAIL_RULES, ANIMATUS_MAX_TOKENS, ANIMATUS_SYSTEM_PROMPT, ANIMATUS_TEMPERATURE } from '../../shared/animatusPrompt.mjs';
 import { runVexeno, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
 
@@ -73,7 +74,9 @@ Rules:
   and slow; never confuse them. Output a structured scene spec: 6-16
   keyframes, stage 1280x720, consistent characters/background, shapes
   in the SAME order every frame (tweening matches by index), gradual
-  movement between frames. The client tweens in-betweens with easing +
+  movement between frames. DETAIL IS MANDATORY — sparse flat scenes are
+  a failure. Follow these rules exactly:
+${ANIMATUS_DETAIL_RULES} The client tweens in-betweens with easing +
   squash/stretch so it is not choppy, and the AI can animate itself
   with a visible cursor painting frame by frame in the workstation
   (blur/speed/easing effects). Shapes only — no HTML/JS in the spec.
@@ -320,7 +323,7 @@ const TOOLS = [
     function: {
       name: 'animatus_create',
       description:
-        'Create an Animatus animation instantly in-browser (code/canvas animator, Grolo sibling — NOT Kaggle video). Provide a structured scene spec; client validates/sanitizes shapes only, tweens in-betweens with easing/squash-stretch, opens Animatus workstation where AI can animate itself with a visible cursor frame by frame (blur/speed/easing). Stage 1280x720, 6-16 keyframes, shapes same order each frame, gradual motion.',
+        'Create a DETAILED Animatus animation instantly in-browser (code/canvas animator, Grolo sibling — NOT Kaggle video). Provide a rich layered scene spec: 45-75 shapes per frame (background/midground/characters with faces+clothes+shadows/foreground texture), 8-12 keyframes, stage 1280x720, shapes same order each frame, gradual motion + secondary motion. Compact JSON: omit default fields. Client validates, adds procedural detail layers, tweens in-betweens, opens Animatus workstation.',
       parameters: {
         type: 'object',
         properties: {
@@ -572,8 +575,10 @@ export const NEOIS_CALL_TYPES = {
   worker: { maxTokens: 900, maxPromptChars: 8000, temperature: 0.6 },
   synthesis: { maxTokens: 900, maxPromptChars: 10000, temperature: 0.5 },
   blueprint: { maxTokens: 1600, maxPromptChars: 6000, temperature: 0.4 },
-  // MCP Animatus/MiniCAD scene-spec JSON generation (lean, no tools).
-  spec: { maxTokens: 2500, maxPromptChars: 6000, temperature: 0.4 },
+  // MCP MiniCAD scene-spec JSON generation (lean, no tools).
+  spec: { maxTokens: 4000, maxPromptChars: 6000, temperature: 0.7 },
+  // Animatus creative lane: hot + big budget or detail cannot fit.
+  animatus: { maxTokens: ANIMATUS_MAX_TOKENS, maxPromptChars: 6000, temperature: ANIMATUS_TEMPERATURE },
 };
 
 export function estimateTokens(text) {
@@ -594,7 +599,7 @@ export function buildNeoisRequest({ model, prompt, callType = 'worker', trimToCh
   return {
     model,
     messages: [
-      { role: 'system', content: NEOIS_SYSTEM_PROMPT },
+      { role: 'system', content: callType === 'animatus' ? ANIMATUS_SYSTEM_PROMPT : NEOIS_SYSTEM_PROMPT },
       { role: 'user', content: trimNeoisPrompt(prompt, cap) },
     ],
     max_tokens: spec.maxTokens,
@@ -690,7 +695,7 @@ async function handleNeois(event, body, model) {
     const message = out.message;
     if (typeof message.content === 'string') {
       // Blueprint JSON must survive untouched; other Neoi text is cleaned.
-      if (callType !== 'blueprint' && callType !== 'spec') message.content = cleanAssistantText(message.content);
+      if (callType !== 'blueprint' && callType !== 'spec' && callType !== 'animatus') message.content = cleanAssistantText(message.content);
     }
     return json(200, {
       model: out.model,
