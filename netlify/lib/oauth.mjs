@@ -176,7 +176,7 @@ input[type=password]{width:100%;box-sizing:border-box;padding:12px 14px;border:1
 button{width:100%;padding:13px;border:0;border-radius:12px;background:#1c1c1e;color:#fff;font-size:16px;cursor:pointer}
 .err{background:#fdf0ef;color:#9c2b1f;border-radius:12px;padding:10px 14px;font-size:14px}</style></head>
 <body><main><h1>Connect ${esc(clientName)} to Axlion</h1>
-<p>Enter your Axlion security code to allow <b>${esc(host)}</b> to use Axlion MCP tools (chat, Grolo, Animatus, MiniCAD, Neois, browse). The code stays on this page — the client only receives a scoped, expiring token.</p>
+<p>Enter your Axlion security code to allow <b>${esc(host)}</b> to use Axlion MCP tools (chat, Grolo, Animatus, MiniCAD, Arkons, browse). The code stays on this page — the client only receives a scoped, expiring token.</p>
 ${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form method="post" action="/oauth/authorize">${hidden}
 <label for="code">Axlion security code</label>

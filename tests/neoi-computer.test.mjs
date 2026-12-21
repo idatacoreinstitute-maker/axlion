@@ -1,4 +1,4 @@
-// Personal Neoi VMs: own headless v86 instance per Neoi,
+// Personal Arkon VMs: own headless v86 instance per Arkon,
 // approval queue, blocklist, output capture, file mirror,
 // one-active rule, power lifecycle, empty roster/max12/Webi.
 import { test } from 'node:test';
@@ -55,7 +55,7 @@ import {
 const owner = 'local:test';
 const coder = () => createNeoiComputer('neoi-coder', owner);
 
-test('each Neoi gets its own isolated home; ids sanitized', () => {
+test('each Arkon gets its own isolated home; ids sanitized', () => {
   assert.equal(neoiHomeDir('neoi-coder'), '/home/axlion/neois/neoi-coder');
   assert.equal(neoiHomeDir('../../etc'), '/home/axlion/neois/etc');
   assert.notEqual(neoiHomeDir('neoi-lead'), neoiHomeDir('neoi-coder'));
@@ -71,7 +71,7 @@ test('computer capability label honest: personal VM, 4GB, no graphics', () => {
   assert.equal(cap.state, 'approval-gated');
   assert.match(cap.detail, /own personal headless virtual machine/);
   assert.match(cap.detail, /low-rank CPU, 4GB RAM profile, no graphics, display invisible/);
-  assert.match(cap.detail, /Only one Neoi VM is powered at a time/);
+  assert.match(cap.detail, /Only one Arkon VM is powered at a time/);
   assert.match(cap.detail, /falls back with a warning/);
 });
 
@@ -241,7 +241,7 @@ test('parse isolation: owner + roster filtered, home recomputed, sent->error', (
 
 test('wiring: UI tab, serial bus, team-run queueing, no auto-run', () => {
   const ui = readFileSync(new URL('../src/NeoiComputer.tsx', import.meta.url), 'utf8');
-  assert.match(ui, /Personal Neoi VMs/);
+  assert.match(ui, /Personal Arkon VMs/);
   assert.match(ui, /Power on/);
   assert.match(ui, /Power off \(save state\)/);
   assert.match(ui, /RAM profile/);
@@ -285,7 +285,7 @@ test('one-active rule + power lifecycle transitions', () => {
   assert.equal(neoiVmPowerOnDecision('neoi-a', 'neoi-a').ok, true);
   const denied = neoiVmPowerOnDecision('neoi-a', 'neoi-b');
   assert.equal(denied.ok, false);
-  assert.match(denied.error, /Only one Neoi VM runs at a time/);
+  assert.match(denied.error, /Only one Arkon VM runs at a time/);
   assert.equal(canTransitionNeoiVm('off', 'booting'), true);
   assert.equal(canTransitionNeoiVm('off', 'running'), false);
   assert.equal(canTransitionNeoiVm('booting', 'running'), true);
@@ -295,7 +295,7 @@ test('one-active rule + power lifecycle transitions', () => {
   assert.equal(canTransitionNeoiVm('running', 'booting'), false);
 });
 
-test('per-Neoi isolation: snapshot keys, other-home block, context specs', () => {
+test('per-Arkon isolation: snapshot keys, other-home block, context specs', () => {
   const a = neoiVmSnapshotKey(owner, 'neoi-a', 512);
   const b = neoiVmSnapshotKey(owner, 'neoi-b', 512);
   const a4 = neoiVmSnapshotKey(owner, 'neoi-a', 4096);

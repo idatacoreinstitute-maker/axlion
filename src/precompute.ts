@@ -107,7 +107,7 @@ export interface PrecomputedDesktopIcon {
 export const PRECOMPUTED_DESKTOP_ICONS: PrecomputedDesktopIcon[] = [
   { label: 'Animatus', glyph: '🎞', hue: 265 },
   { label: 'MiniCAD', glyph: '⬢', hue: 205 },
-  { label: 'Neois', glyph: '🤖', hue: 160 },
+  { label: 'Arkons', glyph: '🤖', hue: 160 },
   { label: 'Self-Heal', glyph: '🩹', hue: 350 },
   { label: 'Browser', glyph: '🌐', hue: 200 },
   { label: 'App Store', glyph: '🛍', hue: 225 },

@@ -1,5 +1,5 @@
-// Neoi shared cloud family computer tests: one shared headless
-// computer, max 12 Neois, Webi first, allowlisted tools only,
+// Arkon shared cloud family computer tests: one shared headless
+// computer, max 12 Arkons, Webi first, allowlisted tools only,
 // Approve/Reject per job, jail, SSRF, audit, Supabase row
 // mapping, server handler (fake PostgREST), Render runner cycle.
 // Fake secrets only.
@@ -105,7 +105,7 @@ test('queue: propose waits, approve+execute runs, reject never runs', async () =
   assert.ok(rejected.state.audit.some((e) => e.action === 'job.rejected'));
 });
 
-test('shared folder + per-Neoi homes stay separate', async () => {
+test('shared folder + per-Arkon homes stay separate', async () => {
   let state = registerNeois(familyWithWebi(), [
     { id: 'webi', name: 'Webi' }, { id: 'coder', name: 'Coder' },
   ]).state;
@@ -415,7 +415,7 @@ test('schema + UI + deploy config carry the contract, no secrets', () => {
     assert.match(schema, new RegExp(`create table if not exists public\\.${table}`));
     assert.match(schema, new RegExp(`alter table public\\.${table} enable row level security`));
   }
-  assert.match(schema, /Maximum 12 Neois/);
+  assert.match(schema, /Maximum 12 Arkons/);
   assert.doesNotMatch(schema, /service_role/i);
   const ui = read('../src/NeoiCloud.tsx');
   assert.match(ui, /Shared family computer \(cloud\)/);

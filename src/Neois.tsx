@@ -1,17 +1,17 @@
-// Neois window (Phase 1): an orchestra of models that work together.
-// A Neoi, the Neois. Team runs are real Groq calls through the lean
-// Neois mode of /api/chat (short system prompt, no tool definitions —
+// Arkons window (Phase 1): an orchestra of models that work together.
+// An Arkon, the Arkons. Team runs are real Groq calls through the lean
+// Arkons mode of /api/chat (short system prompt, no tool definitions —
 // the full chat payload blew Qwen's 7000 ITPM free-tier limit, 413).
 // (Lead plans, workers run in parallel, Lead synthesizes, hard stop).
 // Capabilities are labelled honestly: code is real, email is draft +
 // Alta only, checkouts need Afraz approval + payment setup, USB is
 // real pairing with device info only, a body is pairing + status
-// only, and each Neoi has its own personal headless VM
+// only, and each Arkon has its own personal headless VM
 // (approval per command, queued while off). Roster starts empty:
-// only Create, maximum 12, first Neoi is Webi.
+// only Create, maximum 12, first Arkon is Webi.
 // No fake desktop, no faked sends, purchases, device control, or movement.
-// "Make your own Neoi": Afraz describes a specialty, the code model
-// codes it, preview/test/save, and the custom Neoi runs its specialty
+// "Make your own Arkon": Afraz describes a specialty, the code model
+// codes it, preview/test/save, and the custom Arkon runs its specialty
 // code only in a sandboxed iframe (allow-scripts, no
 // allow-same-origin, hard timeout) — never eval in this page. Run
 // state lives in a module-level store so view switches mid-run lose
@@ -69,7 +69,7 @@ import {
   validateSpecialtyInput,
   validateSpecialtyOutput,
   workerPrompt,
-  type Neoi,
+  type Arkon,
   type NeoiBodyKind,
   type NeoiCapability,
   type NeoiModel,
@@ -109,7 +109,7 @@ interface PairedDevice {
 type NeoiCallType = 'plan' | 'worker' | 'synthesis' | 'blueprint';
 
 async function callNeoi(
-  neoi: Neoi,
+  neoi: Arkon,
   prompt: string,
   callType: NeoiCallType = 'worker',
 ): Promise<string> {
@@ -124,14 +124,14 @@ async function callNeoi(
   const content = (data.message.content ?? '').trim();
   if (!content && data.message.tool_calls?.length) {
     throw new Error(
-      `${neoi.name} returned a tool call (${data.message.tool_calls[0].function.name}) instead of text. Nothing was executed for that Neoi.`,
+      `${neoi.name} returned a tool call (${data.message.tool_calls[0].function.name}) instead of text. Nothing was executed for that Arkon.`,
     );
   }
   if (!content) throw new Error(`${neoi.name} returned an empty reply.`);
   return content;
 }
 
-/** The code model codes a custom Neoi's specialty (Coder, GPT-OSS-120B). */
+/** The code model codes a custom Arkon's specialty (Coder, GPT-OSS-120B). */
 async function codeNeoiBlueprint(
   name: string,
   specialty: string,
@@ -147,7 +147,7 @@ async function codeNeoiBlueprint(
   const content = (data.message.content ?? '').trim();
   if (!content && data.message.tool_calls?.length) {
     throw new Error(
-      `The code model returned a tool call (${data.message.tool_calls[0].function.name}) instead of a Neoi blueprint. Nothing was saved.`,
+      `The code model returned a tool call (${data.message.tool_calls[0].function.name}) instead of an Arkon blueprint. Nothing was saved.`,
     );
   }
   if (!content) throw new Error('The code model returned an empty reply. Nothing was saved.');
@@ -173,7 +173,7 @@ function runSpecialtyInSandbox(
     const nonce = uid();
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', NEOI_SPECIALTY_SANDBOX);
-    iframe.setAttribute('title', 'Neoi specialty sandbox');
+    iframe.setAttribute('title', 'Arkon specialty sandbox');
     iframe.style.display = 'none';
     let settled = false;
     const cleanup = () => {
@@ -233,7 +233,7 @@ async function runNeoisTeam(
   if (store.getState().running) {
     return {
       ok: false,
-      error: 'A Neois team run is already in progress. Wait for it to finish.',
+      error: 'A Arkons team run is already in progress. Wait for it to finish.',
       note: 'No second run started. Nothing was sent, bought, or controlled.',
     };
   }
@@ -242,7 +242,7 @@ async function runNeoisTeam(
   const plan = planTeamRun(teamTask, roster, onlyNames);
   if ('error' in plan) {
     store.setState({ runError: plan.error });
-    return { ok: false, error: plan.error, note: 'No Neoi ran. Nothing was sent, bought, or controlled.' };
+    return { ok: false, error: plan.error, note: 'No Arkon ran. Nothing was sent, bought, or controlled.' };
   }
   store.setState({
     running: true,
@@ -268,7 +268,7 @@ async function runNeoisTeam(
     const { subtasks, usedFallback } = parseLeadPlanDetailed(planReply, teamTask, plan.workers);
     store.setState({
       planText: usedFallback
-        ? `${planReply}\n\n[Lead plan was not usable JSON, so each Neoi got a labelled fallback subtask.]`
+        ? `${planReply}\n\n[Lead plan was not usable JSON, so each Arkon got a labelled fallback subtask.]`
         : planReply,
     });
     const subtaskFor = new Map(subtasks.map((x) => [x.neoiId, x.subtask]));
@@ -299,7 +299,7 @@ async function runNeoisTeam(
                 })
               : await callNeoi(worker, workerPrompt(worker, teamTask, subtask), 'worker');
           // Computer requests in worker output queue for Afraz
-          // approval in that Neoi's own workspace — never auto-run.
+          // approval in that Arkon's own workspace — never auto-run.
           let finalOutput = output;
           if (worker.capabilities.computer) {
             const requests = extractComputerRequests(output);
@@ -375,11 +375,11 @@ async function runNeoisTeam(
       })),
       finalAnswer: synthesis.slice(0, 6000),
       note:
-        'Neois team run finished: one Lead plan, parallel workers, one synthesis, hard stop. ' +
-        'Custom Neois ran sandboxed specialty code on text only. ' +
+        'Arkons team run finished: one Lead plan, parallel workers, one synthesis, hard stop. ' +
+        'Custom Arkons ran sandboxed specialty code on text only. ' +
         'No email was sent, no checkout was completed, and no USB device or body was controlled. ' +
-        'Any computer commands Neois requested are queued in their own personal VMs for Afraz approval — none ran. ' +
-        'Results are showing in the Neois window.',
+        'Any computer commands Arkons requested are queued in their own personal VMs for Afraz approval — none ran. ' +
+        'Results are showing in the Arkons window.',
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -398,14 +398,14 @@ async function runNeoisTeam(
     return {
       ok: false,
       error: message,
-      note: 'The Neois run stopped with this exact error. Report it honestly; do not invent results.',
+      note: 'The Arkons run stopped with this exact error. Report it honestly; do not invent results.',
     };
   } finally {
     store.setState({ running: false });
   }
 }
 
-export default function Neois({
+export default function Arkons({
   ownerId,
   onNotice,
   onSaveFile,
@@ -418,10 +418,10 @@ export default function Neois({
   const storageKey = `neois:${ownerId}`;
   const archiveKey = `neois-archived:${ownerId}`;
   // Empty at first: no starter seeding. Stored starters archive.
-  const [neois, setNeois] = useState<Neoi[]>(() =>
+  const [neois, setNeois] = useState<Arkon[]>(() =>
     migrateNeoiRoster(load(storageKey, null), ownerId).active,
   );
-  const [archived, setArchived] = useState<Neoi[]>(() => {
+  const [archived, setArchived] = useState<Arkon[]>(() => {
     const prior = parseNeois(load(archiveKey, null), ownerId) ?? [];
     const migrated = migrateNeoiRoster(load(storageKey, null), ownerId).archived;
     const seen = new Set(prior.map((n) => n.id));
@@ -431,7 +431,7 @@ export default function Neois({
   const neoisRef = useRef(neois);
   neoisRef.current = neois;
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Neoi | null>(null);
+  const [draft, setDraft] = useState<Arkon | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   // Team-run state lives in the module-level store: switching views
   // mid-run unmounts this window but the run, its display, and the
@@ -448,7 +448,7 @@ export default function Neois({
   );
   const [devices, setDevices] = useState<PairedDevice[]>([]);
   const [usbError, setUsbError] = useState<string | null>(null);
-  // Make your own Neoi flow.
+  // Make your own Arkon flow.
   const [customName, setCustomName] = useState('');
   const [customSpecialty, setCustomSpecialty] = useState('');
   const [coding, setCoding] = useState(false);
@@ -470,7 +470,7 @@ export default function Neois({
   );
 
   const persist = useCallback(
-    (next: Neoi[]) => {
+    (next: Arkon[]) => {
       neoisRef.current = next;
       setNeois(next);
       save(storageKey, next);
@@ -478,9 +478,9 @@ export default function Neois({
     [storageKey],
   );
 
-  // Owner switch: load that owner's Neois only. Starters found in
+  // Owner switch: load that owner's Arkons only. Starters found in
   // storage are archived (kept, restorable), never deleted and
-  // never re-seeded; user-created Neois stay active (max 12).
+  // never re-seeded; user-created Arkons stay active (max 12).
   useEffect(() => {
     const migrated = migrateNeoiRoster(load(storageKey, null), ownerId);
     const prior = parseNeois(load(archiveKey, null), ownerId) ?? [];
@@ -521,13 +521,13 @@ export default function Neois({
           JSON.stringify({
             ok: false,
             error: err instanceof Error ? err.message : String(err),
-            note: 'The Neois run stopped with this exact error. Report it honestly; do not invent results.',
+            note: 'The Arkons run stopped with this exact error. Report it honestly; do not invent results.',
           }),
         ),
     );
   }, [externalRun, runTeam, onExternalResult, setTask]);
 
-  function startEdit(neoi: Neoi) {
+  function startEdit(neoi: Arkon) {
     setEditingId(neoi.id);
     setDraft({ ...neoi, capabilities: { ...neoi.capabilities }, body: { ...neoi.body } });
     setFormError(null);
@@ -544,8 +544,8 @@ export default function Neois({
       setCustomName(WEBI_TEMPLATE.name);
       setCustomSpecialty(WEBI_TEMPLATE.specialty);
       onNotice(
-        'First Neoi: Webi — web search + Alta for emails. ' +
-        'Code it, preview, then Save Neoi. Nothing is created until you save.',
+        'First Arkon: Webi — web search + Alta for emails. ' +
+        'Code it, preview, then Save Arkon. Nothing is created until you save.',
       );
     }
   }
@@ -569,7 +569,7 @@ export default function Neois({
       onNotice(NEOIS_MAX_NOTE);
       return;
     }
-    const fresh: Neoi = {
+    const fresh: Arkon = {
       id: uid(), ownerId, name: '', role: 'Helper',
       model: 'openai/gpt-oss-20b', instructions: '',
       capabilities: {
@@ -602,11 +602,11 @@ export default function Neois({
     );
     setEditingId(null);
     setDraft(null);
-    onNotice(`${checked.neoi.name} saved. The Neois are stored on this device for your owner profile.`);
+    onNotice(`${checked.neoi.name} saved. The Arkons are stored on this device for your owner profile.`);
   }
 
-  function deleteNeoi(neoi: Neoi) {
-    if (!window.confirm(`Delete the Neoi "${neoi.name}"?`)) return;
+  function deleteNeoi(neoi: Arkon) {
+    if (!window.confirm(`Delete the Arkon "${neoi.name}"?`)) return;
     persist(neoisRef.current.filter((n) => n.id !== neoi.id));
     if (editingId === neoi.id) {
       setEditingId(null);
@@ -622,7 +622,7 @@ export default function Neois({
     const name = customName.trim();
     const specialty = customSpecialty.trim();
     if (!name) {
-      setCustomError('Give your Neoi a name first. Nothing was coded.');
+      setCustomError('Give your Arkon a name first. Nothing was coded.');
       return;
     }
     if (!specialty) {
@@ -636,7 +636,7 @@ export default function Neois({
     try {
       const coded = await codeNeoiBlueprint(name, specialty);
       setBlueprint(coded);
-      onNotice(`The code model coded ${name}. Preview it, test-run it, then Save Neoi.`);
+      onNotice(`The code model coded ${name}. Preview it, test-run it, then Save Arkon.`);
     } catch (err) {
       setBlueprint(null);
       setCustomError(err instanceof Error ? err.message : String(err));
@@ -690,7 +690,7 @@ export default function Neois({
     try {
       const output = await runSpecialtyInSandbox(code, {
         task: sampleTask,
-        context: 'Test run from the Neois window.',
+        context: 'Test run from the Arkons window.',
       });
       setTestOutput(output);
     } catch (err) {
@@ -720,7 +720,7 @@ export default function Neois({
         custom: true,
         specialtyCode: coded.specialtyCode,
       });
-      onNotice(`Re-coded ${name}. Press Save Neoi to keep the new specialty code.`);
+      onNotice(`Re-coded ${name}. Press Save Arkon to keep the new specialty code.`);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -800,7 +800,7 @@ export default function Neois({
 
   function giveBody(device: PairedDevice) {
     if (!draft) {
-      onNotice('Pick a Neoi and press Edit first, then give it this device as a body.');
+      onNotice('Pick an Arkon and press Edit first, then give it this device as a body.');
       return;
     }
     setDraft({
@@ -809,7 +809,7 @@ export default function Neois({
       capabilities: { ...draft.capabilities, body: true, usb: true },
     });
     onNotice(
-      `${device.label} staged as ${draft.name || 'this Neoi'}'s body. Press Save Neoi to keep it. Pairing only — Phase 1 does not drive motors.`,
+      `${device.label} staged as ${draft.name || 'this Arkon'}'s body. Press Save Arkon to keep it. Pairing only — Phase 1 does not drive motors.`,
     );
   }
 
@@ -820,14 +820,14 @@ export default function Neois({
     <div className="panel-scroll">
       {isEmpty && !showCreate && (
         <section className="panel">
-          <h2>Neois</h2>
+          <h2>Arkons</h2>
           <p className="muted">{NEOIS_EMPTY_NOTE}</p>
           <button className="primary-button" onClick={startCreate}>
             Create
           </button>
           {archived.length > 0 && (
             <p className="muted small">
-              {archived.length} starter Neoi{archived.length === 1 ? '' : 's'} archived
+              {archived.length} starter Arkon{archived.length === 1 ? '' : 's'} archived
               (not deleted).{' '}
               <button
                 className="ghost-button"
@@ -838,7 +838,7 @@ export default function Neois({
                   const rest = archived.slice(room);
                   setArchived(rest);
                   save(archiveKey, rest);
-                  onNotice(`Restored ${restore.length} archived Neoi(s).`);
+                  onNotice(`Restored ${restore.length} archived Arkon(s).`);
                 }}
               >
                 Restore archived
@@ -851,16 +851,16 @@ export default function Neois({
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Neois</h2>
+            <h2>Arkons</h2>
             <p className="muted">
               An orchestra of models that work together. Give the team one task:
-              the Lead Neoi plans, worker Neois run in parallel on real chat
+              the Lead Arkon plans, worker Arkons run in parallel on real chat
               calls, then the Lead combines the results. One plan, workers,
-              synthesis — hard stop, no infinite loops.
+              synthesis — hard stop, no infinite loops. Empty roster, max 12 — Webi is the first Arkon.
             </p>
           </div>
           <span className="badge badge-ok">
-            {enabledCount} of {neois.length} Neois enabled
+            {enabledCount} of {neois.length} Arkons enabled
           </span>
         </div>
         <label className="field">
@@ -878,10 +878,10 @@ export default function Neois({
             disabled={running || !task.trim()}
             onClick={() => void runTeam(task)}
           >
-            {running ? 'Neois working…' : 'Run the Neois'}
+            {running ? 'Arkons working…' : 'Run the Arkons'}
           </button>
           <p className="muted small">
-            Max {MAX_NEOS_PER_RUN} Neois per run. Each Neoi call uses chat
+            Max {MAX_NEOS_PER_RUN} Arkons per run. Each Arkon call uses chat
             quota: one Lead plan call, one call per worker, one synthesis
             call. Lean prompts, staggered workers — free-tier per-minute
             limits still apply.
@@ -890,7 +890,7 @@ export default function Neois({
         {runError && <p className="error-note">{runError}</p>}
         {leadStatus && (
           <p className="muted">
-            Lead Neoi {leadName}: <span className={`badge badge-${leadStatus === 'error' ? 'failed' : leadStatus}`}>{leadStatus}</span>
+            Lead Arkon {leadName}: <span className={`badge badge-${leadStatus === 'error' ? 'failed' : leadStatus}`}>{leadStatus}</span>
           </p>
         )}
         {planText && (
@@ -926,7 +926,7 @@ export default function Neois({
                       <button
                         className="ghost-button"
                         onClick={() => {
-                          onSaveFile(`Neois — ${entry.name} result`, 'text', entry.output);
+                          onSaveFile(`Arkons — ${entry.name} result`, 'text', entry.output);
                           onNotice(`${entry.name} result saved to Files.`);
                         }}
                       >
@@ -938,7 +938,7 @@ export default function Neois({
                             className="ghost-button"
                             onClick={() => {
                               onSaveFile(
-                                `Neois — ${entry.name} code`,
+                                `Arkons — ${entry.name} code`,
                                 code.language === 'html' ? 'app' : 'text',
                                 code.code,
                               );
@@ -950,7 +950,7 @@ export default function Neois({
                           {code.language === 'html' && (
                             <button
                               className="ghost-button"
-                              onClick={() => onOpenInMaker(`Neois — ${entry.name} app`, code.code)}
+                              onClick={() => onOpenInMaker(`Arkons — ${entry.name} app`, code.code)}
                             >
                               Open in Live Maker
                             </button>
@@ -962,7 +962,7 @@ export default function Neois({
                           className="ghost-button"
                           onClick={() => {
                             onSaveFile(
-                              `Neois — ${entry.name} email draft`,
+                              `Arkons — ${entry.name} email draft`,
                               'text',
                               emailDraftText(task, entry.name, entry.output),
                             );
@@ -977,7 +977,7 @@ export default function Neois({
                           className="ghost-button"
                           onClick={() => {
                             onSaveFile(
-                              `Neois — ${entry.name} checkout summary`,
+                              `Arkons — ${entry.name} checkout summary`,
                               'text',
                               checkoutSummaryText(task, entry.name, entry.output),
                             );
@@ -1012,7 +1012,7 @@ export default function Neois({
               <button
                 className="ghost-button"
                 onClick={() => {
-                  onSaveFile('Neois — team answer', 'text', finalAnswer);
+                  onSaveFile('Arkons — team answer', 'text', finalAnswer);
                   onNotice('Team answer saved to Files.');
                 }}
               >
@@ -1026,10 +1026,10 @@ export default function Neois({
 
       {(showCreate || !isEmpty) && (
       <section className="panel">
-        <h2>Make your own Neoi</h2>
+        <h2>Make your own Arkon</h2>
         <p className="muted">
           Name it, describe the specialty, and the code model (Coder,
-          Axlion Nemo 3.3) codes that Neoi for you. Preview it, test-run the
+          Axlion Nemo 3.3) codes that Arkon for you. Preview it, test-run the
           specialty, save it, done — it joins the team and runs its code in
           team runs.
         </p>
@@ -1062,7 +1062,7 @@ export default function Neois({
             disabled={coding || !customName.trim() || !customSpecialty.trim()}
             onClick={() => void codeMyNeoi()}
           >
-            {coding ? 'Coding your Neoi…' : 'Code my Neoi'}
+            {coding ? 'Coding your Arkon…' : 'Code my Arkon'}
           </button>
           <p className="muted small">
             One code-model call, uses chat quota. {NEOI_SPECIALTY_LIMIT_NOTE}
@@ -1094,7 +1094,7 @@ export default function Neois({
             {testOutput && <pre className="file-content">{testOutput}</pre>}
             <div className="export-actions">
               <button className="primary-button" onClick={saveCustomNeoi}>
-                Save Neoi
+                Save Arkon
               </button>
               <button
                 className="ghost-button"
@@ -1133,11 +1133,11 @@ export default function Neois({
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Your Neois</h2>
+            <h2>Your Arkons</h2>
             <p className="muted">
-              Stored on this device for your owner profile. {neois.length} of {MAX_NEOS} Neois.
+              Stored on this device for your owner profile. {neois.length} of {MAX_NEOS} Arkons.
               {archived.length > 0
-                ? ` ${archived.length} starter Neoi(s) archived, not deleted.`
+                ? ` ${archived.length} starter Arkon(s) archived, not deleted.`
                 : ''}
             </p>
           </div>
@@ -1154,7 +1154,7 @@ export default function Neois({
               disabled={!canCreateNeoi(neois)}
               onClick={startNew}
             >
-              + New Neoi
+              + New Arkon
             </button>
             {archived.length > 0 && (
               <button
@@ -1166,7 +1166,7 @@ export default function Neois({
                   const rest = archived.slice(room);
                   setArchived(rest);
                   save(archiveKey, rest);
-                  onNotice(`Restored ${restore.length} archived Neoi(s).`);
+                  onNotice(`Restored ${restore.length} archived Arkon(s).`);
                 }}
               >
                 Restore archived
@@ -1239,7 +1239,7 @@ export default function Neois({
 
         {draft && (
           <div className="neois-editor">
-            <h3>{neois.some((n) => n.id === draft.id) ? `Edit ${draft.name || 'Neoi'}` : 'New Neoi'}</h3>
+            <h3>{neois.some((n) => n.id === draft.id) ? `Edit ${draft.name || 'Arkon'}` : 'New Arkon'}</h3>
             <div className="field-row">
               <label className="field">
                 <span>Name</span>
@@ -1275,7 +1275,7 @@ export default function Neois({
                 value={draft.instructions}
                 onChange={(e) => setDraft({ ...draft, instructions: e.target.value })}
                 rows={3}
-                placeholder="How this Neoi should work…"
+                placeholder="How this Arkon should work…"
               />
             </label>
             <div className="neois-caps">
@@ -1341,7 +1341,7 @@ export default function Neois({
                         body: { ...draft.body, label: e.target.value },
                       })
                     }
-                    placeholder="Connect a device below, then give it to this Neoi"
+                    placeholder="Connect a device below, then give it to this Arkon"
                   />
                 </label>
               ) : null}
@@ -1355,7 +1355,7 @@ export default function Neois({
                     onChange={(e) =>
                       setDraft({ ...draft, specialty: e.target.value })
                     }
-                    placeholder="What this Neoi specialises in…"
+                    placeholder="What this Arkon specialises in…"
                   />
                 </label>
                 <label className="field">
@@ -1402,7 +1402,7 @@ export default function Neois({
             )}
             {formError && <p className="error-note">{formError}</p>}
             <div className="export-actions">
-              <button className="primary-button" onClick={saveDraft}>Save Neoi</button>
+              <button className="primary-button" onClick={saveDraft}>Save Arkon</button>
               <button
                 className="ghost-button"
                 onClick={() => {
@@ -1455,13 +1455,13 @@ export default function Neois({
                   <span className="badge badge-ok">paired · info only</span>
                 </div>
                 <p className="muted small">
-                  Phase 1 sends no commands to this device. Give it to a Neoi
+                  Phase 1 sends no commands to this device. Give it to an Arkon
                   as a body to pair them; movement needs compatible hardware
                   and firmware and is not driven yet.
                 </p>
                 <div className="export-actions">
                   <button className="ghost-button" onClick={() => giveBody(device)}>
-                    Give to edited Neoi as body
+                    Give to edited Arkon as body
                   </button>
                   <button className="ghost-button danger" onClick={() => void disconnectDevice(device)}>
                     Disconnect

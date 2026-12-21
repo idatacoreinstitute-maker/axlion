@@ -91,8 +91,8 @@ begin
   end loop;
 end $$;
 
--- Neoi shared cloud family computer (route 1): ONE shared
--- workspace for max 12 Neois. Homes are path prefixes inside
+-- Arkon shared cloud family computer (route 1): ONE shared
+-- workspace for max 12 Arkons. Homes are path prefixes inside
 -- neoi_files (neois/<slug>/... plus shared/...), enforced by the
 -- jail in shared/neoiCloud.mjs. Jobs are allowlisted tool calls
 -- only — no raw shell column exists by design. RLS owner-only.
@@ -181,7 +181,7 @@ create index if not exists neoi_drafts_user_idx on public.neoi_drafts (user_id);
 create index if not exists neoi_audit_user_at_idx
   on public.neoi_audit (user_id, at);
 
--- Maximum 12 Neois per owner, enforced in the database too.
+-- Maximum 12 Arkons per owner, enforced in the database too.
 create or replace function public.neois_max_12()
 returns trigger
 language plpgsql
@@ -191,7 +191,7 @@ begin
      and not exists (
        select 1 from public.neois
        where user_id = new.user_id and id = new.id) then
-    raise exception 'Maximum 12 Neois on the family computer.';
+    raise exception 'Maximum 12 Arkons on the family computer.';
   end if;
   return new;
 end;

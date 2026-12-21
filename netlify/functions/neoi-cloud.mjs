@@ -1,4 +1,4 @@
-// Neoi shared cloud family computer endpoint (/api/neoi-cloud).
+// Arkon shared cloud family computer endpoint (/api/neoi-cloud).
 // UI actions sit behind the Axlion security-code gate, always.
 // Runner actions (runner-claim/complete/fail) authenticate with
 // NEOI_RUNNER_TOKEN instead — the Render runner never holds

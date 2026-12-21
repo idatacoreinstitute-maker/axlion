@@ -20,6 +20,7 @@ export interface GroloRequestValue {
   stage: 'preview240' | 'refine' | 'final';
   previewApproved: boolean;
   computeLane: 'cpu' | 'gpu' | 'tpu';
+  strategy: 'macher1' | 'macher2';
 }
 
 export declare function cleanGroloDialogue(raw: unknown): string;
@@ -27,3 +28,8 @@ export declare function cleanGroloDialogue(raw: unknown): string;
 export declare function validateGroloRequest(
   body: unknown,
 ): { value: GroloRequestValue; error?: undefined } | { error: string; value?: undefined };
+
+export declare function planMacher2(opts?: { durationSeconds?: number; quotaHoursLeft?: number; reserveHours?: number }): Record<string, unknown> & { error?: string };
+export declare function estimateMacher2(opts?: { durationSeconds?: number; exactSegmentSeconds?: number }): Record<string, unknown> & { error?: string };
+export declare function macher2Confirm81Plan(opts?: { quotaHoursLeft?: number }): Record<string, unknown> & { error?: string };
+export declare const MACHER2_MEASURED: Readonly<Record<string, unknown>>;

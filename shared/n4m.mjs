@@ -21,7 +21,7 @@ export const n4mTools = [
   { id: 'chat.open', label: 'open chat', scope: 'axlion', approval: 'none',
     note: 'Opens Axlion chat; the chat model is whichever branded model is selected.' },
   { id: 'apps.open', label: 'open apps', scope: 'axlion', approval: 'none',
-    note: 'Opens real Axlion apps from the sidebar (Browser, AstraOS, Neois, Files…).' },
+    note: 'Opens real Axlion apps from the sidebar (Browser, AstraOS, Arkons, Files…).' },
   { id: 'external.action', label: 'external action', scope: 'external', approval: 'required',
     note: 'Anything outside Axlion (send, post, buy, deploy, burn GPU) needs your explicit approval first, and approval alone does not execute it.' },
 ];

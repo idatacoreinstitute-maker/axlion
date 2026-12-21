@@ -66,7 +66,7 @@ export const ASTRAOS_IS_LINUX_LABEL =
 export const DEEP_LINK_LABELS: Record<DeepLinkApp, string> = {
   animatus: 'Animatus 2.1',
   minicad: 'Sculptor 1.5',
-  neois: 'Neois',
+  neois: 'Arkons',
   selfheal: 'Mendex 1.0',
   appstore: 'App Store',
   browser: 'Browser',
@@ -137,12 +137,12 @@ export function mcpViewSummary(payload: ViewLinkPayload): McpViewSummary | null 
     case 'neois': {
       const workers = Array.isArray(payload.workers)
         ? (payload.workers as Record<string, unknown>[])
-            .map((w) => `${String(w.role ?? 'Neoi')}: ${String(w.text ?? '').slice(0, 800)}`)
+            .map((w) => `${String(w.role ?? 'Arkon')}: ${String(w.text ?? '').slice(0, 800)}`)
             .join('\n\n')
         : '';
       return {
         kind: 'neois',
-        title: 'Neois run result',
+        title: 'Arkons run result',
         body: [
           strField(payload, 'task', 1000) && `Task: ${strField(payload, 'task', 1000)}`,
           strField(payload, 'synthesis'),

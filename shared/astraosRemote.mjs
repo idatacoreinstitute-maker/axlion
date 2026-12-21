@@ -12,7 +12,7 @@
 // - Render free (0.1 CPU, 512MB, sleeps after 15min idle, ~5GB/mo
 //   outbound) CANNOT host the desktop and must not relay frames: at
 //   500kbps the bandwidth cap is ~22h/month, at 2Mbps ~5.5h. Render's
-//   job is wake/signaling only (it already runs the Neoi runner).
+//   job is wake/signaling only (it already runs the Arkon runner).
 // - Local v86 stays as the offline/no-account fallback.
 
 export const REMOTE_HOSTS = {

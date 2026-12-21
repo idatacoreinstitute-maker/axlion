@@ -181,7 +181,7 @@ export const LINUX_IMAGE: LinuxImageConfig = {
   vgaMemoryMb: 8,
 };
 
-/** Minimal v86 emulator surface Axlion uses (AstraOS + Neoi VMs). */
+/** Minimal v86 emulator surface Axlion uses (AstraOS + Arkon VMs). */
 export interface V86Emulator {
   add_listener: (event: string, fn: (...args: never[]) => void) => void;
   serial0_send: (text: string) => void;
@@ -316,7 +316,7 @@ export function sendLinuxCommand(command: string): boolean {
 }
 
 // Serial output bus: LinuxApp emits every guest serial chunk;
-// Neoi computers subscribe to capture their approved commands'
+// Arkon computers subscribe to capture their approved commands'
 // output (marker-delimited, see src/neoiComputer.ts).
 type LinuxSerialListener = (chunk: string) => void;
 const linuxSerialListeners = new Set<LinuxSerialListener>();

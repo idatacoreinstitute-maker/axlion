@@ -1,18 +1,18 @@
-// Neoi shared cloud family computer — pure core shared by the
+// Arkon shared cloud family computer — pure core shared by the
 // browser UI (local fallback), the Vercel/Netlify function
 // (route 1: Supabase home/files/queue + serverless execution),
 // the Render free runner (longer jobs), and tests.
 //
-// ONE shared computer for the whole Neoi family (max 12 Neois,
-// Webi first, roster starts empty with only Create). Each Neoi
+// ONE shared computer for the whole Arkon family (max 12 Arkons,
+// Webi first, roster starts empty with only Create). Each Arkon
 // has its own home folder inside the shared workspace plus a
 // shared/ folder. Headless text only: no display, no graphics,
-// no screenshots or pixel data ever reach a Neoi.
+// no screenshots or pixel data ever reach an Arkon.
 //
-// Security: NEVER raw shell. Neoi "commands" are structured
+// Security: NEVER raw shell. Arkon "commands" are structured
 // tool calls from the allowlist below. Every job waits for
 // Afraz Approve/Reject before anything executes. Paths are
-// jailed per-Neoi home or shared/. Web fetch/search are
+// jailed per-Arkon home or shared/. Web fetch/search are
 // SSRF-guarded with redirect re-validation. Secrets never enter
 // state, args, output, or audit (server env only).
 import { validateBrowseUrl } from './urlGuard.mjs';
@@ -33,8 +33,8 @@ export const NEOI_CLOUD_PROFILE = {
   label: '4GB profile · headless · runs on demand',
 };
 export const NEOI_CLOUD_NOTE =
-  'One shared family computer in the cloud for all Neois (max 12). ' +
-  'Each Neoi has its own home folder plus a shared folder. Headless ' +
+  'One shared family computer in the cloud for all Arkons (max 12). ' +
+  'Each Arkon has its own home folder plus a shared folder. Headless ' +
   'text only — no display, graphics, screenshots, or pixel data. ' +
   '4GB profile, low CPU, runs on demand (not a resident VM): jobs ' +
   'execute as short allowlisted tool calls after you approve each ' +
@@ -84,7 +84,7 @@ export function neoiCloudHome(neoiId) {
   return `neois/${neoiSlug(neoiId)}`;
 }
 
-/** Strip pixel-shaped payloads from text bound for a Neoi. */
+/** Strip pixel-shaped payloads from text bound for an Arkon. */
 export function sanitizeCloudText(raw) {
   return String(raw ?? '')
     .replace(/data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+/gi, '[image removed: headless]')
@@ -113,7 +113,7 @@ export function outputHash(text) {
 const SECRET_FILE_RE = /(^|\/)(\.env(\..*)?|credentials(\..*)?|id_rsa|id_ed25519|.*\.(pem|key|p12))$/i;
 
 /**
- * Jail a workspace path: scope 'home' resolves inside the Neoi's
+ * Jail a workspace path: scope 'home' resolves inside the Arkon's
  * own home, scope 'shared' inside shared/. Relative paths only;
  * traversal, absolute paths, secret filenames rejected.
  */
@@ -128,7 +128,7 @@ export function validateJailPath(neoiId, rawPath, scope = 'home', { allowEmpty =
   }
   if (rel.length > 160) return { error: 'File path is too long (160 chars max).' };
   if (rel.startsWith('/') || /^[a-z]:/i.test(rel)) {
-    return { error: 'File path must be relative to the Neoi home or shared folder, not absolute.' };
+    return { error: 'File path must be relative to the Arkon home or shared folder, not absolute.' };
   }
   if (rel.split('/').some((seg) => seg === '..' || seg === '' || seg === '.')) {
     return { error: 'File path cannot contain .., . or empty segments (jail escape).' };
@@ -263,13 +263,13 @@ export function appendAudit(state, actor, action, detail, now = Date.now()) {
 }
 
 /**
- * Sync the family roster (max 12). Roster comes from the Neois
+ * Sync the family roster (max 12). Roster comes from the Arkons
  * UI (empty at first, Webi first Create). Homes recomputed.
  */
 export function registerNeois(state, roster, now = Date.now()) {
   const list = Array.isArray(roster) ? roster : [];
   if (list.length > NEOI_CLOUD_MAX_NEOS) {
-    return { error: `Maximum ${NEOI_CLOUD_MAX_NEOS} Neois on the family computer.` };
+    return { error: `Maximum ${NEOI_CLOUD_MAX_NEOS} Arkons on the family computer.` };
   }
   const seen = new Set();
   const neois = [];
@@ -288,14 +288,14 @@ export function registerNeois(state, roster, now = Date.now()) {
   }
   let next = { ...clone(state), neois };
   next = appendAudit(next, 'afraz', 'roster.sync',
-    `${neois.length} Neoi(s) on the family computer: ${neois.map((n) => n.name).join(', ') || 'none'}.`, now);
+    `${neois.length} Arkon(s) on the family computer: ${neois.map((n) => n.name).join(', ') || 'none'}.`, now);
   return { state: next };
 }
 
 /** Propose a job. Nothing executes until Afraz approves. */
 export function proposeJob(state, input, now = Date.now()) {
   const neoi = state.neois.find((n) => n.id === input?.neoiId);
-  if (!neoi) return { error: 'That Neoi is not on the family computer roster. Create it first (max 12).' };
+  if (!neoi) return { error: 'That Arkon is not on the family computer roster. Create it first (max 12).' };
   const checked = validateToolCall(neoi.id, input.tool, input.args);
   if (checked.error) return checked;
   const lane = input.lane ?? 'route1';
@@ -495,7 +495,7 @@ export async function fetchTextGuarded(url, deps = {}) {
       res = await fetchImpl(checked.url, {
         redirect: 'manual',
         signal: controller.signal,
-        headers: { 'user-agent': 'Axlion-Neoi/1.0 (headless text fetch)' },
+        headers: { 'user-agent': 'Axlion-Arkon/1.0 (headless text fetch)' },
       });
     } catch (err) {
       throw new Error(`Fetch failed for ${checked.url}: ${err?.name === 'AbortError' ? `timed out after ${timeoutMs}ms` : err?.message || err}`);
@@ -546,7 +546,7 @@ export async function webSearch(query, deps = {}) {
   try {
     res = await fetchImpl(url, {
       signal: controller.signal,
-      headers: { 'user-agent': 'Axlion-Neoi/1.0 (headless text search)' },
+      headers: { 'user-agent': 'Axlion-Arkon/1.0 (headless text search)' },
     });
   } catch (err) {
     throw new Error(`Web search failed: ${err?.name === 'AbortError' ? 'timed out' : err?.message || err}`);
@@ -702,7 +702,7 @@ export async function executeToolCall(state, neoiId, tool, args, deps = {}) {
         state: next,
         output: [
           `Shared family computer · ${NEOI_CLOUD_PROFILE.label} · display none · graphics none`,
-          `${next.neois.length}/${NEOI_CLOUD_MAX_NEOS} Neois: ${next.neois.map((n) => n.name).join(', ') || 'none yet'}`,
+          `${next.neois.length}/${NEOI_CLOUD_MAX_NEOS} Arkons: ${next.neois.map((n) => n.name).join(', ') || 'none yet'}`,
           `${Object.keys(next.files).length} file(s), ${totalChars} chars · ${next.drafts.length} email draft(s)`,
           `${next.jobs.length} job(s) in queue history, ${pending} waiting for approval`,
         ].join('\n'),

@@ -797,7 +797,7 @@ export default function LinuxApp({
       // state per byte re-rendered thousands of times during
       // boot, stealing main-thread CPU from the emulator.
       // Buffer + flush <= every 120ms (immediate on ready
-      // markers). Neoi serial listeners get the same text,
+      // markers). Arkon serial listeners get the same text,
       // chunked; marker parsing is chunk-safe.
       let serialBuffer = '';
       let lastFlush = Date.now();

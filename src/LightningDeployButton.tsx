@@ -1,5 +1,5 @@
 import { lightningDeployPlan } from '../shared/lightningDeploy.mjs';
-/** One shared deploy button for all Neois/heavy jobs (not per job). */
+/** One shared deploy button for all Arkons/heavy jobs (not per job). */
 export default function LightningDeployButton({ onNotice }: { onNotice: (n: string) => void }) {
   const plan = lightningDeployPlan();
   async function deploy() {

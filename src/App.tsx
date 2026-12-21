@@ -97,6 +97,7 @@ import {
 import { defaultClusterSlots } from '../shared/clusterOrchestration.mjs';
 import ModelPicker from './ModelPicker';
 import { STILLMIN_SIZES, validateStillminRequest } from '../shared/stillminValidation.mjs';
+import { estimateMacher2 } from '../shared/macher2.mjs';
 import {
   brandForChatModel,
   brandedSelectionAction,
@@ -150,7 +151,7 @@ import {
 // arrives only when Afraz actually opens it.
 const Animatus = lazy(() => import('./Animatus'));
 const SelfHeal = lazy(() => import('./SelfHeal'));
-const Neois = lazy(() => import('./Neois'));
+const Arkons = lazy(() => import('./Neois'));
 const ClusterOrchestration = lazy(() => import('./ClusterOrchestration'));
 const Hearing = lazy(() => import('./Hearing'));
 const AppStore = lazy(() => import('./AppStore'));
@@ -177,7 +178,7 @@ const VIEW_LABELS: Record<View, string> = {
   browser: 'Browser',
   animatus: 'Animatus 2.1',
   selfheal: 'Mendex 1.0',
-  neois: 'Neois',
+  neois: 'Arkons',
   maker: 'Live Maker',
   files: 'Files',
   terminal: 'Terminal',
@@ -201,7 +202,7 @@ const SIDEBAR_APPS: { view: View; glyph: string; hint: string; keywords: string 
   { view: 'minicad', glyph: '◆', hint: 'Press & sculpt 3D', keywords: '3d sculptor mesh cad' },
   { view: 'hearing', glyph: '∿', hint: 'Audio hearing', keywords: 'audion music sound listen' },
   { view: 'n4m', glyph: 'n4', hint: 'personal agent · memory + approvals', keywords: 'n4m agent memory tools approvals personal' },
-  { view: 'neois', glyph: '⬢', hint: 'Your AI team', keywords: 'agents webi family computer' },
+  { view: 'neois', glyph: '⬢', hint: 'Your AI team', keywords: 'arkon arkons agents webi family computer' },
   { view: 'maker', glyph: '✦', hint: 'Build & ship apps', keywords: 'dextram code deploy live maker' },
   { view: 'selfheal', glyph: '✚', hint: 'Self-heal inbox', keywords: 'mendex heal fix bugs' },
   { view: 'files', glyph: '▤', hint: 'Chats, clips, apps', keywords: 'files ssd storage downloads' },
@@ -301,7 +302,7 @@ export default function App() {
   const [selfHealExternalRun, setSelfHealExternalRun] = useState<
     { id: string; run: SelfHealRun } | null
   >(null);
-  // Neois team run staged from COMMS via the neois_run tool. The Neois
+  // Arkons team run staged from COMMS via the neois_run tool. The Arkons
   // window runs it and resolves this promise with the real result.
   const [neoisExternalRun, setNeoisExternalRun] = useState<
     { id: string; task: string; names?: string[] } | null
@@ -2374,7 +2375,7 @@ export default function App() {
         });
       }
       case 'neois_run': {
-        // Neois: orchestra of models. Opens the Neois window and runs
+        // Arkons: orchestra of models. Opens the Arkons window and runs
         // the team there (Lead plans, workers parallel, Lead
         // synthesizes, hard stop). Waits for the real result.
         const task = String(args.task || '').trim();
@@ -2382,7 +2383,7 @@ export default function App() {
         if (neoisResolverRef.current) {
           return JSON.stringify({
             ok: false,
-            error: 'A Neois team run is already in progress. Wait for it to finish.',
+            error: 'An Arkons team run is already in progress. Wait for it to finish.',
           });
         }
         const names = Array.isArray(args.neois)
@@ -2935,6 +2936,16 @@ export default function App() {
                 quality vs a direct exact final is unproven until you A/B them.
               </p>
               <p className="muted">
+                Grolo Macher 2.0 (measured, not wired into submit yet): 192x112 grain first,
+                your approval on the actual grain video, then warm-start refine — composition
+                inherits the grain instead of drifting. Measured 17-frame segment 203.7s vs
+                371.0s exact (1.821x). For the selected {groloLength}s length the estimate is
+                ~{String(estimateMacher2({ durationSeconds: groloLength }).macher2WallMinutes)} min
+                wall vs ~{String(estimateMacher2({ durationSeconds: groloLength }).exactWallMinutes)} min
+                exact — an extrapolation until the 81-frame confirm burn measures it, judged on
+                video motion, never a still.
+              </p>
+              <p className="muted">
                 Audio: speech is the character in the scene, in character — there is NO narrator.
                 External voice only, server-side — not Vono. Animal sounds and
                 ambience come from real open-license recordings with attribution recorded, never
@@ -3208,7 +3219,7 @@ export default function App() {
         );
       case 'neois':
         return (
-          <Neois
+          <Arkons
             ownerId={profile.ownerId}
             onNotice={setNotice}
             onSaveFile={(name, kind, content) => {
@@ -3943,13 +3954,13 @@ export default function App() {
               <h3 className="queue-title">Axlion MCP server</h3>
               <p className="muted">
                 Other AIs can call Axlion as MCP tools (chat, voice, Grolo, Animatus,
-                MiniCAD, Neois, App Store search, browse, Self-Heal) over Streamable HTTP.
+                MiniCAD, Arkons, App Store search, browse, Self-Heal) over Streamable HTTP.
                 Endpoint: <strong>{`${window.location.origin}/api/mcp`}</strong>. Auth is
                 your security code as an <code>x-axlion-code</code> header — keep it in
                 your MCP client's secret/env settings, never in a committed file.
                 Every result returns a visible <code>viewUrl</code>/<code>openUrl</code> link —
                 click it and Axlion opens on that exact MiniCAD model, Animatus
-                animation, Grolo job, or Neois result (gate still applies; no
+                animation, Grolo job, or Arkons result (gate still applies; no
                 code or secret is ever in the link).
               </p>
               <pre className="file-content">{JSON.stringify(
@@ -4623,7 +4634,7 @@ export default function App() {
                 )}
               </div>
               <p className="composer-foot">
-                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Neois team, AstraOS (the real Linux desktop), and the
+                Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Arkons team, AstraOS (the real Linux desktop), and the
                 Alta controlled login browser. Terminal is simulated and labelled.
               </p>
             </div>

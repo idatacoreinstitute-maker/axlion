@@ -1,4 +1,4 @@
-// Neoi shared cloud family computer — client layer.
+// Arkon shared cloud family computer — client layer.
 //
 // Cloud mode: home/files/queue/audit in Supabase via the gated
 // /api/neoi-cloud function (route 1 serverless execution, Render
@@ -6,7 +6,7 @@
 // allowlist core (shared/neoiCloud.mjs) with state on this
 // device; web search/fetch still go through the gated stateless
 // tool route after approval. Either way: one shared computer,
-// max 12 Neois, Approve/Reject per job, headless text only,
+// max 12 Arkons, Approve/Reject per job, headless text only,
 // no raw shell.
 import { callFunction, load, save } from './lib';
 import { supabaseAccessToken } from './supabase';

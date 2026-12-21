@@ -59,7 +59,7 @@ function fakeIndexedDb() {
 
 test('pre-drawn frame: guest apps, taskbar, honest starting note', () => {
   const labels = PRECOMPUTED_DESKTOP_ICONS.map((i) => i.label);
-  for (const app of ['Animatus', 'MiniCAD', 'Neois', 'Self-Heal', 'Browser', 'App Store', 'Terminal', 'Files', 'Settings']) {
+  for (const app of ['Animatus', 'MiniCAD', 'Arkons', 'Self-Heal', 'Browser', 'App Store', 'Terminal', 'Files', 'Settings']) {
     assert.ok(labels.includes(app), app);
   }
   assert.match(PRECOMPUTED_FRAME_NOTE, /not interactive yet/);

@@ -1,8 +1,8 @@
-// Personal Neoi VM runtime: ONE headless v86 emulator instance
-// per Neoi, powered on demand, only one Neoi VM at a time.
+// Personal Arkon VM runtime: ONE headless v86 emulator instance
+// per Arkon, powered on demand, only one Arkon VM at a time.
 // No screen_container is ever attached — display invisible, no
 // graphics, keyboard/mouse/speaker disabled, serial text only.
-// Guest: light Buildroot Linux ISO (BusyBox). Per-Neoi state
+// Guest: light Buildroot Linux ISO (BusyBox). Per-Arkon state
 // snapshot in IndexedDB, versioned + RAM-keyed (v86 state only
 // restores into identical options). 4GB profile with honest
 // device cap + RAM fallback ladder and visible warnings.
@@ -212,7 +212,7 @@ class NeoiVmManager {
   }
 
   /**
-   * Power on this Neoi's personal VM. One-active rule enforced;
+   * Power on this Arkon's personal VM. One-active rule enforced;
    * RAM cap + fallback ladder with warnings; snapshot restore
    * when a saved state matches RAM + guest version.
    */
@@ -367,7 +367,7 @@ class NeoiVmManager {
     });
   }
 
-  /** Power off, saving this Neoi's state snapshot first. */
+  /** Power off, saving this Arkon's state snapshot first. */
   async powerOff(saveState = true): Promise<NeoiVmRuntimeState> {
     const emu = this.emu;
     const { activeNeoiId, ramMb } = this.state;

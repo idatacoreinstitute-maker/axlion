@@ -1,7 +1,7 @@
 // Central server config + env fallback for Axlion.
 //
 // One place resolves every env name/fallback so cluster, picker,
-// status, quota, Neoi cloud, email, and Grolo/Stillmin all agree.
+// status, quota, Arkon cloud, email, and Grolo/Stillmin all agree.
 // Secrets are server-only: resolveConfig returns values for server
 // code; configStatus/brandedConfigStatus return NAMES ONLY
 // (present/missing + Afraz's next step) and are safe to send to the
@@ -103,7 +103,7 @@ export function configStatus(env = process.env) {
       ],
       pasteStep(['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY']),
       { sources: { url: c.supabaseUrlSource, anonKey: c.supabaseAnonKeySource } }),
-    group('neoi-runner', 'Neoi family-computer runner',
+    group('neoi-runner', 'Arkon family-computer runner',
       Boolean(c.supabaseUrl && c.supabaseAnonKey && c.supabaseServiceRoleKey
         && c.neoiOwnerUserId && c.neoiRunnerToken),
       [
@@ -119,7 +119,7 @@ export function configStatus(env = process.env) {
         ...(c.lightningWorkerToken ? [] : ['LIGHTNING_WORKER_TOKEN']),
       ],
       'Afraz step: start the Lightning Studio (manual Restart click), deploy the worker there, then set LIGHTNING_WORKER_URL + LIGHTNING_WORKER_TOKEN on Render.'),
-    group('email', 'Neoi real email send', c.email.configured,
+    group('email', 'Arkon real email send', c.email.configured,
       c.email.configured ? [] : c.email.missing,
       pasteStep(c.email.missing.length ? c.email.missing : ['AGENTMAIL_API_KEY', 'AGENTMAIL_INBOX_ID']),
       { provider: c.email.provider || null }),

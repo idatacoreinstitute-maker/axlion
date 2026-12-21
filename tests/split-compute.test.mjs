@@ -29,9 +29,9 @@ test('draw list is tiny vs a frame', () => {
   assert.ok(d.draw.some((o) => o.op === 'icon' && o.app === 'Browser'));
 });
 test('app order from AI calc respected', () => {
-  const d = computeDesktop({ plan: { appOrder: ['Neois', 'Browser'] } });
+  const d = computeDesktop({ plan: { appOrder: ['Arkons', 'Browser'] } });
   const icons = d.draw.filter((o) => o.op === 'icon');
-  assert.equal(icons[0].app, 'Neois'); assert.equal(icons[1].app, 'Browser');
+  assert.equal(icons[0].app, 'Arkons'); assert.equal(icons[1].app, 'Browser');
 });
 test('boot plan drops optional on weak score', () => {
   const weak = computeBootPlan({ score: 20 });

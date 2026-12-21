@@ -72,7 +72,7 @@ export function validateCalcPlan(raw = {}) {
 
 export const DEFAULT_APPS = [
   'Browser', 'App Store', 'Terminal', 'Files', 'Settings', 'Animatus',
-  'MiniCAD', 'Neois', 'Self-Heal', 'Live Maker', 'Model Cluster',
+  'MiniCAD', 'Arkons', 'Self-Heal', 'Live Maker', 'Model Cluster',
 ];
 
 // The calculation itself: desktop geometry -> draw list the device

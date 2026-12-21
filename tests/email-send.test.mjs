@@ -11,7 +11,7 @@ function stateWithWebi() {
   const s = createSharedComputer('owner-1');
   return registerNeois(s, [{ id: 'webi', name: 'Webi', specialty: 'web + email' }]).state;
 }
-const msg = { to: 'museisabot@muse.ai', subject: 'Neoi test', body: 'Hello from Webi.' };
+const msg = { to: 'museisabot@muse.ai', subject: 'Arkon test', body: 'Hello from Webi.' };
 
 test('email.send validated, route1 only', () => {
   assert.equal(validateToolCall('webi', 'email.send', msg).tool, 'email.send');

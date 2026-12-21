@@ -19,7 +19,7 @@ test('runDextram sequences + degraded final fallback',async()=>{
  await assert.rejects(runDextram({tierId:'dextram-forge',task:'x',callStep:async()=>{throw new Error('down');}}),/draft failed/);
 });
 test('Lightning shared deploy button manual, one in panel',()=>{
- const p=lightningDeployPlan();assert.equal(p.shared,true);assert.equal(p.autoClick,false);assert.match(p.command,/worker\.mjs/);assert.match(p.note,/all Neois/);
+ const p=lightningDeployPlan();assert.equal(p.shared,true);assert.equal(p.autoClick,false);assert.match(p.command,/worker\.mjs/);assert.match(p.note,/all Arkons/);
  const panel=readFileSync(new URL('../src/NeoiCloud.tsx',import.meta.url),'utf8');
  assert.equal((panel.match(/<LightningDeployButton/g)||[]).length,1);
  const btn=readFileSync(new URL('../src/LightningDeployButton.tsx',import.meta.url),'utf8');

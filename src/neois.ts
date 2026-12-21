@@ -1,16 +1,16 @@
-// Neois (Afraz 2026-12-13): an orchestra of models that work together —
-// a Neoi, the Neois. Phase 1 is real where possible and honest where
+// Arkons (Afraz 2026-12-13): an orchestra of models that work together —
+// an Arkon, the Arkons. Phase 1 is real where possible and honest where
 // not: team runs call the real Groq models through /api/chat; code
 // output really saves to Files / Live Maker; USB pairing is real
 // WebUSB/WebSerial device info. Email is Alta-alias drafting only
 // (nothing is sent, aliases are never auto-created), checkouts are
 // approval-gated summaries only (nothing is charged), a "body" is
-// pairing + status only (no motors are driven). Each Neoi has its
+// pairing + status only (no motors are driven). Each Arkon has its
 // own personal headless VM (src/neoiComputer.ts + src/neoiVm.ts):
 // commands queue for Afraz approval and never auto-run; no fake
 // desktop. Roster starts EMPTY (Afraz 2026-12-14: no starter
 // bots, only a Create button, build up slowly, maximum 12).
-// First created Neoi is Webi: web search + Alta for emails.
+// First created Arkon is Webi: web search + Alta for emails.
 import { neoiComputerPromptLines, neoiHomeDir } from './neoiComputer.ts';
 
 export const NEOI_GROQ_MODELS = [
@@ -36,7 +36,7 @@ export function neoiModelLabel(model: NeoiModel): string {
   return NEOI_MODEL_OPTIONS.find((o) => o.value === model)?.label ?? model;
 }
 
-/** Chat model behind a Neoi. Specialists plan in text via Qwen; they do
+/** Chat model behind an Arkon. Specialists plan in text via Qwen; they do
  *  not auto-create an animation or submit a Grolo job. */
 export function neoiChatModel(model: NeoiModel): string {
   return model === 'animatus' || model === 'grolo'
@@ -73,7 +73,7 @@ export const NEOI_CAPABILITIES: NeoiCapabilityInfo[] = [
     state: 'real',
     stateLabel: 'Real',
     detail:
-      'A Neoi can write code and you can save it to Files or open it in Live Maker. It does not run code on a real machine yet.',
+      'An Arkon can write code and you can save it to Files or open it in Live Maker. It does not run code on a real machine yet.',
   },
   {
     key: 'email',
@@ -81,7 +81,7 @@ export const NEOI_CAPABILITIES: NeoiCapabilityInfo[] = [
     state: 'approval-gated',
     stateLabel: 'Draft + Alta only',
     detail:
-      'Neois can draft email text and ask for an Alta alias through the existing Alta flow. Phase 1 does not send email itself and never auto-creates aliases — you pick and confirm in Alta.',
+      'Arkons can draft email text and ask for an Alta alias through the existing Alta flow. Phase 1 does not send email itself and never auto-creates aliases — you pick and confirm in Alta.',
   },
   {
     key: 'checkout',
@@ -89,7 +89,7 @@ export const NEOI_CAPABILITIES: NeoiCapabilityInfo[] = [
     state: 'approval-gated',
     stateLabel: 'Needs your approval + payment setup',
     detail:
-      'A Neoi can prepare a checkout summary for your approval. Buying needs your explicit approval and a real payment route. Phase 1 charges nothing and never fakes a purchase.',
+      'An Arkon can prepare a checkout summary for your approval. Buying needs your explicit approval and a real payment route. Phase 1 charges nothing and never fakes a purchase.',
   },
   {
     key: 'usb',
@@ -105,7 +105,7 @@ export const NEOI_CAPABILITIES: NeoiCapabilityInfo[] = [
     state: 'pairing-only',
     stateLabel: 'Pairing only',
     detail:
-      'Give a Neoi a body: pair a connected USB/serial device or a body endpoint URL. Movement needs compatible hardware and firmware — Phase 1 only pairs and shows status, it does not drive motors.',
+      'Give an Arkon a body: pair a connected USB/serial device or a body endpoint URL. Movement needs compatible hardware and firmware — Phase 1 only pairs and shows status, it does not drive motors.',
   },
   {
     key: 'computer',
@@ -113,7 +113,7 @@ export const NEOI_CAPABILITIES: NeoiCapabilityInfo[] = [
     state: 'approval-gated',
     stateLabel: 'Shared cloud + own VM, approval per job',
     detail:
-      'All Neois (max 12) share ONE cloud family computer: each Neoi has its own home folder plus a shared folder, home/files/queue/audit in Supabase when signed in (local fallback on this device otherwise), allowlisted tools only — files, web search/fetch, Alta email drafts, text transforms — never raw shell, and every job waits for your approval (Approve/Reject per job). Longer web/text jobs can run on the free Render runner (512MB, sleeps when idle). Each Neoi ALSO keeps its own personal headless virtual machine on this device (low-rank CPU, 4GB RAM profile, no graphics, display invisible, private to itself; text/serial only — no screen, screenshots, or pixel data). Only one Neoi VM is powered at a time; 4GB may exceed browser tab limits and falls back with a warning.',
+      'All Arkons (max 12) share ONE cloud family computer: each Arkon has its own home folder plus a shared folder, home/files/queue/audit in Supabase when signed in (local fallback on this device otherwise), allowlisted tools only — files, web search/fetch, Alta email drafts, text transforms — never raw shell, and every job waits for your approval (Approve/Reject per job). Longer web/text jobs can run on the free Render runner (512MB, sleeps when idle). Each Arkon ALSO keeps its own personal headless virtual machine on this device (low-rank CPU, 4GB RAM profile, no graphics, display invisible, private to itself; text/serial only — no screen, screenshots, or pixel data). Only one Arkon VM is powered at a time; 4GB may exceed browser tab limits and falls back with a warning.',
   },
 ];
 
@@ -127,7 +127,7 @@ export interface NeoiBody {
   endpointUrl?: string;
 }
 
-export interface Neoi {
+export interface Arkon {
   id: string;
   ownerId?: string;
   name: string;
@@ -137,25 +137,25 @@ export interface Neoi {
   capabilities: Record<NeoiCapability, boolean>;
   body: NeoiBody;
   enabled: boolean;
-  /** "Make your own Neoi": Afraz describes a specialty, the code model
-   *  codes it, and the Neoi runs that specialty code in a sandbox. */
+  /** "Make your own Arkon": Afraz describes a specialty, the code model
+   *  codes it, and the Arkon runs that specialty code in a sandbox. */
   custom?: boolean;
   specialty?: string;
   specialtyCode?: string;
 }
 
 export const MAX_NEOS_PER_RUN = 6;
-/** Afraz 2026-12-14: maximum 12 Neois, built up slowly. */
+/** Afraz 2026-12-14: maximum 12 Arkons, built up slowly. */
 export const MAX_NEOS_STORED = 12;
 export const MAX_NEOS = MAX_NEOS_STORED;
 export const NEOIS_EMPTY_NOTE =
-  'No Neois yet. Create your first Neoi and build up slowly — maximum 12 Neois.';
-export const NEOIS_MAX_NOTE = 'Maximum 12 Neois. Delete one before creating another.';
+  'No Arkons yet. Create your first Arkon and build up slowly — maximum 12 Arkons.';
+export const NEOIS_MAX_NOTE = 'Maximum 12 Arkons. Delete one before creating another.';
 export const NEOIS_QUOTA_NOTE =
-  'Each Neoi call uses chat quota: one Lead plan call, one call per worker Neoi, and one Lead synthesis call. Lean prompts only, workers staggered, free-tier per-minute limits still apply. One plan, then workers, then synthesis — hard stop, no infinite loops.';
+  'Each Arkon call uses chat quota: one Lead plan call, one call per worker Arkon, and one Lead synthesis call. Lean prompts only, workers staggered, free-tier per-minute limits still apply. One plan, then workers, then synthesis — hard stop, no infinite loops.';
 
 /** Lean-call input caps (chars). Qwen free tier allows 7000 input
- *  tokens/minute; every Neoi prompt is kept far under that (~chars/4). */
+ *  tokens/minute; every Arkon prompt is kept far under that (~chars/4). */
 export const NEOI_PROMPT_CAPS = {
   task: 1600,
   subtask: 800,
@@ -188,7 +188,7 @@ const allCaps = (on: NeoiCapability[]): Record<NeoiCapability, boolean> => ({
   computer: on.includes('computer'),
 });
 
-export function starterNeois(ownerId: string): Neoi[] {
+export function starterNeois(ownerId: string): Arkon[] {
   const base = { ownerId, body: { kind: 'none' as NeoiBodyKind }, enabled: true };
   return [
     {
@@ -249,13 +249,13 @@ export function starterNeois(ownerId: string): Neoi[] {
  * section, only Create). starterNeois() stays as the fixture /
  * archive detector. Existing stored starters are ARCHIVED
  * (hidden, kept in storage, restorable), never deleted;
- * user-created/custom Neois are always kept active.
+ * user-created/custom Arkons are always kept active.
  */
 export const STARTER_NEOI_IDS = [
   'neoi-lead', 'neoi-coder', 'neoi-scout', 'neoi-animator', 'neoi-video',
 ] as const;
 
-export function isStarterNeoi(neoi: Neoi): boolean {
+export function isStarterNeoi(neoi: Arkon): boolean {
   return (STARTER_NEOI_IDS as readonly string[]).includes(neoi.id) && !neoi.custom;
 }
 
@@ -267,11 +267,11 @@ export function isStarterNeoi(neoi: Neoi): boolean {
 export function migrateNeoiRoster(
   raw: unknown,
   ownerId: string,
-): { active: Neoi[]; archived: Neoi[] } {
+): { active: Arkon[]; archived: Arkon[] } {
   const parsed = parseNeoisUncapped(raw, ownerId);
   if (!parsed) return { active: [], archived: [] };
-  const active: Neoi[] = [];
-  const archived: Neoi[] = [];
+  const active: Arkon[] = [];
+  const archived: Arkon[] = [];
   for (const neoi of parsed) {
     if (isStarterNeoi(neoi) || active.length >= MAX_NEOS) archived.push(neoi);
     else active.push(neoi);
@@ -279,13 +279,13 @@ export function migrateNeoiRoster(
   return { active, archived };
 }
 
-/** True when another Neoi may be created (max 12 enforced). */
-export function canCreateNeoi(roster: Neoi[]): boolean {
+/** True when another Arkon may be created (max 12 enforced). */
+export function canCreateNeoi(roster: Arkon[]): boolean {
   return roster.length < MAX_NEOS;
 }
 
 /**
- * Webi: the first Neoi Afraz creates (prefilled on first Create
+ * Webi: the first Arkon Afraz creates (prefilled on first Create
  * tap, never seeded before it). Specialty: search the web + use
  * Alta to do emails. Browse/search + Alta alias flow, approval
  * gates unchanged; email sends only with Afraz approval.
@@ -307,7 +307,7 @@ export const WEBI_TEMPLATE = {
   capabilities: allCaps(['email', 'computer']),
 };
 
-export function webiNeoi(ownerId: string, id: string): Neoi {
+export function webiNeoi(ownerId: string, id: string): Arkon {
   return {
     id,
     ownerId,
@@ -381,16 +381,16 @@ export function validateBodyEndpoint(
 }
 
 export function validateNeoi(
-  input: Partial<Neoi>,
+  input: Partial<Arkon>,
   ownerId: string,
-): { neoi: Neoi } | { error: string } {
+): { neoi: Arkon } | { error: string } {
   const name = String(input.name ?? '').trim().slice(0, 40);
-  if (!name) return { error: 'A Neoi needs a name.' };
+  if (!name) return { error: 'An Arkon needs a name.' };
   const role = String(input.role ?? '').trim().slice(0, 60) || 'Helper';
   const model = NEOI_MODEL_OPTIONS.some((o) => o.value === input.model)
     ? (input.model as NeoiModel)
     : null;
-  if (!model) return { error: `Unknown Neoi model "${String(input.model)}".` };
+  if (!model) return { error: `Unknown Arkon model "${String(input.model)}".` };
   const instructions = String(input.instructions ?? '').slice(0, 1000);
   const caps = input.capabilities ?? ({} as Record<NeoiCapability, boolean>);
   const capabilities = allCaps(
@@ -435,53 +435,53 @@ export function validateNeoi(
   };
 }
 
-/** Parse stored Neois uncapped (migration archives overflow). */
-export function parseNeoisUncapped(raw: unknown, ownerId: string): Neoi[] | null {
+/** Parse stored Arkons uncapped (migration archives overflow). */
+export function parseNeoisUncapped(raw: unknown, ownerId: string): Arkon[] | null {
   if (!Array.isArray(raw)) return null;
-  const out: Neoi[] = [];
+  const out: Arkon[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const checked = validateNeoi(item as Partial<Neoi>, ownerId);
+    const checked = validateNeoi(item as Partial<Arkon>, ownerId);
     if ('neoi' in checked) out.push(checked.neoi);
   }
   return out;
 }
 
 /**
- * Parse stored Neois for an owner, capped at MAX_NEOS (12).
+ * Parse stored Arkons for an owner, capped at MAX_NEOS (12).
  * null = never stored = EMPTY roster (no starter seeding).
  */
-export function parseNeois(raw: unknown, ownerId: string): Neoi[] | null {
+export function parseNeois(raw: unknown, ownerId: string): Arkon[] | null {
   const parsed = parseNeoisUncapped(raw, ownerId);
   return parsed ? parsed.slice(0, MAX_NEOS) : null;
 }
 
 export interface NeoisTeamPlan {
-  lead: Neoi;
-  workers: Neoi[];
+  lead: Arkon;
+  workers: Arkon[];
   capped: boolean;
   quotaNote: string;
 }
 
-/** Pick the team for one run: enabled Neois, capped, Lead first. */
+/** Pick the team for one run: enabled Arkons, capped, Lead first. */
 export function planTeamRun(
   task: string,
-  neois: Neoi[],
+  neois: Arkon[],
   onlyNames?: string[],
 ): NeoisTeamPlan | { error: string } {
-  if (!String(task ?? '').trim()) return { error: 'Give the Neois a task first.' };
+  if (!String(task ?? '').trim()) return { error: 'Give the Arkons a task first.' };
   let team = neois.filter((n) => n.enabled);
   if (onlyNames?.length) {
     const wanted = new Set(onlyNames.map((s) => s.trim().toLowerCase()));
     team = team.filter((n) => wanted.has(n.name.toLowerCase()));
     if (!team.length) {
       return {
-        error: `No enabled Neoi matches: ${onlyNames.join(', ')}. Nothing ran.`,
+        error: `No enabled Arkon matches: ${onlyNames.join(', ')}. Nothing ran.`,
       };
     }
   }
   if (!team.length) {
-    return { error: 'No Neoi is enabled. Enable at least one Neoi, then run the team.' };
+    return { error: 'No Arkon is enabled. Enable at least one Arkon, then run the team.' };
   }
   const capped = team.length > MAX_NEOS_PER_RUN;
   team = team.slice(0, MAX_NEOS_PER_RUN);
@@ -502,7 +502,7 @@ export interface NeoiSubtask {
 export function parseLeadPlan(
   text: string,
   task: string,
-  workers: Neoi[],
+  workers: Arkon[],
 ): NeoiSubtask[] {
   return parseLeadPlanDetailed(text, task, workers).subtasks;
 }
@@ -510,12 +510,12 @@ export function parseLeadPlan(
 export function parseLeadPlanDetailed(
   text: string,
   task: string,
-  workers: Neoi[],
+  workers: Arkon[],
 ): { subtasks: NeoiSubtask[]; usedFallback: boolean } {
   const fallback = (): NeoiSubtask[] =>
     workers.map((w) => ({
       neoiId: w.id,
-      subtask: `As the ${w.role} Neoi, work on your part of this task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
+      subtask: `As the ${w.role} Arkon, work on your part of this task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
     }));
   const match = String(text ?? '').match(/\{[\s\S]*\}/);
   if (!match) return { subtasks: fallback(), usedFallback: true };
@@ -524,7 +524,7 @@ export function parseLeadPlanDetailed(
       subtasks?: { neoi?: string; neoiId?: string; subtask?: string }[];
     };
     if (!Array.isArray(parsed.subtasks)) return { subtasks: fallback(), usedFallback: true };
-    const byKey = new Map<string, Neoi>();
+    const byKey = new Map<string, Arkon>();
     for (const w of workers) {
       byKey.set(w.id.toLowerCase(), w);
       byKey.set(w.name.toLowerCase(), w);
@@ -546,7 +546,7 @@ export function parseLeadPlanDetailed(
       if (!seen.has(w.id)) {
         out.push({
           neoiId: w.id,
-          subtask: `As the ${w.role} Neoi, work on your part of this task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
+          subtask: `As the ${w.role} Arkon, work on your part of this task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
         });
       }
     }
@@ -559,12 +559,12 @@ export function parseLeadPlanDetailed(
 const HONESTY_RULES =
   'Honesty rules: never claim an email was sent, a checkout was completed, a USB device was controlled, a body moved, or a computer command ran unless a tool result proves it. Email is draft plus Alta alias only, with Afraz confirming in Alta. Checkouts need Afraz explicit approval and a real payment route. A body is pairing and status only in Phase 1. Computer commands only queue for Afraz approval in your own personal VM; requesting one is not running one.';
 
-export function leadPlanPrompt(task: string, workers: Neoi[]): string {
+export function leadPlanPrompt(task: string, workers: Arkon[]): string {
   const roster = workers
     .map((w) => `- ${trimNeoiText(w.name, 40)} (${trimNeoiText(w.role, 60)}, ${neoiModelLabel(w.model)})`)
     .join('\n');
   return [
-    'You are the Lead Neoi in Axlion. The Neois are an orchestra of models that work together.',
+    'You are the Lead Arkon in Axlion. The Arkons are an orchestra of models that work together.',
     `Task from Afraz: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
     workers.length
       ? `Your team:\n${roster}\nReply with JSON only, exactly this shape: {"subtasks":[{"neoi":"<name>","subtask":"<one clear subtask>"}]}. One subtask per team member. No other text. Do not call tools.`
@@ -573,12 +573,12 @@ export function leadPlanPrompt(task: string, workers: Neoi[]): string {
   ].join('\n\n');
 }
 
-export function workerPrompt(neoi: Neoi, task: string, subtask: string): string {
+export function workerPrompt(neoi: Arkon, task: string, subtask: string): string {
   return [
-    `You are ${neoi.name}, a Neoi in Axlion. Your role: ${neoi.role}. Model: ${neoiModelLabel(neoi.model)}.`,
+    `You are ${neoi.name}, an Arkon in Axlion. Your role: ${neoi.role}. Model: ${neoiModelLabel(neoi.model)}.`,
     neoi.instructions ? `Your instructions: ${trimNeoiText(neoi.instructions, NEOI_PROMPT_CAPS.instructions)}` : '',
     `Team task from Afraz: ${trimNeoiText(task, NEOI_PROMPT_CAPS.task)}`,
-    `Your subtask from the Lead Neoi: ${trimNeoiText(subtask, NEOI_PROMPT_CAPS.subtask)}`,
+    `Your subtask from the Lead Arkon: ${trimNeoiText(subtask, NEOI_PROMPT_CAPS.subtask)}`,
     'Do your subtask now and reply with the actual result in plain text. Do not call tools. If you write code, put the complete code in one fenced block.',
     neoi.capabilities.computer
       ? neoiComputerPromptLines(neoi.name, neoiHomeDir(neoi.id))
@@ -611,10 +611,10 @@ export function synthesisPrompt(
     )
     .join('\n\n');
   return [
-    'You are the Lead Neoi in Axlion. Combine your team results into one final answer for Afraz.',
+    'You are the Lead Arkon in Axlion. Combine your team results into one final answer for Afraz.',
     `Task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.synthesisTask)}`,
     `Team results:\n${parts || '(no worker results — answer the task yourself)'}`,
-    'Reply in plain text, answer first. Name which Neoi did what. Report failures exactly; never hide a failed Neoi. Do not call tools.',
+    'Reply in plain text, answer first. Name which Arkon did what. Report failures exactly; never hide a failed Arkon. Do not call tools.',
     HONESTY_RULES,
   ].join('\n\n');
 }
@@ -636,9 +636,9 @@ export function extractCodeBlock(
 
 export function checkoutSummaryText(task: string, neoiName: string, output: string): string {
   return [
-    'Neois checkout summary — NOT a purchase.',
+    'Arkons checkout summary — NOT a purchase.',
     'Status: needs your approval + payment setup. Nothing was charged, nothing was bought.',
-    `Prepared by: ${neoiName} (a Neoi)`,
+    `Prepared by: ${neoiName} (an Arkon)`,
     `Task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.synthesisTask)}`,
     '',
     output.trim(),
@@ -649,9 +649,9 @@ export function checkoutSummaryText(task: string, neoiName: string, output: stri
 
 export function emailDraftText(task: string, neoiName: string, output: string): string {
   return [
-    'Neois email draft — NOT sent.',
+    'Arkons email draft — NOT sent.',
     'Phase 1 does not send email itself. Sending needs a real mail route; aliases come only through Alta with Afraz picking and confirming.',
-    `Drafted by: ${neoiName} (a Neoi)`,
+    `Drafted by: ${neoiName} (an Arkon)`,
     `Task: ${trimNeoiText(task, NEOI_PROMPT_CAPS.synthesisTask)}`,
     '',
     output.trim(),
@@ -685,8 +685,8 @@ export function usbSupport(env: {
     usb: false,
     serial: false,
     message: ios
-      ? 'USB connect is not supported in this browser: iOS Safari has no WebUSB or WebSerial. Use Chrome or Edge on a desktop computer to pair a USB device with a Neoi.'
-      : 'USB connect is not supported in this browser: no WebUSB or WebSerial here. Use Chrome or Edge on a desktop computer to pair a USB device with a Neoi.',
+      ? 'USB connect is not supported in this browser: iOS Safari has no WebUSB or WebSerial. Use Chrome or Edge on a desktop computer to pair a USB device with an Arkon.'
+      : 'USB connect is not supported in this browser: no WebUSB or WebSerial here. Use Chrome or Edge on a desktop computer to pair a USB device with an Arkon.',
   };
 }
 
@@ -727,14 +727,14 @@ export interface NeoiRunEntry {
   status: NeoiRunStatus;
   output: string;
   error?: string;
-  /** 'specialty-code' = custom Neoi ran its sandboxed code, no model call. */
+  /** 'specialty-code' = custom Arkon ran its sandboxed code, no model call. */
   source?: 'model' | 'specialty-code';
 }
 
-// ---------- Make your own Neoi (custom-coded specialty) ----------
+// ---------- Make your own Arkon (custom-coded specialty) ----------
 //
 // Afraz describes a specialty, the code model (Coder, GPT-OSS-120B)
-// codes that Neoi's specialty, and it is done: saved to the roster and
+// codes that Arkon's specialty, and it is done: saved to the roster and
 // usable in team runs. Specialty code is a small pure JS function:
 //
 //   function specialty(input) { return "..."; }
@@ -821,11 +821,11 @@ export interface NeoiBlueprint {
 export function neoiBlueprintPrompt(name: string, specialty: string): string {
   const capKeys = NEOI_CAPABILITIES.map((c) => c.key).join(', ');
   return [
-    'You are the Coder Neoi in Axlion. Afraz is making his own Neoi and you code its specialty for him.',
-    `Neoi name: ${trimNeoiText(name, 60)}`,
+    'You are the Coder Arkon in Axlion. Afraz is making his own Arkon and you code its specialty for him.',
+    `Arkon name: ${trimNeoiText(name, 60)}`,
     `Specialty Afraz wants: ${trimNeoiText(specialty, NEOI_PROMPT_CAPS.specialty)}`,
     'Reply with JSON only, exactly this shape:',
-    '{"role":"<short role>","instructions":"<personality and how this Neoi works>","capabilities":["<capability keys>"],"specialtyCode":"function specialty(input) { ... }"}',
+    '{"role":"<short role>","instructions":"<personality and how this Arkon works>","capabilities":["<capability keys>"],"specialtyCode":"function specialty(input) { ... }"}',
     `capabilities may only contain these keys: ${capKeys}. Only switch on what the specialty truly needs.`,
     'specialtyCode contract, strict:',
     '- One small pure JavaScript function: function specialty(input) { return "..."; }',
@@ -849,7 +849,7 @@ export function parseNeoiBlueprint(
   if (!candidate) {
     return {
       error:
-        'The code model did not return a Neoi blueprint (no JSON found). Nothing was saved. Try Re-code.',
+        'The code model did not return an Arkon blueprint (no JSON found). Nothing was saved. Try Re-code.',
     };
   }
   let parsed: {
@@ -880,7 +880,7 @@ export function parseNeoiBlueprint(
   const validKeys = new Set(NEOI_CAPABILITIES.map((c) => c.key));
   return {
     blueprint: {
-      role: String(parsed.role ?? '').trim().slice(0, 60) || 'Custom Neoi',
+      role: String(parsed.role ?? '').trim().slice(0, 60) || 'Custom Arkon',
       instructions: String(parsed.instructions ?? '').slice(0, 1000),
       capabilities: allCaps(
         capList.filter((k): k is NeoiCapability => validKeys.has(k as NeoiCapability)),
@@ -890,11 +890,11 @@ export function parseNeoiBlueprint(
   };
 }
 
-export function isCustomNeoi(neoi: Neoi): boolean {
+export function isCustomNeoi(neoi: Arkon): boolean {
   return Boolean(neoi.specialtyCode?.trim());
 }
 
-export function neoiWorkerKind(neoi: Neoi): 'specialty-code' | 'model' {
+export function neoiWorkerKind(neoi: Arkon): 'specialty-code' | 'model' {
   return isCustomNeoi(neoi) ? 'specialty-code' : 'model';
 }
 
@@ -967,7 +967,7 @@ export function buildSpecialtySandboxHtml(
 // ---------- Team-run state that survives view switches ----------
 //
 // The run lives in a module-level store, not component state, so
-// switching away from the Neois window mid-run does not lose the
+// switching away from the Arkons window mid-run does not lose the
 // in-flight display and the neois_run chat-tool promise still
 // resolves with the real result.
 

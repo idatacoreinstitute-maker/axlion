@@ -1,4 +1,4 @@
-// Neoi real email send — server-side provider abstraction.
+// Arkon real email send — server-side provider abstraction.
 //
 // Free route, no card/phone/domain purchase:
 // - Brevo (primary): free 300/day, HTTPS API, one verified
@@ -35,7 +35,7 @@ export function emailSendConfig(env = process.env) {
   const agentmailInboxId = String(env.AGENTMAIL_INBOX_ID ?? '').trim();
   const resendKey = env.RESEND_API_KEY || '';
   const from = String(env.NEOI_EMAIL_FROM ?? '').trim();
-  const fromName = String(env.NEOI_EMAIL_FROM_NAME ?? 'Axlion Neoi').trim() || 'Axlion Neoi';
+  const fromName = String(env.NEOI_EMAIL_FROM_NAME ?? 'Axlion Arkon').trim() || 'Axlion Arkon';
   let provider = '';
   if (forced === 'brevo' || forced === 'mailjet' || forced === 'agentmail' || forced === 'resend') provider = forced;
   else if (forced === 'elastic' || forced === 'elasticemail' || forced === 'elastic-email') provider = 'elastic';

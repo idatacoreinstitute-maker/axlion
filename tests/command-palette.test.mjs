@@ -49,7 +49,7 @@ test('palette is wired: ⌘K toggle, sidebar button, lazy heavy views', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.match(app, /\(e\.metaKey \|\| e\.ctrlKey\) && e\.key\.toLowerCase\(\) === 'k'/);
   assert.match(app, /Quick jump/);
-  assert.match(app, /const Neois = lazy\(\(\) => import\('\.\/Neois'\)\)/);
+  assert.match(app, /const Arkons = lazy\(\(\) => import\('\.\/Neois'\)\)/);
   assert.match(app, /const LinuxApp = lazy\(\(\) => import\('\.\/LinuxApp'\)\)/);
   assert.match(app, /<Suspense fallback=/);
 });

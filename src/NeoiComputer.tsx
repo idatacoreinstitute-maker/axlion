@@ -1,14 +1,14 @@
-// Personal Neoi VM UI (text console only, no image stream, no
-// display): each Neoi powers its OWN headless v86 VM on demand
+// Personal Arkon VM UI (text console only, no image stream, no
+// display): each Arkon powers its OWN headless v86 VM on demand
 // (src/neoiVm.ts), one at a time. Every command needs Afraz
 // approval; approved commands run over that VM's serial when
 // powered on and queue honestly when off. Output is captured
-// back from serial markers to the owning Neoi only.
+// back from serial markers to the owning Arkon only.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { load, save, type View } from './lib';
 import { LINUX_NET_MODE_LABELS, type LinuxNetMode } from './linux';
 import { detectVmDevice, neoiVmManager, type NeoiVmRuntimeState } from './neoiVm';
-import type { Neoi } from './neois';
+import type { Arkon } from './neois';
 import {
   NEOI_COMPUTER_NOTE,
   NEOI_HEADLESS_TOOLS,
@@ -38,7 +38,7 @@ import {
 
 interface Props {
   ownerId: string;
-  neois: Neoi[];
+  neois: Arkon[];
   onNotice: (notice: string) => void;
   onOpenView: (view: View) => void;
 }
@@ -106,7 +106,7 @@ export default function NeoiComputers({ ownerId, neois, onNotice }: Props) {
     [ownerId, persist],
   );
 
-  /** Send the powered VM Neoi's oldest approved command, one at a time. */
+  /** Send the powered VM Arkon's oldest approved command, one at a time. */
   const pumpQueue = useCallback(() => {
     if (activeRef.current) return;
     const state = neoiVmManager.getState();
@@ -127,7 +127,7 @@ export default function NeoiComputers({ ownerId, neois, onNotice }: Props) {
       update(sentNeoi, (comp) =>
         completeNeoiCommand(
           comp, sentId,
-          'Timed out after 120s waiting for VM output. The command may still be running in the Neoi VM.',
+          'Timed out after 120s waiting for VM output. The command may still be running in the Arkon VM.',
           false,
         ),
       );
@@ -166,8 +166,8 @@ export default function NeoiComputers({ ownerId, neois, onNotice }: Props) {
   if (!selected || !computer) {
     return (
       <section className="panel">
-        <h2>Personal Neoi VMs</h2>
-        <p className="muted">Create a Neoi first — each one gets its own personal headless VM.</p>
+        <h2>Personal Arkon VMs</h2>
+        <p className="muted">Create an Arkon first — each one gets its own personal headless VM.</p>
       </section>
     );
   }
@@ -226,9 +226,9 @@ export default function NeoiComputers({ ownerId, neois, onNotice }: Props) {
 
   return (
     <section className="panel">
-      <h2>Personal Neoi VMs</h2>
+      <h2>Personal Arkon VMs</h2>
       <p className="muted">{NEOI_COMPUTER_NOTE}</p>
-      <div className="export-actions" role="tablist" aria-label="Neoi VMs">
+      <div className="export-actions" role="tablist" aria-label="Arkon VMs">
         {neois.map((n) => (
           <button
             key={n.id}
@@ -329,7 +329,7 @@ export default function NeoiComputers({ ownerId, neois, onNotice }: Props) {
           : ''}
         {vmState.activeNeoiId && vmState.activeNeoiId !== selected.id &&
         (vmState.power === 'running' || vmState.power === 'booting')
-          ? ' · another Neoi VM is powered on (one at a time)'
+          ? ' · another Arkon VM is powered on (one at a time)'
           : ''}
         {' '}· changing RAM cold-boots that size (saved state is RAM-keyed).
         Buildroot guest is BusyBox-only and may have no network driver;
@@ -377,7 +377,7 @@ export default function NeoiComputers({ ownerId, neois, onNotice }: Props) {
 
       <h3>Command queue {pending.length ? `(${pending.length} waiting for you)` : ''}</h3>
       {computer.queue.length === 0 ? (
-        <p className="muted">No commands yet. Neois request commands here during team runs.</p>
+        <p className="muted">No commands yet. Arkons request commands here during team runs.</p>
       ) : (
         <ul className="job-list">
           {[...computer.queue].reverse().map((r) => (

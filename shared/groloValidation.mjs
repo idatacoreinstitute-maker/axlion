@@ -4,6 +4,9 @@
 // 20-second cap and field limits instead of a copy that can drift.
 // Validation only — this module never calls Kaggle, ElevenLabs, or Groq.
 import { MACHER_LANES, routeMacherTask } from './macherLanes.mjs';
+import { planMacher2 } from './macher2.mjs';
+
+export { planMacher2, estimateMacher2, macher2Confirm81Plan, MACHER2_MEASURED } from './macher2.mjs';
 
 export const GROLO_MAX_DURATION_SECONDS = 20;
 export const GROLO_LENGTHS = [5, 10, 15, 20];
@@ -248,7 +251,26 @@ export function validateGroloRequest(body) {
   const routed = routeMacherTask('diffusion', { preferLane: computeLane });
   if (routed.error) return { error: routed.error };
 
+  // Macher 2.0 strategy guard: measured at 17f (1.821x, grain-inheriting)
+  // but NOT wired into the submit notebook yet, and 81f scaling awaits the
+  // approved confirm burn. Refuse honestly instead of silently running
+  // the Macher 1.0 route under a 2.0 label (provenance rule).
+  const strategy = input.strategy ?? 'macher1';
+  if (!['macher1', 'macher2'].includes(strategy)) {
+    return { error: 'strategy must be one of: macher1, macher2.' };
+  }
+  if (strategy === 'macher2') {
+    const plan = planMacher2({ durationSeconds });
+    return {
+      error:
+        'Grolo Macher 2.0 is measured (17f segment 203.7s vs 371.0s exact, 1.821x) ' +
+        'but not wired into submit yet — 81-frame confirm burn first, then wiring. ' +
+        `Plan estimate for ${durationSeconds}s: ~${plan.estimate.macher2WallMinutes} min wall ` +
+        `(extrapolation, approval-gated grain first). Submit as macher1 for the live route.`,
+    };
+  }
+
   return {
-    value: { prompt, durationSeconds, steps, dialogue, watermark, preview240, stage, previewApproved, computeLane },
+    value: { prompt, durationSeconds, steps, dialogue, watermark, preview240, stage, previewApproved, computeLane, strategy },
   };
 }

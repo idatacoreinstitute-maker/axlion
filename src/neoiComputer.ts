@@ -1,21 +1,21 @@
-// Each Neoi's own PERSONAL HEADLESS virtual machine (Afraz
+// Each Arkon's own PERSONAL HEADLESS virtual machine (Afraz
 // 2026-12-14: "give it its own personal virtual machine so it
 // has enough hardware for stuff", then: low-rank CPU, 4GB RAM,
 // NO graphics not even integrated, display invisible, personal
 // to itself only; earlier: "Make neoi computer headless so it's
 // not bombarded with a TON of images and pixel data").
 //
-// Architecture: every Neoi owns a separate v86 emulator instance
-// (src/neoiVm.ts), powered on demand, ONE Neoi VM at a time
+// Architecture: every Arkon owns a separate v86 emulator instance
+// (src/neoiVm.ts), powered on demand, ONE Arkon VM at a time
 // (browser RAM honesty). Guest is the light Buildroot Linux ISO
 // (5.7MB, BusyBox, measured login prompt ~9.2s headless local at
 // 512MB) — not the Alpine Xfce snapshot (fixed 1GB state, GUI
 // waste for an invisible display). No screen_container is ever
 // attached: display invisible, no VGA canvas, no screenshots, no
-// pixel frames reach the Neoi model or this UI. v86 still needs
+// pixel frames reach the Arkon model or this UI. v86 still needs
 // a VGA memory floor (0 hangs after shell, measured); 1MB is
 // allocated and never rendered. Keyboard/mouse/speaker disabled.
-// State snapshot per Neoi in IndexedDB (versioned, RAM-keyed).
+// State snapshot per Arkon in IndexedDB (versioned, RAM-keyed).
 //
 // 4GB honesty: profile requests 4096MB, but a 32-bit guest +
 // wasm32 emulator in a browser tab may not allocate it (tab
@@ -25,9 +25,9 @@
 // a silent claim of 4GB. Guest-visible RAM is shown via free.
 //
 // Safety: NOTHING auto-runs. Every command — typed by Afraz,
-// requested by a Neoi in a team run, file sync, headless check —
+// requested by an Arkon in a team run, file sync, headless check —
 // lands as pending-approval. Afraz taps Approve/Reject per
-// command. Approved commands run via the Neoi VM serial when it
+// command. Approved commands run via the Arkon VM serial when it
 // is powered on, or stay approved-queued (honest status) until
 // it is. Destructive / secret / network-exfil commands are hard
 // blocked on top of the terminal-fixer blocklist.
@@ -45,11 +45,11 @@ export type NeoiVmRamMb = (typeof NEOI_VM_RAM_OPTIONS_MB)[number];
 export const NEOI_VM_VGA_MEMORY_MB = 1;
 export const NEOI_VM_SNAPSHOT_VERSION = 'buildroot-v1';
 export const NEOI_COMPUTER_NOTE =
-  'Personal Neoi VM: each Neoi has its own headless virtual machine ' +
+  'Personal Arkon VM: each Arkon has its own headless virtual machine ' +
   '(low-rank x86 CPU, 4GB RAM profile, no graphics, display invisible) ' +
   'with its own home, files, command queue, and saved state on this ' +
-  'device. Only one Neoi VM is powered at a time. No screen, ' +
-  'screenshots, or pixel data: the Neoi sees capped text state only. ' +
+  'device. Only one Arkon VM is powered at a time. No screen, ' +
+  'screenshots, or pixel data: the Arkon sees capped text state only. ' +
   '4GB may exceed browser tab limits, especially on phones — if the ' +
   'browser cannot allocate it, the VM falls back to less RAM with a ' +
   'warning and shows the real guest RAM. Nothing runs without your ' +
@@ -94,7 +94,7 @@ export function canTransitionNeoiVm(
   return NEOI_VM_POWER_TRANSITIONS[from].includes(to);
 }
 
-/** One-active rule: only one Neoi VM powered at a time. */
+/** One-active rule: only one Arkon VM powered at a time. */
 export function neoiVmPowerOnDecision(
   activeNeoiId: string | null,
   neoiId: string,
@@ -103,12 +103,12 @@ export function neoiVmPowerOnDecision(
   return {
     ok: false,
     error:
-      'Another Neoi VM is already powered on. Only one Neoi VM runs ' +
+      'Another Arkon VM is already powered on. Only one Arkon VM runs ' +
       'at a time (browser RAM) — power it off first.',
   };
 }
 
-/** Per-Neoi snapshot key: owner + Neoi + RAM + guest version. */
+/** Per-Arkon snapshot key: owner + Arkon + RAM + guest version. */
 export function neoiVmSnapshotKey(
   ownerId: string,
   neoiId: string,
@@ -142,7 +142,7 @@ const LONG_BASE64_RE = /\b[a-z0-9+/]{200,}={0,2}\b/gi;
 const ANSI_RE = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07/g;
 
 /**
- * Strip anything pixel-shaped from text bound for a Neoi:
+ * Strip anything pixel-shaped from text bound for an Arkon:
  * data:image URIs, long base64 blobs, ANSI escapes, NULs.
  * Replaced with an explicit marker, never silently kept.
  */
@@ -187,7 +187,7 @@ export interface NeoiHeadlessContext {
 }
 
 /**
- * The ONLY state a Neoi model receives about its computer:
+ * The ONLY state an Arkon model receives about its computer:
  * structured, capped, text-only JSON. No canvas, screenshot,
  * or pixel fields exist in this shape by construction.
  */
@@ -286,7 +286,7 @@ export interface NeoiComputer {
   log: NeoiComputerLogEntry[];
 }
 
-/** Per-Neoi home inside the guest. Id is sanitized, never raw. */
+/** Per-Arkon home inside the guest. Id is sanitized, never raw. */
 export function neoiHomeDir(neoiId: string): string {
   const slug = String(neoiId ?? '')
     .toLowerCase()
@@ -326,7 +326,7 @@ export function validateWorkspacePath(
   if (!path) return { error: 'File path is empty.' };
   if (path.length > 120) return { error: 'File path is too long (120 chars max).' };
   if (path.startsWith('/') || /^[a-z]:/i.test(path)) {
-    return { error: 'File path must be inside the Neoi workspace (relative, not absolute).' };
+    return { error: 'File path must be inside the Arkon workspace (relative, not absolute).' };
   }
   if (path.split('/').some((seg) => seg === '..' || seg === '' || seg === '.')) {
     return { error: 'File path cannot contain .., . or empty segments.' };
@@ -350,7 +350,7 @@ const EXTRA_BLOCKED: Array<[RegExp, string]> = [
 ];
 
 /**
- * Hard blocklist: terminal-fixer rules + Neoi-computer rules.
+ * Hard blocklist: terminal-fixer rules + Arkon-computer rules.
  * Network fetch (curl/wget) only to netproxy-allowlist hosts
  * over http; apk is allowed (approval-gated, repos are the
  * Alpine CDNs). Writes via redirect/tee must stay in home.
@@ -360,17 +360,17 @@ export function blockedNeoiCommand(command: string, home: string): string | null
   if (fixer) return fixer;
   const c = command.trim();
   for (const [re, why] of EXTRA_BLOCKED) if (re.test(c)) return why;
-  // Personal VM: absolute cd only inside this Neoi's own home;
-  // any reference to another Neoi's home is blocked.
+  // Personal VM: absolute cd only inside this Arkon's own home;
+  // any reference to another Arkon's home is blocked.
   for (const m of c.matchAll(/\bcd\s+(\/[^\s;|&]+|~|\$HOME)/gi)) {
     const target = m[1].replace(/^['"]|['"]$/g, '');
     if (target !== home && !target.startsWith(`${home}/`)) {
-      return 'cd outside the Neoi workspace';
+      return 'cd outside the Arkon workspace';
     }
   }
   for (const m of c.matchAll(/\/home\/axlion\/neois\/([a-z0-9_-]+)/gi)) {
     if (`/home/axlion/neois/${m[1].toLowerCase()}` !== home) {
-      return 'another Neoi\'s home (personal VM is private to its Neoi)';
+      return 'another Arkon\'s home (personal VM is private to its Arkon)';
     }
   }
   // curl/wget: every URL must be http + allowlisted host.
@@ -389,7 +389,7 @@ export function blockedNeoiCommand(command: string, home: string): string | null
       return 'network upload/exfiltration';
     }
   }
-  // Redirect / tee writes must stay inside this Neoi's home.
+  // Redirect / tee writes must stay inside this Arkon's home.
   const writes = [
     ...c.matchAll(/>>?\s*(\/[^\s;|&]+)/g),
     ...c.matchAll(/\btee\s+(?:-a\s+)?(\/[^\s;|&]+)/g),
@@ -397,7 +397,7 @@ export function blockedNeoiCommand(command: string, home: string): string | null
   for (const m of writes) {
     const target = m[1].replace(/^['"]|['"]$/g, '');
     if (target !== '/dev/null' && !target.startsWith(`${home}/`) && target !== home) {
-      return `write outside the Neoi workspace (${target})`;
+      return `write outside the Arkon workspace (${target})`;
     }
   }
   return null;
@@ -523,8 +523,8 @@ export function computerStatus(
 
 /**
  * Wrap an approved command for guest serial: cwd pinned to the
- * Neoi home, start/end markers so output can be captured back
- * to this Neoi (and only this Neoi) from the shared serial log.
+ * Arkon home, start/end markers so output can be captured back
+ * to this Arkon (and only this Arkon) from the shared serial log.
  */
 export function wrapGuestCommand(computer: NeoiComputer, request: NeoiCommandRequest): string {
   const marker = request.id.replace(/[^A-Za-z0-9_-]/g, '');
@@ -599,7 +599,7 @@ export function upsertComputerFile(
 
 /**
  * Headless quick commands (text only). GUI app launches were
- * removed: a headless Neoi never opens windows or receives
+ * removed: a headless Arkon never opens windows or receives
  * pixels; it inspects state as text instead.
  */
 export const NEOI_HEADLESS_TOOLS: Record<string, { label: string; command: string }> = {
@@ -626,7 +626,7 @@ export function launchAppRequest(
 }
 
 /**
- * Computer requests a Neoi makes in its team-run output:
+ * Computer requests an Arkon makes in its team-run output:
  * ```neoi-computer {"command":"ls","reason":"..."}``` blocks or
  * `COMPUTER: <command>` lines. Capped; each still needs approval.
  */
@@ -652,14 +652,14 @@ export function extractComputerRequests(
   return out.slice(0, 3);
 }
 
-/** Prompt lines teaching a computer-capable Neoi the request format. */
+/** Prompt lines teaching a computer-capable Arkon the request format. */
 export function neoiComputerPromptLines(neoiName: string, home: string): string {
   return [
     `You (${neoiName}) have your own PERSONAL HEADLESS virtual machine at ${home} ` +
       '(low-rank CPU, 4GB RAM profile, no graphics, display invisible, private to you). ' +
       'It is text/serial only: no screen, screenshots, or pixel data will ever be sent to you; ' +
       'you see capped text state (terminal tail, file list, processes, command results). ' +
-      'Only one Neoi VM is powered at a time; yours may be off until Afraz powers it on.',
+      'Only one Arkon VM is powered at a time; yours may be off until Afraz powers it on.',
     'To request a terminal command there, end your reply with exactly one block: ' +
       '```neoi-computer {"command":"<one shell command>","reason":"<why>"}```',
     'Afraz must approve it before anything runs; never claim it ran or invent its output. ' +
@@ -669,7 +669,7 @@ export function neoiComputerPromptLines(neoiName: string, home: string): string 
 
 /**
  * Parse stored computers with isolation: only this owner's
- * records, only for known Neoi ids, home recomputed from the id
+ * records, only for known Arkon ids, home recomputed from the id
  * (stored home is never trusted), caps re-applied.
  */
 export function parseNeoiComputers(
@@ -704,7 +704,7 @@ export function parseNeoiComputers(
         // A command left 'sent' across reloads never reports back;
         // honest error instead of pretending it is still running.
         ...(r.status === 'sent'
-          ? { status: 'error' as NeoiCommandStatus, error: 'Neoi VM session ended before output returned.' }
+          ? { status: 'error' as NeoiCommandStatus, error: 'Arkon VM session ended before output returned.' }
           : {}),
       }))
       .slice(-MAX_COMPUTER_QUEUE);

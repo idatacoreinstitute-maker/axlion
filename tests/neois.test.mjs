@@ -1,7 +1,7 @@
-// Neois Phase 1 tests: starter team, validation, team-run caps,
+// Arkons Phase 1 tests: starter team, validation, team-run caps,
 // Lead plan parsing, capability honesty labels, USB unsupported
 // handling, body endpoint validation, code extraction, and wiring
-// (sidebar Neois after Self-Heal, Alta still has no sidebar entry,
+// (sidebar Arkons after Self-Heal, Alta still has no sidebar entry,
 // neois_run tool + guardrails). Pure/mocked — no Groq spend.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,7 +63,7 @@ test('starter team: Lead, Coder, Scout, Animator, Video in model order', () => {
 
 test('validateNeoi clamps, rejects unknown models and empty names', () => {
   assert.match(validateNeoi({ name: '  ', model: 'qwen/qwen3.8-27b' }, OWNER).error, /needs a name/);
-  assert.match(validateNeoi({ name: 'X', model: 'gpt-99' }, OWNER).error, /Unknown Neoi model/);
+  assert.match(validateNeoi({ name: 'X', model: 'gpt-99' }, OWNER).error, /Unknown Arkon model/);
   const ok = validateNeoi(
     {
       name: 'Builder'.repeat(20), role: 'Coder', model: 'openai/gpt-oss-120b',
@@ -123,22 +123,22 @@ test('planTeamRun caps at 6, picks Qwen Lead, honest errors', () => {
   const many = Array.from({ length: 9 }, (_, i) => ({
     ...starterNeois(OWNER)[1],
     id: `n${i}`,
-    name: `Neoi${i}`,
+    name: `Arkon${i}`,
     model: i === 3 ? 'qwen/qwen3.8-27b' : 'openai/gpt-oss-20b',
   }));
   const plan = planTeamRun('Do the thing', many);
   assert.equal(plan.capped, true);
   assert.equal(plan.workers.length + 1, MAX_NEOS_PER_RUN);
-  assert.equal(plan.lead.name, 'Neoi3');
+  assert.equal(plan.lead.name, 'Arkon3');
   assert.match(plan.quotaNote, /uses chat quota/);
   assert.match(plan.quotaNote, /no infinite loops/);
 
-  assert.match(planTeamRun('  ', many).error, /Give the Neois a task/);
+  assert.match(planTeamRun('  ', many).error, /Give the Arkons a task/);
   assert.match(
     planTeamRun('Task', many.map((n) => ({ ...n, enabled: false }))).error,
-    /No Neoi is enabled/,
+    /No Arkon is enabled/,
   );
-  assert.match(planTeamRun('Task', many, ['Nobody']).error, /No enabled Neoi matches/);
+  assert.match(planTeamRun('Task', many, ['Nobody']).error, /No enabled Arkon matches/);
   const picked = planTeamRun('Task', starterNeois(OWNER), ['lead', 'Coder']);
   assert.equal(picked.lead.name, 'Lead');
   assert.deepEqual(picked.workers.map((w) => w.name), ['Coder']);
@@ -170,7 +170,7 @@ test('prompts carry the honesty guardrails', () => {
     assert.match(prompt, /Do not call tools/);
   }
   assert.match(leadPlanPrompt('Task', team.slice(1)), /JSON only/);
-  assert.match(synthesisPrompt('Task', []), /never hide a failed Neoi/);
+  assert.match(synthesisPrompt('Task', []), /never hide a failed Arkon/);
 });
 
 test('capability honesty labels: real vs gated vs pairing vs not connected', () => {
@@ -185,7 +185,7 @@ test('capability honesty labels: real vs gated vs pairing vs not connected', () 
   assert.equal(byKey.computer.state, 'approval-gated');
   assert.match(byKey.computer.detail, /own personal headless virtual machine/);
   assert.match(byKey.computer.detail, /4GB RAM profile, no graphics, display invisible/);
-  assert.match(byKey.computer.detail, /Only one Neoi VM is powered at a time/);
+  assert.match(byKey.computer.detail, /Only one Arkon VM is powered at a time/);
   assert.match(byKey.computer.detail, /approval/);
 });
 
@@ -226,23 +226,23 @@ test('code extraction + draft/summary honesty text', () => {
   assert.match(emailDraftText('Say hi', 'Scout', 'hello'), /NOT sent/);
 });
 
-test('wiring: Neois deep link after Self-Heal, Alta still no entry', () => {
+test('wiring: Arkons deep link after Self-Heal, Alta still no entry', () => {
   assert.equal(SIDEBAR_VIEWS[0], 'astraos'); assert.ok(SIDEBAR_VIEWS.length > 1); assert.equal(new Set(SIDEBAR_VIEWS).size, SIDEBAR_VIEWS.length);
   const views = [...DEEP_LINK_APPS];
   assert.ok(views.includes('neois') && views.includes('selfheal'));
   assert.ok(!views.some((v) => /alta|email/i.test(v)), 'Alta must not get an OS app entry');
 
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /neois: 'Neois'/);
+  assert.match(app, /neois: 'Arkons'/);
   assert.match(app, /case 'neois_run'/);
-  assert.match(app, /<Neois/);
+  assert.match(app, /<Arkons/);
 
   const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
   assert.match(chat, /name: 'neois_run'/);
-  assert.match(chat, /a Neoi, the\n {2}Neois/);
+  assert.match(chat, /an Arkon, the\n {2}Arkons/);
   assert.match(chat, /never auto-created/);
   assert.match(chat, /own personal headless VM/);
-  assert.match(chat, /first\n {2}Neoi created is Webi/);
+  assert.match(chat, /first\n {2}Arkon created is Webi/);
   assert.match(chat, /'selfheal', 'neois', 'maker'/);
 
   const view = readFileSync(new URL('../src/Neois.tsx', import.meta.url), 'utf8');
@@ -252,16 +252,16 @@ test('wiring: Neois deep link after Self-Heal, Alta still no entry', () => {
   assert.match(view, /NeoiComputers/);
   assert.match(view, /Save email draft \(not sent\)/);
   assert.match(view, /Prepare checkout summary/);
-  assert.ok(!/Axlion Bots/.test(view), 'renamed to Neois everywhere user-facing');
+  assert.ok(!/Axlion Bots/.test(view), 'renamed to Arkons everywhere user-facing');
 });
 
 const GOOD_CODE =
   'function specialty(input) { const t = (input.task || "").trim(); if (!t) return "Give me text to work on."; return t.toUpperCase(); }';
 
-test('make your own Neoi: blueprint prompt names the code model contract', () => {
+test('make your own Arkon: blueprint prompt names the code model contract', () => {
   assert.equal(NEOI_CODE_MODEL, 'openai/gpt-oss-120b');
   const prompt = neoiBlueprintPrompt('Haiku', 'turns text into a haiku');
-  assert.match(prompt, /code model|Coder Neoi/);
+  assert.match(prompt, /code model|Coder Arkon/);
   assert.match(prompt, /function specialty\(input\)/);
   assert.match(prompt, /JSON only/);
   assert.match(prompt, /Banned/);
@@ -326,7 +326,7 @@ test('validateSpecialtyCode: banned patterns, size, shape — exact errors', () 
   assert.match(validateSpecialtyCode(huge).error, /limit is 8000/);
 });
 
-test('custom Neoi save shape: validateNeoi keeps specialty, rejects unsafe code', () => {
+test('custom Arkon save shape: validateNeoi keeps specialty, rejects unsafe code', () => {
   const ok = validateNeoi(
     {
       name: 'Haiku', role: 'Haiku maker', model: NEOI_CODE_MODEL,
@@ -352,7 +352,7 @@ test('custom Neoi save shape: validateNeoi keeps specialty, rejects unsafe code'
   );
   assert.match(bad.error, /uses "document"/);
 
-  // Stored custom Neois survive a parse round-trip; unsafe stored code drops the Neoi.
+  // Stored custom Arkons survive a parse round-trip; unsafe stored code drops the Arkon.
   const roundTrip = parseNeois([ok.neoi], OWNER);
   assert.equal(roundTrip[0].specialtyCode, GOOD_CODE);
   const dropped = parseNeois(
@@ -416,11 +416,11 @@ test('run store survives unmount: state persists, external run claimed once', ()
   assert.equal(store.claimExternalRun('run-2'), true);
 });
 
-test('wiring: Make your own Neoi flow + sandbox runner + store', () => {
+test('wiring: Make your own Arkon flow + sandbox runner + store', () => {
   const view = readFileSync(new URL('../src/Neois.tsx', import.meta.url), 'utf8');
-  assert.match(view, /Make your own Neoi/);
-  assert.match(view, /Code my Neoi/);
-  assert.match(view, /Save Neoi/);
+  assert.match(view, /Make your own Arkon/);
+  assert.match(view, /Code my Arkon/);
+  assert.match(view, /Save Arkon/);
   assert.match(view, /Discard/);
   assert.match(view, /Re-code/);
   assert.match(view, /Re-code with model/);
@@ -437,6 +437,6 @@ test('wiring: Make your own Neoi flow + sandbox runner + store', () => {
   assert.match(view, /runSpecialtyInSandbox\(worker\.specialtyCode/);
 
   const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
-  assert.match(chat, /Custom-coded Neois/);
+  assert.match(chat, /Custom-coded Arkons/);
   assert.match(chat, /sandboxed specialty code on text only/);
 });

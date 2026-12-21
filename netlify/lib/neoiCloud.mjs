@@ -1,4 +1,4 @@
-// Neoi shared cloud family computer — server side (route 1).
+// Arkon shared cloud family computer — server side (route 1).
 //
 // Home/files/queue/audit live in Supabase normalized tables
 // (neois, neoi_files, neoi_jobs, neoi_drafts, neoi_audit) with
@@ -260,7 +260,7 @@ export async function handleNeoiCloud(event, env = process.env, deps = {}) {
           'Jobs stay approved-queued meanwhile; nothing was faked.',
       });
     }
-    const sent = headers['x-neoi-runner-token'] || headers['X-Neoi-Runner-Token'] || '';
+    const sent = headers['x-neoi-runner-token'] || headers['X-Arkon-Runner-Token'] || '';
     if (!sent || !(await codesEqual(sent, cfg.runnerToken))) {
       return json(401, { error: 'Wrong runner token.' });
     }

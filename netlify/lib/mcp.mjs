@@ -105,7 +105,7 @@ export const MCP_TOOLS = [
   {
     name: 'axlion_chat',
     description:
-      'Chat with Axlion (Groq, plain-text replies). Optional model from the fixed order: qwen/qwen3.8-27b, openai/gpt-oss-120b, openai/gpt-oss-20b. App-only actions are not executed here; use the dedicated MCP tools for Grolo/Animatus/MiniCAD/Neois.',
+      'Chat with Axlion (Groq, plain-text replies). Optional model from the fixed order: qwen/qwen3.8-27b, openai/gpt-oss-120b, openai/gpt-oss-20b. App-only actions are not executed here; use the dedicated MCP tools for Grolo/Animatus/MiniCAD/Arkons.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -185,11 +185,11 @@ export const MCP_TOOLS = [
   {
     name: 'neois_run',
     description:
-      'Run the Neois orchestra server-side: Lead plans, up to 3 worker Neois run in parallel, Lead synthesizes. Text only — no email sending, checkouts, USB/body control, or VM. Each stage uses Groq quota. Returns viewUrl/openUrl — a visible Axlion link (gate still applies) showing the run result in Neois.',
+      'Run the Arkons orchestra server-side: Lead plans, up to 3 worker Arkons run in parallel, Lead synthesizes. Text only — no email sending, checkouts, USB/body control, or VM. Each stage uses Groq quota. Returns viewUrl/openUrl — a visible Axlion link (gate still applies) showing the run result in Arkons.',
     inputSchema: {
       type: 'object',
       properties: {
-        task: { type: 'string', description: 'The one task for the Neois team.' },
+        task: { type: 'string', description: 'The one task for the Arkons team.' },
         team: {
           type: 'array',
           items: { type: 'string' },
@@ -241,7 +241,7 @@ const FEATURES = [
   'Grolo video (Kaggle T4 x2, 20s max)',
   'Animatus animator (scene spec JSON)',
   'MiniCAD 3D (model spec JSON, WebGL in app)',
-  'Neois orchestra (plan, workers, synthesis)',
+  'Arkons orchestra (plan, workers, synthesis)',
   'App Store (Flathub catalog search)',
   'Alta controlled login browser (browse_page here is sessionless)',
   'Self-Heal Break Lab (deterministic checks)',
@@ -514,7 +514,7 @@ export function createMcpHandler(deps = {}) {
         .slice(0, 3);
       if (!team.length) throw new Error('team must contain at least one worker role name.');
       const plan = await leanGroq(
-        `You are the Lead Neoi. Plan how a team (${team.join(', ')}) should tackle this task. ` +
+        `You are the Lead Arkon. Plan how a team (${team.join(', ')}) should tackle this task. ` +
           `Give each worker one concrete assignment.\n\nTask: ${task}`,
         { callType: 'plan' },
       );
@@ -522,7 +522,7 @@ export function createMcpHandler(deps = {}) {
         team.map(async (role, i) => {
           try {
             const r = await leanGroq(
-              `You are the ${role} Neoi. Do your part of this task and report concrete results.\n\nTask: ${task}\n\nLead plan:\n${plan.text.slice(0, 3000)}`,
+              `You are the ${role} Arkon. Do your part of this task and report concrete results.\n\nTask: ${task}\n\nLead plan:\n${plan.text.slice(0, 3000)}`,
               { callType: 'worker', model: GROQ_MODELS[i % GROQ_MODELS.length] },
             );
             return { role, model: r.model, status: 'done', text: r.text };
@@ -533,10 +533,10 @@ export function createMcpHandler(deps = {}) {
       );
       const done = workers.filter((w) => w.status === 'done');
       if (!done.length) {
-        throw new Error(`All Neois failed: ${workers.map((w) => `${w.role}: ${w.error}`).join(' | ')}`);
+        throw new Error(`All Arkons failed: ${workers.map((w) => `${w.role}: ${w.error}`).join(' | ')}`);
       }
       const synthesis = await leanGroq(
-        `You are the Lead Neoi. Synthesize one final answer from the worker reports. ` +
+        `You are the Lead Arkon. Synthesize one final answer from the worker reports. ` +
           `Never claim an email was sent, a checkout completed, a device controlled, or a VM ran anything.\n\nTask: ${task}\n\n` +
           done.map((w) => `${w.role}:\n${w.text.slice(0, 2500)}`).join('\n\n'),
         { callType: 'synthesis' },
@@ -547,7 +547,7 @@ export function createMcpHandler(deps = {}) {
         workers: done.map((w) => ({ role: w.role, status: w.status, text: w.text.slice(0, 800) })),
       });
       return toolOk(
-        withLink({ plan: plan.text, workers, synthesis: synthesis.text, note: 'Text-only orchestra run. No email, checkout, USB/body, or VM action was taken. Open viewUrl to see the result in Neois (gate still applies).' }, link),
+        withLink({ plan: plan.text, workers, synthesis: synthesis.text, note: 'Text-only orchestra run. No email, checkout, USB/body, or VM action was taken. Open viewUrl to see the result in Arkons (gate still applies).' }, link),
         `${synthesis.text}${linkText(link)}`,
       );
     },
@@ -643,7 +643,7 @@ export function createMcpHandler(deps = {}) {
           capabilities: { tools: { listChanged: false } },
           serverInfo: MCP_SERVER_INFO,
           instructions:
-            'Axlion MCP: chat, voice, Grolo video (slow, 20s max, poll grolo_status), Animatus/MiniCAD spec JSON, Neois orchestra, Flathub search, sessionless browse, Self-Heal checks. Every result carries viewUrl/openUrl: show that visible Axlion link to the user so they can click and see the created work directly (gate still applies, no secrets in the URL). Auth is the Axlion security code header, Bearer code, or OAuth 2.1 PKCE token.',
+            'Axlion MCP: chat, voice, Grolo video (slow, 20s max, poll grolo_status), Animatus/MiniCAD spec JSON, Arkons orchestra, Flathub search, sessionless browse, Self-Heal checks. Every result carries viewUrl/openUrl: show that visible Axlion link to the user so they can click and see the created work directly (gate still applies, no secrets in the URL). Auth is the Axlion security code header, Bearer code, or OAuth 2.1 PKCE token.',
         });
       }
       case 'ping':

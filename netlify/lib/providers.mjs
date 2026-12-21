@@ -1,4 +1,4 @@
-// Multi-provider AI fallback for Axlion chat + Neois.
+// Multi-provider AI fallback for Axlion chat + Arkons.
 //
 // Groq stays primary in Afraz's fixed model order. When Groq is out of
 // quota (429), down (5xx), unreachable, or its key is rejected, the same
@@ -345,7 +345,7 @@ export async function runProviderChain({
             withTools = false;
             continue;
           }
-          // Caller hook (e.g. Neois 413: halve the prompt, same model).
+          // Caller hook (e.g. Arkons 413: halve the prompt, same model).
           if (
             !sameModelRetried &&
             shouldRetrySameModel?.(provider.id, model, res.status)

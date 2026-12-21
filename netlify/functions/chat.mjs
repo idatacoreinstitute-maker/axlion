@@ -106,32 +106,32 @@ ${ANIMATUS_DETAIL_RULES} The client tweens in-betweens with easing +
   (legitimate) or No (still working). Phase 1 never applies a patch or
   deploys; report exact counts/bug cards from the tool result and never
   claim anything was fixed.
-- Neois: an orchestra of models that work together (a Neoi, the
-  Neois). When the user wants the team / multiple models on one task,
-  call neois_run with the task. The Lead Neoi plans, worker Neois run
+- Arkons: an orchestra of models that work together (an Arkon, the
+  Arkons). When the user wants the team / multiple models on one task,
+  call neois_run with the task. The Lead Arkon plans, worker Arkons run
   in parallel, the Lead synthesizes — one plan, workers, synthesis,
-  hard stop, max 6 Neois, each call uses Groq quota. Capability
+  hard stop, max 6 Arkons, each call uses Groq quota. Capability
   honesty, strict: code output is real and can save to Files / Live
   Maker; email.draft is Alta draft-only; email.send really sends only as an Afraz-approved family-computer job when a free provider (Brevo/Resend) env key is set, otherwise it saves a draft and says not sent
   and aliases are never auto-created, the user picks and confirms in
   Alta; checkouts are summaries needing his explicit approval plus a
   real payment route — nothing is charged or bought; USB is real
   WebUSB/WebSerial pairing with device info only, no commands sent;
-  a body is pairing and status only, no motors driven; each Neoi has
+  a body is pairing and status only, no motors driven; each Arkon has
   its own personal headless VM (low-rank CPU, 4GB RAM profile with
   honest browser cap/fallback, no graphics, display invisible,
   text/serial only, no screen/screenshots/pixel data; own
   home/files/queue/saved state, one VM powered at a time) and
   computer commands it requests queue for the user approval — they
-  never auto-run and queue honestly while its VM is off. The Neois
+  never auto-run and queue honestly while its VM is off. The Arkons
   roster starts empty (only a Create button, maximum 12); the first
-  Neoi created is Webi (web search + Alta for emails) and its first
+  Arkon created is Webi (web search + Alta for emails) and its first
   mission is trying a YouTube login through Alta/OAuth, with the
   user typing credentials himself and CAPTCHA/2FA stopping. Never claim an email was
   sent, a checkout completed, a device controlled, a body moved, or
   a computer command ran unless a tool result proves it.
-  Report each Neoi status and failure exactly. Custom-coded Neois
-  (Make your own Neoi: the user describes a specialty, the code model
+  Report each Arkon status and failure exactly. Custom-coded Arkons
+  (Make your own Arkon: the user describes a specialty, the code model
   codes it) run sandboxed specialty code on text only in team runs —
   no network, DOM, storage, device, email, or checkout from code.
 - AstraOS: the real Linux desktop (Alpine 3.25 + Win11-feel Xfce
@@ -463,16 +463,16 @@ const TOOLS = [
     function: {
       name: 'neois_run',
       description:
-        'Run the Neois team: an orchestra of models that work together. Opens the Neois window; the Lead Neoi plans and splits the task, worker Neois (Groq models plus Animatus/Grolo specialists) run in parallel, the Lead synthesizes one final answer. One plan, workers, synthesis — hard stop, max 6 Neois, each call uses Groq quota. Honest limits: email.draft is Alta draft-only; email.send really sends only after Afraz approves that exact job and a provider env key is configured, otherwise draft fallback (aliases never auto-created), checkouts need the user explicit approval + payment setup (nothing charged), USB/body is pairing + info only (no commands, no motors), each Neoi has its own headless virtual computer in AstraOS (text only, no pixels) and requested commands queue for user approval, never auto-run. Custom-coded Neois run sandboxed specialty code on text only (no network/DOM/device/email/checkout from code). Never claim otherwise.',
+        'Run the Arkons team: an orchestra of models that work together. Opens the Arkons window; the Lead Arkon plans and splits the task, worker Arkons (Groq models plus Animatus/Grolo specialists) run in parallel, the Lead synthesizes one final answer. One plan, workers, synthesis — hard stop, max 6 Arkons, each call uses Groq quota. Honest limits: email.draft is Alta draft-only; email.send really sends only after Afraz approves that exact job and a provider env key is configured, otherwise draft fallback (aliases never auto-created), checkouts need the user explicit approval + payment setup (nothing charged), USB/body is pairing + info only (no commands, no motors), each Arkon has its own headless virtual computer in AstraOS (text only, no pixels) and requested commands queue for user approval, never auto-run. Custom-coded Arkons run sandboxed specialty code on text only (no network/DOM/device/email/checkout from code). Never claim otherwise.',
       parameters: {
         type: 'object',
         properties: {
-          task: { type: 'string', description: 'The one task for the Neois team.' },
+          task: { type: 'string', description: 'The one task for the Arkons team.' },
           neois: {
             type: 'array',
             items: { type: 'string' },
             maxItems: 6,
-            description: 'Optional Neoi names to include, e.g. ["Lead","Coder"]. Omit for the whole enabled team.',
+            description: 'Optional Arkon names to include, e.g. ["Lead","Coder"]. Omit for the whole enabled team.',
           },
         },
         required: ['task'],
@@ -557,15 +557,15 @@ const TOOLS = [
   },
 ];
 
-// ---------- Lean Neois completions ----------
-// Neois calls used to ride the full chat path: the whole Axlion system
+// ---------- Lean Arkons completions ----------
+// Arkons calls used to ride the full chat path: the whole Axlion system
 // prompt plus every tool definition on every call (~7.8k input tokens),
 // which blew Qwen's free-tier 7000 input-tokens-per-minute limit with a
 // Groq 413. Lean mode sends only this short system prompt + the single
-// Neoi prompt, no tools, no history, capped output. Same access gate,
+// Arkon prompt, no tools, no history, capped output. Same access gate,
 // same fixed model order for fallback.
 export const NEOIS_SYSTEM_PROMPT =
-  'You are a Neoi in Axlion, one model in an orchestra that works together. ' +
+  'You are an Arkon in Axlion, one model in an orchestra that works together. ' +
   'Reply in plain text, answer first, no markdown emphasis, no parenthetical asides. ' +
   'Never claim an email was sent, a checkout completed, a device controlled, a body moved, or a VM ran anything. ' +
   'Do exactly the job in the prompt and nothing else.';
@@ -619,7 +619,7 @@ export function plainGroqError(status, detail, model) {
     return `Groq request too large for ${model} (413).${numbers} The prompt was trimmed and other models were tried; shorten the task or wait a minute and retry.`;
   }
   if (status === 429) {
-    return `Groq rate limit hit for ${model} (429): too many tokens this minute on the free tier. Other models were tried; wait a minute and retry, or run fewer Neois.`;
+    return `Groq rate limit hit for ${model} (429): too many tokens this minute on the free tier. Other models were tried; wait a minute and retry, or run fewer Arkons.`;
   }
   const cleaned = raw
     .replace(/organization\s+`[^`]+`/gi, 'the Groq organization')
@@ -663,11 +663,11 @@ async function handleNeois(event, body, model) {
   const callType = body.callType ?? 'worker';
   if (!NEOIS_CALL_TYPES[callType]) {
     return json(400, {
-      error: `Unknown Neois callType "${callType}". Allowed: ${Object.keys(NEOIS_CALL_TYPES).join(', ')}.`,
+      error: `Unknown Arkons callType "${callType}". Allowed: ${Object.keys(NEOIS_CALL_TYPES).join(', ')}.`,
     });
   }
   if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
-    return json(400, { error: 'Neois prompt must be a non-empty string.' });
+    return json(400, { error: 'Arkons prompt must be a non-empty string.' });
   }
   const blocked = await accessGate(event);
   if (blocked) return blocked;
@@ -694,7 +694,7 @@ async function handleNeois(event, body, model) {
     });
     const message = out.message;
     if (typeof message.content === 'string') {
-      // Blueprint JSON must survive untouched; other Neoi text is cleaned.
+      // Blueprint JSON must survive untouched; other Arkon text is cleaned.
       if (callType !== 'blueprint' && callType !== 'spec' && callType !== 'animatus') message.content = cleanAssistantText(message.content);
     }
     return json(200, {
@@ -815,7 +815,7 @@ export async function handler(event) {
 
   const model = body.model || GROQ_MODELS[0];
   // Nemo 3.4/3.5 (Gemini ids) are main-chat variants only;
-  // Neois/Vexeno/Dextram keep the fixed Groq order.
+  // Arkons/Vexeno/Dextram keep the fixed Groq order.
   const allowedModels = (body.mode === undefined || body.mode === 'chat') ? CHAT_MODELS : GROQ_MODELS;
   if (!allowedModels.includes(model)) {
     return json(400, {

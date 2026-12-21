@@ -1,4 +1,4 @@
-// Lean Neois completions: the full chat payload (system prompt + all
+// Lean Arkons completions: the full chat payload (system prompt + all
 // tool definitions, ~7.8k input tokens) blew Qwen's free-tier 7000
 // ITPM limit with a Groq 413. Lean mode must stay small, gated, and
 // resilient. Mocked fetch only — no Groq spend, no secrets.

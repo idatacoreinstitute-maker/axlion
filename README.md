@@ -5,7 +5,7 @@ Chat (COMMS) with tools, and **AstraOS** — one sidebar button that
 boots the **real Linux desktop** fullscreen (Alpine 3.25 with a
 Windows 11-feel Xfce shell inside the guest; Afraz correction
 2026-12-13: Linux IS the OS, not an app in a web shell). Axlion
-feature apps (Model Cluster, Animatus, Self-Heal, Neois, Live
+feature apps (Model Cluster, Animatus, Self-Heal, Arkons, Live
 Maker, Browser, Terminal, App Store, MiniCAD 3D, Files, Settings)
 are desktop icons inside AstraOS and fullscreen deep links
 (`?app=<name>`). Plus Grolo video generation.
@@ -33,7 +33,7 @@ mounted hidden so it survives the trip.
 **Inside the guest** is the Windows 11 feel: centered bottom
 taskbar (Start/Whisker menu, dock, Browser/App Store/Files/Terminal
 launchers, tray + clock), AstraOS bloom wallpaper, desktop icons.
-Desktop icons: Animatus, MiniCAD 3D, Neois, Self-Heal, Live Maker,
+Desktop icons: Animatus, MiniCAD 3D, Arkons, Self-Heal, Live Maker,
 Model Cluster (these open `https://axlion.vercel.app/?app=<name>`
 fullscreen in Lite Browser (reader engine, no JS — deep links show text; use Axlion Browser panel for full web); the Axlion security code gate applies),
 plus native Browser, App Store, Terminal, Files, Settings.
@@ -171,7 +171,7 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   Lightning shared deploy: one "Deploy Lightning worker (shared)"
   button in the family-computer panel copies the worker start
   command and opens Studios for Afraz to paste/run manually
-  (shared by all Neois/heavy jobs, no auto-click). Brands are
+  (shared by all Arkons/heavy jobs, no auto-click). Brands are
   presets; every option names its real underlying engine
   (`shared/modelPicker.mjs`). Create brands open their app and leave
   the last chat model untouched. Old picker ids in stored prefs
@@ -458,24 +458,26 @@ quality depends on the Groq model following the spec — invalid specs
 error exactly and change nothing.
 
 
-## Neois (Phase 1)
+## Arkons (Phase 1)
 
-The **Neois** are an orchestra of models that work together — a Neoi,
-the Neois. The **Neois** app inside AstraOS (after Self-Heal), behind the same
+Renamed from Neoi to **Arkon** (2026-12-21, Afraz: Neoi sounded weird; Arkon is the minimal name). Display/docs rename only — internal ids, storage keys, env vars, and the `neois_run` tool name are unchanged so nothing breaks. Webi is the first Arkon.
+
+The **Arkons** are an orchestra of models that work together — an Arkon,
+the Arkons. The **Arkons** app inside AstraOS (after Self-Heal), behind the same
 security gate, owner-scoped on this device. Starter team: **Lead**
 (Qwen3.8-27B), **Coder** (GPT-OSS-120B), **Scout** (GPT-OSS-20B),
 **Animator** (Animatus specialist), **Video** (Grolo specialist).
-Create/edit/delete Neois with name, role, model, personality/
+Create/edit/delete Arkons with name, role, model, personality/
 instructions, capability toggles, and an optional body.
 
-**Team run (real):** give the team one task. The Lead Neoi plans and
-splits it into subtasks, worker Neois run in parallel through the lean
-Neois mode of `/api/chat` (short system prompt + the one Neoi prompt, no
+**Team run (real):** give the team one task. The Lead Arkon plans and
+splits it into subtasks, worker Arkons run in parallel through the lean
+Arkons mode of `/api/chat` (short system prompt + the one Arkon prompt, no
 Axlion tool definitions, capped output — the full chat payload was
 ~7.8k input tokens and blew Qwen's free-tier 7000 input-tokens-per-minute
-limit with a Groq 413), results show per Neoi
+limit with a Groq 413), results show per Arkon
 (queued/running/done/error, exact errors), and the Lead synthesizes
-one final answer. Max 6 Neois per run; each Neoi call uses Groq quota
+one final answer. Max 6 Arkons per run; each Arkon call uses Groq quota
 (one plan call + one per worker + one synthesis). Prompts are capped
 (task/subtask/instructions trimmed with a note, synthesis shares a
 6000-char output budget), worker starts are staggered 600ms apart, a
@@ -483,25 +485,25 @@ one final answer. Max 6 Neois per run; each Neoi call uses Groq quota
 (Qwen3.8-27B, GPT-OSS-120B, GPT-OSS-20B), and a 429 falls back the same
 way. Free-tier per-minute/daily caps are still real: a big team or a
 long task can still hit 429, in which case the exact plain-language
-error shows per Neoi and nothing is invented. A failed Lead plan stops
+error shows per Arkon and nothing is invented. A failed Lead plan stops
 the run with workers marked not-run; an unusable plan uses labelled
 fallback subtasks; a failed synthesis keeps the real worker results. One plan, workers,
 synthesis — hard stop, no infinite loops. COMMS can start a run with
-the `neois_run` tool. Specialist Neois plan in text via Qwen: Animator
+the `neois_run` tool. Specialist Arkons plan in text via Qwen: Animator
 plans an Animatus animation, Video plans a Grolo clip (20s max,
 character dialogue, no narrator) — neither auto-creates nor submits;
 that stays Afraz's call.
 
 **Capabilities, honestly:**
 
-- **Code — real.** Save a Neoi's code to Files, or open HTML in Live
+- **Code — real.** Save an Arkon's code to Files, or open HTML in Live
   Maker. It does not run code on a real machine yet.
-- **Email — draft + Alta only.** Neois draft email text (saved to
+- **Email — draft + Alta only.** Arkons draft email text (saved to
   Files, labelled NOT sent) and can request an alias through the
   existing Alta flow. Phase 1 does not send email itself and never
   auto-creates aliases; Afraz picks and confirms in Alta. Alta still
   has no sidebar entry.
-- **Checkouts — needs your approval + payment setup.** A Neoi prepares
+- **Checkouts — needs your approval + payment setup.** An Arkon prepares
   a checkout summary for approval. Nothing is charged, nothing is
   bought, no purchase is faked.
 - **USB device — real pairing, info only.** Connect USB/serial with
@@ -510,35 +512,35 @@ that stays Afraz's call.
   included. Phase 1 sends no commands to the device. **Browser
   limits:** Chrome/Edge on desktop work; iOS Safari has no WebUSB or
   WebSerial at all, and the panel says so plainly.
-- **Body — pairing only.** Give a Neoi a body: a paired USB/serial
+- **Body — pairing only.** Give an Arkon a body: a paired USB/serial
   device or a body endpoint URL (validated; no secrets may ride in a
   stored URL). Movement needs compatible hardware/firmware — Phase 1
   only pairs and shows status, it does not drive motors.
-- **Personal Neoi VM — own headless virtual machine.** Each Neoi
+- **Personal Arkon VM — own headless virtual machine.** Each Arkon
   powers its own separate v86 VM on demand (light Buildroot Linux,
   BusyBox, terminal-only; measured login prompt ~9.2s headless
   local at 512MB): low-rank x86 CPU, 4GB RAM profile, no graphics,
   display invisible (no screen is attached; keyboard/mouse/speaker
   disabled), own home/files/command queue, state snapshot saved
-  per Neoi in IndexedDB (versioned, RAM-keyed). Only one Neoi VM
+  per Arkon in IndexedDB (versioned, RAM-keyed). Only one Arkon VM
   is powered at a time. 4GB may exceed browser tab limits,
   especially on phones: default RAM is device-aware (laptop 4GB,
   phone/low-memory lower) and allocation failure falls back down
   the RAM ladder with a visible warning and real guest RAM shown.
   Headless: no VGA canvas, screenshots, or pixel frames reach the
-  Neoi or the UI — capped text state only (terminal tail, file
+  Arkon or the UI — capped text state only (terminal tail, file
   list, processes, command results JSON; image/base64 stripped).
   Every command needs Afraz approval, runs over VM serial when
   powered on, queues honestly when off. Destructive/secret/
   non-allowlist-network commands are blocked. Buildroot is
   BusyBox-only and may have no network driver; internet mode is
   passed to the VM but not promised.
-- **Shared family computer (cloud) — one computer for all Neois.**
+- **Shared family computer (cloud) — one computer for all Arkons.**
   Route 1 (Vercel + Supabase, $0, no new signup): home/files/queue/
   audit in Supabase tables `neois`, `neoi_files`, `neoi_jobs`,
   `neoi_drafts`, `neoi_audit` (RLS owner-only, max-12 trigger;
   re-run `supabase/schema.sql` in the SQL editor to add them).
-  Each Neoi has its own home folder (`neois/<slug>/`) plus a
+  Each Arkon has its own home folder (`neois/<slug>/`) plus a
   `shared/` folder inside the one workspace. Headless text only,
   4GB profile / low CPU / no graphics / display none, runs on
   demand — honestly not a resident VM. Jobs are allowlisted tool
@@ -601,10 +603,10 @@ that stays Afraz's call.
   Provider env missing = approved `email.send` saves a draft
   and reports NOT sent; provider error = job failed + draft
   saved. Nothing sends without Afraz Approve on that exact job.
-- **Empty roster, max 12, Webi first.** The Neois section starts
+- **Empty roster, max 12, Webi first.** The Arkons section starts
   empty with only a Create button (no starter bots seeded; stored
   starters from older builds are archived, not deleted, and can
-  be restored). Maximum 12 Neois. First Create prefills **Webi**
+  be restored). Maximum 12 Arkons. First Create prefills **Webi**
   (web search + Alta for emails; nothing created until Afraz
   saves). Webi's first mission button, **Try logging into
   YouTube**, opens YouTube sign-in in the Alta controlled
@@ -614,17 +616,17 @@ that stays Afraz's call.
   Google often blocks headless/alias sign-ins — that exact page
   shows, nothing is faked. Email sends only with Afraz approval.
 
-**Make your own Neoi (custom-coded):** name it, describe the
-specialty, press **Code my Neoi** — the code model (Coder,
-GPT-OSS-120B, one Groq call) codes that Neoi's specialty and returns a
+**Make your own Arkon (custom-coded):** name it, describe the
+specialty, press **Code my Arkon** — the code model (Coder,
+GPT-OSS-120B, one Groq call) codes that Arkon's specialty and returns a
 blueprint (role, instructions, capability toggles, specialty code).
 Preview it, test-run the specialty with a sample input, then **Save
-Neoi** (or Re-code / Discard). The specialty code is one small pure
+Arkon** (or Re-code / Discard). The specialty code is one small pure
 JavaScript function, `function specialty(input) { ... }`, taking
 `{ task, context }` text and returning text or a JSON-able object. In
-team runs a custom Neoi executes its specialty code instead of a model
+team runs a custom Arkon executes its specialty code instead of a model
 call, and the output feeds Lead synthesis like any worker; a code
-error or timeout shows the exact error for that Neoi and the run
+error or timeout shows the exact error for that Arkon and the run
 continues. The editor shows specialty + code (editable, re-validated
 on save), **Re-code with model**, and test-run. Manual create/edit
 still works.
@@ -1064,7 +1066,7 @@ config with a placeholder code.
 `https://axlion.vercel.app/?app=<app>&s=<encoded spec/state>` link.
 Show it to the user: clicking opens Axlion on that exact result —
 MiniCAD with the model loaded, Animatus with the animation loaded,
-the Grolo queue with the job (finished clip playable), Neois with
+the Grolo queue with the job (finished clip playable), Arkons with
 the run result, Browser/App Store prefilled, Self-Heal/chat/voice
 summaries in a panel. The security-code gate still applies on load;
 no code or secret is ever in the URL (sensitive keys/query params are
@@ -1135,7 +1137,7 @@ store/sync: `src/virtualSsd.ts`, UI: `src/VirtualSsdPanel.tsx`.
 
 ## Lightning restart (manual click, auto-resume)
 
-Heavy jobs show a live 4h session countdown in the Neois family-computer
+Heavy jobs show a live 4h session countdown in the Arkons family-computer
 panel. **Checkpoint + open Lightning (you click Restart)** records a
 checkpoint request in the queue (the worker saves the real checkpoint at
 its next boundary — the panel says requested vs saved honestly), opens

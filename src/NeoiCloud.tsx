@@ -1,10 +1,10 @@
-// Shared Neoi family computer panel (cloud route 1 + Render
+// Shared Arkon family computer panel (cloud route 1 + Render
 // runner lane + local fallback). ONE shared headless computer
-// for all Neois (max 12): each Neoi has its own home folder,
+// for all Arkons (max 12): each Arkon has its own home folder,
 // plus a shared folder. Jobs are allowlisted tool calls only —
 // no raw shell — and every job needs Afraz Approve/Reject.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Neoi } from './neois';
+import type { Arkon } from './neois';
 import {
   NEOI_CLOUD_MAX_NEOS,
   NEOI_CLOUD_NOTE,
@@ -26,7 +26,7 @@ import LightningDeployButton from './LightningDeployButton';
 
 interface Props {
   ownerId: string;
-  neois: Neoi[];
+  neois: Arkon[];
   onNotice: (notice: string) => void;
 }
 
@@ -151,7 +151,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
       <p className="muted small">
         {NEOI_CLOUD_PROFILE.label} · mode:{' '}
         <strong>{mode === 'cloud' ? 'Cloud (Supabase home/files/queue)' : 'Local fallback (this device)'}</strong>
-        {' '}· {state ? `${state.neois.length}/${NEOI_CLOUD_MAX_NEOS} Neois` : 'loading…'}
+        {' '}· {state ? `${state.neois.length}/${NEOI_CLOUD_MAX_NEOS} Arkons` : 'loading…'}
         {status
           ? ` · Render runner ${status.runnerConfigured ? 'configured' : 'not configured yet'}`
           : ''}
@@ -176,15 +176,15 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
 
       {!selectedNeoi ? (
         <p className="muted">
-          Create a Neoi first — Webi is first. The family computer starts
-          empty, builds up slowly, maximum {NEOI_CLOUD_MAX_NEOS} Neois.
+          Create an Arkon first — Webi is first. The family computer starts
+          empty, builds up slowly, maximum {NEOI_CLOUD_MAX_NEOS} Arkons.
         </p>
       ) : (
         <>
           <h3>Propose a job (allowlisted tools only, no raw shell)</h3>
           <div className="field-row">
             <label className="field">
-              <span>Neoi</span>
+              <span>Arkon</span>
               <select
                 value={selectedNeoi.id}
                 onChange={(e) => setNeoiId(e.target.value)}
@@ -304,7 +304,7 @@ export default function NeoiFamilyComputer({ ownerId, neois, onNotice }: Props) 
 
       <h3>Job queue {pending.length ? `(${pending.length} waiting for you)` : ''}</h3>
       {!state || state.jobs.length === 0 ? (
-        <p className="muted">No jobs yet. Neois propose allowlisted tool calls here.</p>
+        <p className="muted">No jobs yet. Arkons propose allowlisted tool calls here.</p>
       ) : (
         <ul className="job-list">
           {[...state.jobs].reverse().map((job) => (
