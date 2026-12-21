@@ -1,18 +1,23 @@
-import { useEffect, useState } from 'react';
-import { loadArray, save, uid } from './lib';
+import { useEffect, useRef, useState } from 'react';
+import { callFunction, isAbortError, loadArray, save, uid } from './lib';
 import {
   n4mHonestNote, n4mLabel, n4mTools, n4mVersion,
-  createApproval, createMemory, decideApproval, forgetMemory,
-  pendingApprovals, searchMemories,
-  type n4mApproval, type n4mMemory,
+  appendChatMessage, buildn4mPrompt, createApproval, createChatMessage,
+  createMemory, decideApproval, executeApprovedLocal, forgetMemory,
+  pendingApprovals, runn4mLocalCommand, searchMemories,
+  type n4mApproval, type n4mChatMessage, type n4mMemory,
 } from '../shared/n4m.mjs';
 
 // n4m — personal agent panel (all lowercase, everywhere).
-// Memory: local device only, owner-scoped. Tools: honest labels.
-// Approvals: decision recorded only, never auto-executed.
+// Real textbox chat: local tool commands execute deterministically in
+// code; open chat calls backend mode n4m with device-memory context.
+// Memory: local device only, owner-scoped. External approvals record
+// the decision only and never auto-execute; only an approved local
+// memory-forget executes, in code, after Afraz taps approve.
 export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; onOpenChat: () => void }) {
   const memKey = `n4mMemories:${ownerId}`;
   const appKey = `n4mApprovals:${ownerId}`;
+  const chatKey = `n4mChat:${ownerId}`;
   const [memories, setMemories] = useState<n4mMemory[]>(() => loadArray<n4mMemory>(memKey));
   const [approvals, setApprovals] = useState<n4mApproval[]>(() => loadArray<n4mApproval>(appKey));
   const [draft, setDraft] = useState('');
@@ -21,9 +26,16 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
   const [title, setTitle] = useState('');
   const [detail, setDetail] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [chat, setChat] = useState<n4mChatMessage[]>(() => loadArray<n4mChatMessage>(chatKey));
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => { save(memKey, memories); }, [memKey, memories]);
   useEffect(() => { save(appKey, approvals); }, [appKey, approvals]);
+  useEffect(() => { save(chatKey, chat); }, [chatKey, chat]);
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ block: 'nearest' }); }, [chat, busy]);
 
   const visible = searchMemories(memories, query);
   const pending = pendingApprovals(approvals);
@@ -43,7 +55,55 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
   function decide(id: string, decision: 'approved' | 'rejected') {
     const r = decideApproval(approvals, id, decision);
     if (r.error || !r.approvals) { setNotice(r.error ?? 'Could not decide.'); return; }
+    if (decision === 'approved') {
+      const ex = executeApprovedLocal({ approvals: r.approvals, memories, id });
+      if (!ex.error && ex.approvals && ex.memories) {
+        setApprovals(ex.approvals); setMemories(ex.memories);
+        setNotice(ex.note ?? r.note ?? 'Recorded.'); return;
+      }
+    }
     setApprovals(r.approvals); setNotice(r.note ?? 'Recorded.');
+  }
+
+  async function sendChat() {
+    const text = input.trim();
+    if (!text || busy) return;
+    const userMsg = createChatMessage({ id: uid(), role: 'user', text }).message!;
+    const history = appendChatMessage(chat, userMsg);
+    setChat(history); setInput(''); setNotice(null);
+    // Deterministic local tools first: memory / approvals / open chat.
+    const local = runn4mLocalCommand({ text, memories, approvals, makeId: uid });
+    if (local.handled) {
+      setMemories(local.memories); setApprovals(local.approvals);
+      const reply = createChatMessage({ id: uid(), role: 'assistant', text: local.reply }).message!;
+      setChat((c) => appendChatMessage(c, reply));
+      if (local.action === 'open-chat') onOpenChat();
+      return;
+    }
+    setBusy(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const data = await callFunction<{ message?: { content?: string } }>('chat', {
+        signal: controller.signal,
+        body: {
+          mode: 'n4m',
+          // Internal everyday tier id only; UI shows n4m 1.1, never this.
+          model: 'openai/gpt-oss-20b',
+          prompt: buildn4mPrompt({ messages: chat, memories, approvals, text }),
+        },
+      });
+      const content = data.message?.content?.trim();
+      if (!content) throw new Error('n4m backend returned an empty reply. No reply was faked.');
+      const reply = createChatMessage({ id: uid(), role: 'assistant', text: content }).message!;
+      setChat((c) => appendChatMessage(c, reply));
+    } catch (err) {
+      setNotice(isAbortError(err)
+        ? 'Stopped. Your message is saved above; no reply was faked.'
+        : `n4m could not reply: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false); abortRef.current = null;
+    }
   }
 
   return (
@@ -52,7 +112,7 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
         <div className="panel-head">
           <div>
             <h2>{n4mLabel} {n4mVersion}</h2>
-            <p className="muted">your personal agent in axlion — memory, tools, approvals.</p>
+            <p className="muted">your personal agent in axlion — chat, memory, tools, approvals.</p>
           </div>
           <button type="button" className="ghost-button" onClick={onOpenChat}>open chat</button>
         </div>
@@ -61,7 +121,36 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
         <div className="settings-stats" aria-label="n4m stats">
           <span>{memories.length} memories (this device)</span>
           <span>{pending.length} approvals pending</span>
-          <span>{n4mTools.length} tools labelled</span>
+          <span>{n4mTools.length} tools</span>
+          <span>{chat.length} chat messages (this device)</span>
+        </div>
+      </section>
+
+      <section className="panel" aria-label="n4m chat">
+        <h3>chat with n4m</h3>
+        <p className="muted small">real chat + local tools. try: remember i like phonk · search memory phonk · forget phonk · propose approval: post this · list approvals · open chat</p>
+        <div className="n4m-chat" aria-live="polite">
+          {chat.length === 0 && <p className="side-empty">no messages yet. type below, bro.</p>}
+          {chat.map((msg) => (
+            <div key={msg.id} className={`n4m-bubble ${msg.role === 'user' ? 'n4m-bubble-user' : 'n4m-bubble-agent'}`}>
+              <strong>{msg.role === 'user' ? 'afraz' : 'n4m'}</strong>
+              <p>{msg.text}</p>
+            </div>
+          ))}
+          {busy && <p className="muted small">n4m is thinking…</p>}
+          <div ref={chatEndRef} />
+        </div>
+        <div className="n4m-row">
+          <textarea value={input} onChange={(e) => setInput(e.target.value)}
+            placeholder="message n4m…" aria-label="message n4m" rows={3} className="n4m-textbox"
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendChat(); } }} />
+          {busy
+            ? <button type="button" className="ghost-button" onClick={() => abortRef.current?.abort()}>stop</button>
+            : <button type="button" className="primary-button" onClick={() => void sendChat()} disabled={!input.trim()}>send</button>}
+          {chat.length > 0 && !busy && (
+            <button type="button" className="ghost-button"
+              onClick={() => { setChat([]); setNotice('n4m chat cleared from this device. Memories kept.'); }}>clear chat</button>
+          )}
         </div>
       </section>
 
@@ -107,7 +196,7 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
 
       <section className="panel" aria-label="n4m approvals">
         <h3>approvals</h3>
-        <p className="muted small">approve = decision recorded only. execution is always a separate explicit step.</p>
+        <p className="muted small">external approve = decision recorded only, nothing runs. approved local forget executes that delete only.</p>
         <div className="n4m-row">
           <input value={title} onChange={(e) => setTitle(e.target.value)}
             placeholder="propose an action…" aria-label="approval title" />

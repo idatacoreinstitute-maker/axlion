@@ -714,6 +714,51 @@ async function handleNeois(event, body, model) {
   }
 }
 
+// ---------- n4m personal agent chat ----------
+// Lean textbox agent: short system + one prompt carrying recent chat
+// and device-memory context built client-side. No tool definitions:
+// local tools run deterministically in the client, external actions
+// stay approval-only, the model cannot execute anything.
+export const n4mSystemPrompt =
+  'You are n4m (all lowercase), Afraz personal agent inside Axlion. Not corporate. ' +
+  'Plain text, answer first, direct and warm, no markdown emphasis, no parenthetical asides. ' +
+  'Use only the device memories in the prompt; never invent a memory. ' +
+  'Never claim an external action ran, sent, posted, bought, deployed, or spent. ' +
+  'External actions need Afraz approval first and approval alone executes nothing.';
+export function buildn4mRequest({ model, prompt } = {}) {
+  return {
+    model,
+    messages: [
+      { role: 'system', content: n4mSystemPrompt },
+      { role: 'user', content: trimNeoisPrompt(prompt, 10000) },
+    ],
+    max_tokens: 900,
+    temperature: 0.6,
+  };
+}
+async function handlen4m(event, body, model) {
+  if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
+    return json(400, { error: 'n4m prompt must be a non-empty string.' });
+  }
+  const blocked = await accessGate(event);
+  if (blocked) return blocked;
+  try {
+    const out = await runProviderChain({
+      requestedModel: model,
+      timeoutMs: 40_000,
+      buildBody: (providerModel) => buildn4mRequest({ model: providerModel, prompt: body.prompt }),
+      formatAttempt: (providerId, m, status, detail) =>
+        providerId === 'groq' ? plainGroqError(status, detail, m) : undefined,
+    });
+    const message = out.message;
+    if (typeof message.content === 'string') message.content = cleanAssistantText(message.content);
+    return json(200, { model: out.model, provider: out.provider, providerLabel: out.providerLabel,
+      message, attempts: out.attempts, mode: 'n4m' });
+  } catch (err) {
+    return json(err.noProvider ? 503 : 502, { error: err.message, attempts: err.attempts ?? [] });
+  }
+}
+
 // ---------- Vexeno decides ----------
 // I careful 120B (1 call), II verification (120B -> Qwen -> 120B),
 // III cluster debate (120B/Qwen/20B argue, 120B judges). Lean calls,
@@ -823,10 +868,11 @@ export async function handler(event) {
     });
   }
   if (body.mode === 'neois') return handleNeois(event, body, model);
+  if (body.mode === 'n4m') return handlen4m(event, body, model);
   if (body.mode === 'vexeno') return handleVexeno(event, body);
   if (body.mode === 'dextram') return handleDextram(event, body);
   if (body.mode !== undefined && body.mode !== 'chat') {
-    return json(400, { error: `Unknown mode "${body.mode}". Allowed: chat, neois, vexeno, dextram.` });
+    return json(400, { error: `Unknown mode "${body.mode}". Allowed: chat, neois, n4m, vexeno, dextram.` });
   }
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
     return json(400, { error: 'messages must be a non-empty array.' });

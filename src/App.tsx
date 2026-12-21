@@ -186,7 +186,7 @@ const VIEW_LABELS: Record<View, string> = {
   appstore: 'App Store',
   minicad: 'Sculptor 1.5',
   hearing: 'Audion 1.0',
-  n4m: 'n4m 1.0',
+  n4m: 'n4m 1.1',
   settings: 'Settings',
 };
 
@@ -201,7 +201,7 @@ const SIDEBAR_APPS: { view: View; glyph: string; hint: string; keywords: string 
   { view: 'animatus', glyph: '▶', hint: 'Animation studio', keywords: 'animation cartoon frames grolo' },
   { view: 'minicad', glyph: '◆', hint: 'Press & sculpt 3D', keywords: '3d sculptor mesh cad' },
   { view: 'hearing', glyph: '∿', hint: 'Audio hearing', keywords: 'audion music sound listen' },
-  { view: 'n4m', glyph: 'n4', hint: 'personal agent · memory + approvals', keywords: 'n4m agent memory tools approvals personal' },
+  { view: 'n4m', glyph: 'n4', hint: 'personal agent · chat + memory + approvals', keywords: 'n4m agent memory tools approvals personal' },
   { view: 'neois', glyph: '⬢', hint: 'Your AI team', keywords: 'arkon arkons agents webi family computer' },
   { view: 'maker', glyph: '✦', hint: 'Build & ship apps', keywords: 'dextram code deploy live maker' },
   { view: 'selfheal', glyph: '✚', hint: 'Self-heal inbox', keywords: 'mendex heal fix bugs' },

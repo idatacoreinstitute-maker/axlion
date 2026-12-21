@@ -76,7 +76,7 @@ export const DEEP_LINK_LABELS: Record<DeepLinkApp, string> = {
   cluster: 'Model Cluster',
   maker: 'Live Maker',
   hearing: 'Audion 1.0',
-  n4m: 'n4m 1.0',
+  n4m: 'n4m 1.1',
 };
 
 // MCP visible view links (Afraz 2026-12-15): ?app=<app>&s=<payload>

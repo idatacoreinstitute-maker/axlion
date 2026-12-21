@@ -1148,9 +1148,14 @@ checkpoint once the Studio is back.
 
 Redeploy note 2026-12-16: quota writer + Lightning checkpoint (c2a7a35) redeployed after Vercel deploy failure.
 
-## n4m 1.0
+## n4m 1.1
 
-n4m (all lowercase) is the personal agent in the sidebar: memory
-(local to this device, owner-scoped, search/forget), honestly
-labelled tools, and approvals. Approving records the decision
-only — nothing external runs, sends, or spends from approval alone.
+n4m (all lowercase) is the personal agent in the sidebar with a real
+textbox chat: open chat replies come from the backend chat mode with
+device-memory context (no faked reply if the backend is down), and
+deterministic local tools run in code — "remember ...", "search
+memory ...", "forget ..." (creates an approval; approving executes
+only that local delete), "propose approval: ...", "list approvals",
+"open chat". Memory is local to this device, owner-scoped.
+Approving an external action records the decision only — nothing
+external runs, sends, or spends from approval alone.
