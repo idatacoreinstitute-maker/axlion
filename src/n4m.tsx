@@ -29,6 +29,9 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
   const [chat, setChat] = useState<n4mChatMessage[]>(() => loadArray<n4mChatMessage>(chatKey));
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  // Bloat lives behind this one settings icon; chat is the only
+  // thing on the page until Afraz opens it.
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -36,6 +39,12 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
   useEffect(() => { save(appKey, approvals); }, [appKey, approvals]);
   useEffect(() => { save(chatKey, chat); }, [chatKey, chat]);
   useEffect(() => { chatEndRef.current?.scrollIntoView({ block: 'nearest' }); }, [chat, busy]);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSettingsOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settingsOpen]);
 
   const visible = searchMemories(memories, query);
   const pending = pendingApprovals(approvals);
@@ -106,31 +115,26 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
     }
   }
 
+  // n4m is the only thing here: title, chat, composer, one
+  // settings icon. Memory / tools / approvals / stats / notes /
+  // clear-chat / open-chat all live inside that settings drawer.
   return (
     <div className="panel-scroll n4m-panel">
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>{n4mLabel} {n4mVersion}</h2>
-            <p className="muted">your personal agent in axlion — chat, memory, tools, approvals.</p>
-          </div>
-          <button type="button" className="ghost-button" onClick={onOpenChat}>open chat</button>
+      <div className="n4m-clean">
+        <div className="n4m-top">
+          <h2 className="n4m-title">{n4mLabel}</h2>
+          <button type="button" className="n4m-gear" aria-label="n4m settings"
+            aria-expanded={settingsOpen} aria-controls="n4m-settings"
+            onClick={() => setSettingsOpen((o) => !o)}>
+            <span aria-hidden="true">⚙</span>
+            {pending.length > 0 && (
+              <span className="n4m-badge" aria-label={`${pending.length} approvals pending`}>{pending.length}</span>
+            )}
+          </button>
         </div>
-        <p className="honest-note">{n4mHonestNote}</p>
-        {notice && <p className="notice" role="status">{notice}</p>}
-        <div className="settings-stats" aria-label="n4m stats">
-          <span>{memories.length} memories (this device)</span>
-          <span>{pending.length} approvals pending</span>
-          <span>{n4mTools.length} tools</span>
-          <span>{chat.length} chat messages (this device)</span>
-        </div>
-      </section>
 
-      <section className="panel" aria-label="n4m chat">
-        <h3>chat with n4m</h3>
-        <p className="muted small">real chat + local tools. try: remember i like phonk · search memory phonk · forget phonk · propose approval: post this · list approvals · open chat</p>
-        <div className="n4m-chat" aria-live="polite">
-          {chat.length === 0 && <p className="side-empty">no messages yet. type below, bro.</p>}
+        <div className="n4m-chat" aria-live="polite" aria-label="n4m chat">
+          {chat.length === 0 && <p className="n4m-empty">no messages yet. type below, bro.</p>}
           {chat.map((msg) => (
             <div key={msg.id} className={`n4m-bubble ${msg.role === 'user' ? 'n4m-bubble-user' : 'n4m-bubble-agent'}`}>
               <strong>{msg.role === 'user' ? 'afraz' : 'n4m'}</strong>
@@ -140,86 +144,107 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
           {busy && <p className="muted small">n4m is thinking…</p>}
           <div ref={chatEndRef} />
         </div>
-        <div className="n4m-row">
+
+        {notice && !settingsOpen && <p className="notice" role="status">{notice}</p>}
+        <div className="n4m-row n4m-composer">
           <textarea value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder="message n4m…" aria-label="message n4m" rows={3} className="n4m-textbox"
+            placeholder="message n4m…" aria-label="message n4m" rows={2} className="n4m-textbox"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendChat(); } }} />
           {busy
             ? <button type="button" className="ghost-button" onClick={() => abortRef.current?.abort()}>stop</button>
             : <button type="button" className="primary-button" onClick={() => void sendChat()} disabled={!input.trim()}>send</button>}
-          {chat.length > 0 && !busy && (
-            <button type="button" className="ghost-button"
-              onClick={() => { setChat([]); setNotice('n4m chat cleared from this device. Memories kept.'); }}>clear chat</button>
-          )}
         </div>
-      </section>
 
-      <section className="panel" aria-label="n4m memory">
-        <h3>memory</h3>
-        <p className="muted small">local only · owner-scoped · forget deletes from this device</p>
-        <div className="n4m-row">
-          <input value={draft} onChange={(e) => setDraft(e.target.value)}
-            placeholder="remember this…" aria-label="new n4m memory"
-            onKeyDown={(e) => { if (e.key === 'Enter') addMemory(); }} />
-          <input value={tag} onChange={(e) => setTag(e.target.value)}
-            placeholder="tag (optional)" aria-label="memory tag" />
-          <button type="button" className="primary-button" onClick={addMemory}>save</button>
-        </div>
-        <input value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder="search memory" aria-label="search n4m memory" className="n4m-search" />
-        {visible.length === 0 && <p className="side-empty">no memories match.</p>}
-        <ul className="n4m-list">
-          {visible.map((m) => (
-            <li key={m.id}>
-              <span>{m.text}{m.tag ? <em> · {m.tag}</em> : null}</span>
-              <button type="button" className="ghost-button"
-                aria-label={`forget memory ${m.text}`}
-                onClick={() => { setMemories((x) => forgetMemory(x, m.id)); setNotice('Forgotten from this device.'); }}>
-                forget
+        {settingsOpen && (
+          <section id="n4m-settings" className="n4m-settings" aria-label="n4m settings">
+            <div className="n4m-top">
+              <h3>{n4mLabel} {n4mVersion} settings</h3>
+              <button type="button" className="n4m-gear" aria-label="close n4m settings"
+                onClick={() => setSettingsOpen(false)}>
+                <span aria-hidden="true">×</span>
               </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="panel" aria-label="n4m tools">
-        <h3>tools</h3>
-        <ul className="n4m-list">
-          {n4mTools.map((t) => (
-            <li key={t.id}>
-              <span><strong>{t.label}</strong> · {t.scope} · approval: {t.approval}<br />
-                <span className="muted small">{t.note}</span></span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="panel" aria-label="n4m approvals">
-        <h3>approvals</h3>
-        <p className="muted small">external approve = decision recorded only, nothing runs. approved local forget executes that delete only.</p>
-        <div className="n4m-row">
-          <input value={title} onChange={(e) => setTitle(e.target.value)}
-            placeholder="propose an action…" aria-label="approval title" />
-          <input value={detail} onChange={(e) => setDetail(e.target.value)}
-            placeholder="detail (optional)" aria-label="approval detail" />
-          <button type="button" className="primary-button" onClick={addApproval}>propose</button>
-        </div>
-        {approvals.length === 0 && <p className="side-empty">no approval requests yet.</p>}
-        <ul className="n4m-list">
-          {approvals.map((a) => (
-            <li key={a.id}>
-              <span><strong>{a.title}</strong> · {a.status}
-                {a.detail ? <><br /><span className="muted small">{a.detail}</span></> : null}</span>
-              {a.status === 'pending' && (
-                <span className="n4m-actions">
-                  <button type="button" className="primary-button" onClick={() => decide(a.id, 'approved')}>approve</button>
-                  <button type="button" className="ghost-button" onClick={() => decide(a.id, 'rejected')}>reject</button>
-                </span>
+            </div>
+            <p className="muted small">your personal agent in axlion — chat, memory, tools, approvals.</p>
+            <p className="honest-note">{n4mHonestNote}</p>
+            {notice && <p className="notice" role="status">{notice}</p>}
+            <div className="settings-stats" aria-label="n4m stats">
+              <span>{memories.length} memories (this device)</span>
+              <span>{pending.length} approvals pending</span>
+              <span>{n4mTools.length} tools</span>
+              <span>{chat.length} chat messages (this device)</span>
+            </div>
+            <p className="muted small">chat commands: remember i like phonk · search memory phonk · forget phonk · propose approval: post this · list approvals · open chat</p>
+            <div className="n4m-row">
+              <button type="button" className="ghost-button" onClick={onOpenChat}>open chat</button>
+              {chat.length > 0 && !busy && (
+                <button type="button" className="ghost-button"
+                  onClick={() => { setChat([]); setNotice('n4m chat cleared from this device. Memories kept.'); }}>clear chat</button>
               )}
-            </li>
-          ))}
-        </ul>
-      </section>
+            </div>
+
+            <h3>memory</h3>
+            <p className="muted small">local only · owner-scoped · forget deletes from this device</p>
+            <div className="n4m-row">
+              <input value={draft} onChange={(e) => setDraft(e.target.value)}
+                placeholder="remember this…" aria-label="new n4m memory"
+                onKeyDown={(e) => { if (e.key === 'Enter') addMemory(); }} />
+              <input value={tag} onChange={(e) => setTag(e.target.value)}
+                placeholder="tag (optional)" aria-label="memory tag" />
+              <button type="button" className="primary-button" onClick={addMemory}>save</button>
+            </div>
+            <input value={query} onChange={(e) => setQuery(e.target.value)}
+              placeholder="search memory" aria-label="search n4m memory" className="n4m-search" />
+            {visible.length === 0 && <p className="side-empty">no memories match.</p>}
+            <ul className="n4m-list">
+              {visible.map((m) => (
+                <li key={m.id}>
+                  <span>{m.text}{m.tag ? <em> · {m.tag}</em> : null}</span>
+                  <button type="button" className="ghost-button"
+                    aria-label={`forget memory ${m.text}`}
+                    onClick={() => { setMemories((x) => forgetMemory(x, m.id)); setNotice('Forgotten from this device.'); }}>
+                    forget
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            <h3>tools</h3>
+            <ul className="n4m-list">
+              {n4mTools.map((t) => (
+                <li key={t.id}>
+                  <span><strong>{t.label}</strong> · {t.scope} · approval: {t.approval}<br />
+                    <span className="muted small">{t.note}</span></span>
+                </li>
+              ))}
+            </ul>
+
+            <h3>approvals</h3>
+            <p className="muted small">external approve = decision recorded only, nothing runs. approved local forget executes that delete only.</p>
+            <div className="n4m-row">
+              <input value={title} onChange={(e) => setTitle(e.target.value)}
+                placeholder="propose an action…" aria-label="approval title" />
+              <input value={detail} onChange={(e) => setDetail(e.target.value)}
+                placeholder="detail (optional)" aria-label="approval detail" />
+              <button type="button" className="primary-button" onClick={addApproval}>propose</button>
+            </div>
+            {approvals.length === 0 && <p className="side-empty">no approval requests yet.</p>}
+            <ul className="n4m-list">
+              {approvals.map((a) => (
+                <li key={a.id}>
+                  <span><strong>{a.title}</strong> · {a.status}
+                    {a.detail ? <><br /><span className="muted small">{a.detail}</span></> : null}</span>
+                  {a.status === 'pending' && (
+                    <span className="n4m-actions">
+                      <button type="button" className="primary-button" onClick={() => decide(a.id, 'approved')}>approve</button>
+                      <button type="button" className="ghost-button" onClick={() => decide(a.id, 'rejected')}>reject</button>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

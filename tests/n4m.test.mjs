@@ -106,3 +106,27 @@ test('n4m brain: one pinned model internal only, UI shows only n4m', () => {
   assert.match(chat, /exactModelOnly: true/);
   assert.match(chat, /n4m brain is unavailable right now/);
 });
+
+test('n4m clean: only chat on page, bloat behind one settings icon', () => {
+  // One gear, closed by default, controls the drawer.
+  assert.match(panel, /useState\(false\)/);
+  assert.match(panel, /aria-label="n4m settings"/);
+  assert.match(panel, /aria-expanded=\{settingsOpen\}/);
+  assert.equal((panel.match(/n4m-gear/g) || []).length >= 1, true);
+  // Everything that is not chat renders only inside the drawer.
+  const drawer = panel.indexOf('{settingsOpen && (');
+  assert.ok(drawer > 0);
+  for (const bloat of ['{n4mHonestNote}', 'settings-stats', '>memory<', '>tools<', '>approvals<', 'clear chat', '>open chat<', 'chat commands:']) {
+    assert.ok(panel.indexOf(bloat) > drawer, `${bloat} must live inside settings`);
+  }
+  // Chat + composer stay outside (before) the drawer.
+  assert.ok(panel.indexOf('aria-label="message n4m"') < drawer);
+  assert.ok(panel.indexOf('n4m-bubble') < drawer);
+  // Nothing deleted: every old control still exists in the drawer.
+  for (const kept of ['aria-label="new n4m memory"', 'aria-label="search n4m memory"', 'aria-label="approval title"', 'approve', 'reject', 'forget']) {
+    assert.ok(panel.includes(kept), `${kept} kept`);
+  }
+  // Pending approvals still surface as a badge on the gear.
+  assert.match(panel, /n4m-badge/);
+  assert.match(panel, /approvals pending/);
+});

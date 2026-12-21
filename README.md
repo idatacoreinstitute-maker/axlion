@@ -5,7 +5,7 @@ Chat (COMMS) with tools, and **AstraOS** — one sidebar button that
 boots the **real Linux desktop** fullscreen (Alpine 3.25 with a
 Windows 11-feel Xfce shell inside the guest; Afraz correction
 2026-12-13: Linux IS the OS, not an app in a web shell). Axlion
-feature apps (Model Cluster, Animatus, Self-Heal, Arkons, Live
+feature apps (Ironits, Animatus, Self-Heal, Arkons, Live
 Maker, Browser, Terminal, App Store, MiniCAD 3D, Files, Settings)
 are desktop icons inside AstraOS and fullscreen deep links
 (`?app=<name>`). Plus Grolo video generation.
@@ -34,7 +34,7 @@ mounted hidden so it survives the trip.
 taskbar (Start/Whisker menu, dock, Browser/App Store/Files/Terminal
 launchers, tray + clock), AstraOS bloom wallpaper, desktop icons.
 Desktop icons: Animatus, MiniCAD 3D, Arkons, Self-Heal, Live Maker,
-Model Cluster (these open `https://axlion.vercel.app/?app=<name>`
+Ironits (these open `https://axlion.vercel.app/?app=<name>`
 fullscreen in Lite Browser (reader engine, no JS — deep links show text; use Axlion Browser panel for full web); the Axlion security code gate applies),
 plus native Browser, App Store, Terminal, Files, Settings.
 
@@ -112,7 +112,7 @@ variables**, then redeploy.
    | `ADDY_API_KEY` | Alta signup aliases (addy.io API token) |
    | `AXLION_ACCESS_CODE` | **Required.** Security code only authorized people know. Axlion shows a lock screen on every fresh load (gate-always: no remembered unlock in cookies/localStorage/sessionStorage/IndexedDB or device profile; the code is held in memory only, so reload/tab close asks again); chat/voice/Grolo require the code. If it is not set, Axlion stays locked with a setup message — it never opens silently. Set it in Vercel env vars and redeploy. Never put the code in the repo or chat |
 
-Then open **Settings** or **Model Cluster** in Axlion — the names-only
+Then open **Settings** or **Ironits** in Axlion — the names-only
 status panel shows present/missing for each secret. Live-test order:
 status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 
@@ -139,19 +139,18 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   exact underlying ids in code/gated status, branded names only in UI),
   Axlion Nemo 3.3 (strongest chat, one tier above Axlion Spark 3.1),
   Axlion Dextram 3.2 (coder), Grolo Formian 2.0 (video, not MiniCAD =
-  Wan2.1-T2V-14B/Kaggle, opens Model Cluster composer), Grolo Stillmin 1.0
-  (images = Z-Image-Turbo bf16 on Kaggle T4; real composer in Model
-  Cluster — `POST /api/stillmin-submit` queues the smoke-verified
+  Wan2.1-T2V-14B/Kaggle, opens Ironits composer), Grolo Stillmin 1.0
+  (images = Z-Image-Turbo bf16 on Kaggle T4; real composer in Ironits — `POST /api/stillmin-submit` queues the smoke-verified
   private notebook `idatacore/grolo-z-image-smoke`, `GET
   /api/stillmin-status` polls for the PNG; cold run ~7 min, first
   composer submit is the live verification), Grolo Vono 0.1
   (own voice, **UNAVAILABLE**: own-voice LoRA on open-license audio,
-  not trained/wired yet; opens the Vono panel in Model Cluster.
+  not trained/wired yet; opens the Vono panel in Ironits.
   ElevenLabs Daniel is the external voice route for spoken replies +
   Grolo dialogue today — not Vono), Animatus 2.1 (opens
   Animatus), Sonaris 0.1 (music, **UNAVAILABLE**: 855-track open-license
   manifest prep only, no audio downloaded, no model trained, no
-  composer; opens the Sonaris panel in Model Cluster, which says so
+  composer; opens the Sonaris panel in Ironits, which says so
   and names Afraz's step), Audion 1.0 (hearing,
   opens Hearing), Sculptor 1.5 (MiniCAD, opens MiniCAD 3D), Mendex 1.0
   (Self-Heal, opens the Break Lab), Veyra 1.0 (Alta; no standalone entry,
@@ -159,9 +158,9 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   Vexeno decides (picker one-liners, `shared/vexeno.mjs`): Vexeno I 1.0
   careful 120B (one GPT-OSS-120B call), Vexeno II 1.0 verification
   (120B decides, Qwen checks, 120B finals; 3 calls), Vexeno III 1.0
-  cluster debate (120B/Qwen/20B argue, 120B judges; 4 calls) — I-III
+  Ironits debate (120B/Qwen/20B argue, 120B judges; 4 calls) — I-III
   decide in COMMS without tools — and Vexeno IV 1.0 full orchestration
-  (opens Model Cluster on the Full preset, 3 rows × 5 slots = 15
+  (opens Ironits on the Full preset, 3 rows × 5 slots = 15
   calls; not a single bigger model). Dextram codes ladder
   (`shared/dextramTiers.mjs`): Dextram Forge 3.2 (Qwen draft/check/fix,
   3 calls), Dextram Ship 3.2 (Forge + approval-gated deploy plan,
@@ -186,7 +185,7 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   has no `VITE_` twin; only the publishable Supabase pair is
   browser-visible). Gated `/api/status` returns names-only `config`
   groups + `brandedModels` (route/availability/configured/
-  missingEnv/afrazStep per brand); Model Cluster, the picker
+  missingEnv/afrazStep per brand); Ironits, the picker
   (Settings note), Settings, and `/api/quota` (JSON + quota.txt text)
   all read that same shape, so every missing item names exactly
   Afraz's step (paste name in Vercel Production env, redeploy).
@@ -361,7 +360,7 @@ Axlion needs to know what chats belong to who (Afraz, 2026-12-13):
    email (magic link forwards to your real inbox). Owner + sync status
    show in Settings/sidebar.
 
-## Model Cluster Studio
+## Ironits Studio
 
 1. Qwen3.8-27B — chat/tools, Groq
 2. GPT-OSS-120B — chat/tools, Groq
@@ -370,8 +369,7 @@ Axlion needs to know what chats belong to who (Afraz, 2026-12-13):
 5. Grolo — Video Generation, Kaggle T4 x2, max 20s
 6. Animatus — Animator, HTML/TSX/CSS + canvas, instant in-browser
 
-**Cluster text bar (orchestration):** one text bar at the top of Model
-Cluster runs the text models together row by row — 3 rows x 5 slots
+**Ironits text bar (orchestration):** one text bar at the top of Ironits runs the text models together row by row — 3 rows x 5 slots
 (Row 1 Understand, Row 2 Build, Row 3 Check + final; each slot has a
 lens like Goal, Draft or Accuracy). Honest slots: only three text
 models are wired, so the 15 slots are orchestration lanes that reuse
@@ -380,7 +378,7 @@ Qwen3.8-27B / GPT-OSS-120B / GPT-OSS-20B or sit Off (no call). SmolLM2
 Roles are fixed and neat: Row 1 Scouts, Row 2 Builders, Row 3
 Checkers, and the Conductor merges one tidy final answer (duplicate
 lines removed, no slot talk) in a white minimal panel. Below the grid
-sit two clean cells: **Grolo Macher 1.0 video cell** (cluster task =
+sit two clean cells: **Grolo Macher 1.0 video cell** (Ironits task =
 clip prompt, approval tap before queuing GPU, grain preview approval
 before refine, 20s cap) and **Cloudflare Pages website cell** (real
 free https://<name>.pages.dev site via Direct Upload, approval-gated,
@@ -417,7 +415,7 @@ decodable yet. Download + file hearing covers those.
 Animatus is animation made of code — HTML/TSX/CSS concepts on a
 1280x720 canvas, rendered instantly in the browser. **Animatus =
 code/canvas, instant. Grolo = AI video on Kaggle, slow, photoreal.**
-Sidebar entry + Model Cluster node; behind the same security gate,
+Sidebar entry + Ironits node; behind the same security gate,
 owner-scoped like chats/files/jobs.
 
 - **Stage + timeline:** scaled 1280x720 canvas, frame thumbnails,
@@ -452,7 +450,7 @@ owner-scoped like chats/files/jobs.
   Supabase-synced when signed in). MP4/WebM record in real time and
   WebP durations both honor per-frame durations, effects, and speed.
   Working project autosaves on this device per owner profile.
-  Finished **Grolo** clips export too (Model Cluster queue + Files):
+  Finished **Grolo** clips export too (Ironits queue + Files):
   **Export MP4** downloads the original Kaggle clip as-is, **Export
   WebP** samples it client-side into a looping animated WebP (8fps,
   max 160 frames, max 640px wide, 32 MB cap). WebP sampling needs the
@@ -786,7 +784,7 @@ status/output parsing.
 - No secrets in code, no secrets in `netlify.toml`, `.env*` gitignored
   (except `.env.example`, names only), never a `VITE_` prefix on a secret.
 - Missing secret → error naming the exact secret, names only, never values.
-- Names-only status panel in Settings + Model Cluster.
+- Names-only status panel in Settings + Ironits.
 
 
 ## Alta: controlled login + signup email (addy.io aliases)

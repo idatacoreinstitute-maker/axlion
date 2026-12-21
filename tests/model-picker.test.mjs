@@ -37,9 +37,9 @@ test('picker lists the exact display names in order', () => {
       'MiniCAD', 'Self-Heal', 'Alta',
       'Decides · careful',
       'Decides · verification',
-      'Decides · cluster debate',
+      'Decides · Ironits debate',
       'Decides · full orchestration',
-      'Codes · self-check + fix', 'Codes · forge + deploy plan', 'Codes · cluster review',
+      'Codes · self-check + fix', 'Codes · forge + deploy plan', 'Codes · Ironits review',
     ],
   );
   // Retired wrong names never come back as display labels.
@@ -110,7 +110,7 @@ test('create brands open real apps, never fake a chat model', () => {
 
 test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => {
   // I-III decide in COMMS on the 120B-led sequences; IV opens
-  // Model Cluster on Full, never a fake chat model.
+  // Ironits on Full, never a fake chat model.
   for (const id of ['vexeno-i', 'vexeno-ii', 'vexeno-iii']) {
     assert.equal(brandedSelectionAction(id).type, 'chat', id);
     assert.equal(brandedSelectionAction(id).model, 'openai/gpt-oss-120b', id);
@@ -122,7 +122,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
   assert.equal(brandedOptionLabel(brandedModelById('vexeno-i')),
     'Vexeno I 1.0 — Decides careful · one Nemo call');
   assert.match(brandedOptionLabel(brandedModelById('vexeno-ii')), /verification.*3 calls/);
-  assert.match(brandedOptionLabel(brandedModelById('vexeno-iii')), /Cluster debate.*4 calls/);
+  assert.match(brandedOptionLabel(brandedModelById('vexeno-iii')), /Ironits debate.*4 calls/);
   assert.match(brandedOptionLabel(brandedModelById('vexeno-iv')), /Full orchestration.*15 calls/);
   for (const id of ['vexeno-i', 'vexeno-ii', 'vexeno-iii', 'vexeno-iv']) {
     assert.ok(!brandedOptionLabel(brandedModelById(id)).includes('\n'), id);
@@ -133,7 +133,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
   assert.match(brandedModelById('vexeno-ii').underlyingLabel, /Qwen3\.8-27B verifies/);
   assert.match(brandedModelById('vexeno-iii').note, /argue their own decision in parallel/);
   assert.match(brandedModelById('vexeno-iv').note, /not a single bigger model/);
-  assert.match(brandedModelById('vexeno-iv').underlyingLabel, /Model Cluster 3 rows/);
+  assert.match(brandedModelById('vexeno-iv').underlyingLabel, /Ironits 3 rows/);
   // Numeric aliases resolve; raw-model fallback still lands on the
   // original brands, not a Vexeno tier sharing the engine.
   assert.equal(normalizeBrandedModel('vexeno-1', undefined), 'vexeno-i');

@@ -19,11 +19,11 @@
 //            carries a `version` field; ids unchanged for stored prefs.
 //   Vexeno decides: I careful 120B (1 call), II verification
 //            (120B -> Qwen checks -> 120B final, 3 calls), III
-//            cluster debate (120B/Qwen/20B argue, 120B judges,
-//            4 calls), IV full orchestration (Model Cluster Full
+//            Ironits debate (120B/Qwen/20B argue, 120B judges,
+//            4 calls), IV full orchestration (Ironits Full
 //            3x5, 15 calls). Decision presets on the real engines,
 //            never new foundation models; I-III decide in COMMS
-//            without tools, IV opens Model Cluster on Full.
+//            without tools, IV opens Ironits on Full.
 //
 // Honesty rule: a brand is a picker label/preset, never a claim that a
 // new foundation model exists. Every entry names the real underlying
@@ -31,9 +31,9 @@
 // Groq model id the chat function already allowlists; create brands
 // open the real app that does that work (they are not chat models and
 // never pretend to answer in COMMS). Grolo Stillmin has a real image
-// composer in Model Cluster (Kaggle Z-Image-Turbo submit/poll).
+// composer in Ironits (Kaggle Z-Image-Turbo submit/poll).
 // Sonaris is honestly UNAVAILABLE: music generation is not wired, so
-// picking it opens Model Cluster's Sonaris panel, which says so and
+// picking it opens Ironits's Sonaris panel, which says so and
 // names Afraz's next step instead of faking a song. Grolo Vono is
 // likewise UNAVAILABLE: it is Axlion's own voice model (own-voice
 // LoRA on open-license audio), not trained/wired yet. ElevenLabs
@@ -125,7 +125,7 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy.',
-    note: 'Grolo Formian 2.0 is legacy video (Macher 1.0 is default), not MiniCAD and not chat, max 20s. Picking it opens the Grolo composer in Model Cluster. MiniCAD is Sculptor 1.5.',
+    note: 'Grolo Formian 2.0 is legacy video (Macher 1.0 is default), not MiniCAD and not chat, max 20s. Picking it opens the Grolo composer in Ironits. MiniCAD is Sculptor 1.5.',
   },
   {
     id: 'grolo-stillmin',
@@ -137,7 +137,7 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY) in Vercel Production env, then redeploy. First composer submit is the live verification.',
-    note: 'Grolo Stillmin 1.0 is images. Picking it opens the Stillmin composer in Model Cluster: prompt in, queued job, finished PNG back. Cold runs take minutes, not seconds.',
+    note: 'Grolo Stillmin 1.0 is images. Picking it opens the Stillmin composer in Ironits: prompt in, queued job, finished PNG back. Cold runs take minutes, not seconds.',
   },
   {
     id: 'grolo-vono',
@@ -149,7 +149,7 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'unavailable',
     afrazStep: 'Afraz step: A/B verdict on trained Vono samples, then approve wiring the adapter. No env var makes Vono work yet; ELEVENLABS_API_KEY only enables the external voice route, which is not Vono.',
-    note: 'Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA trained on open-license audio (adapter exists, samples delivered). It is UNAVAILABLE — trained but not wired yet, and it does not fake a voice. An external voice route is used today for spoken replies and Grolo character dialogue; that external voice is not Vono. Picking Vono opens its panel in Model Cluster.',
+    note: 'Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA trained on open-license audio (adapter exists, samples delivered). It is UNAVAILABLE — trained but not wired yet, and it does not fake a voice. An external voice route is used today for spoken replies and Grolo character dialogue; that external voice is not Vono. Picking Vono opens its panel in Ironits.',
   },
   {
     id: 'animatus-2-1',
@@ -173,7 +173,7 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'unavailable',
     afrazStep: 'Afraz step: approve downloading the 855-track dataset + filling pop/sad/phonk gaps, then approve a training/model choice. No env var makes Sonaris 0.1 work yet.',
-    note: 'Sonaris 0.1 is music and is UNAVAILABLE: the open-license dataset (855 tracks selected: rock, sad, hi-fi, lo-fi, pop, Brazilian phonk) is prep only — no audio downloaded, no model trained, generation not wired. Picking it opens the Sonaris panel in Model Cluster, which says exactly that and does not fake a song.',
+    note: 'Sonaris 0.1 is music and is UNAVAILABLE: the open-license dataset (855 tracks selected: rock, sad, hi-fi, lo-fi, pop, Brazilian phonk) is prep only — no audio downloaded, no model trained, generation not wired. Picking it opens the Sonaris panel in Ironits, which says exactly that and does not fake a song.',
   },
   {
     id: 'audion',
@@ -253,27 +253,27 @@ export const BRANDED_MODELS = [
     id: 'vexeno-iii',
     label: 'Vexeno III 1.0', version: '1.0',
     kind: 'chat',
-    role: 'Decides · cluster debate',
-    oneLiner: 'Cluster debate · Nemo vs Dextram vs Spark, Nemo judges (4 calls)',
+    role: 'Decides · Ironits debate',
+    oneLiner: 'Ironits debate · Nemo vs Dextram vs Spark, Nemo judges (4 calls)',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B + Qwen3.8-27B + GPT-OSS-20B debate, GPT-OSS-120B judges, via Groq',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno III 1.0 is a cluster debate: Axlion Nemo 3.3, Axlion Dextram 3.2 and Axlion Spark 3.1 each argue their own decision in parallel, then Nemo judges one winner. 4 real calls. Decision only, no Axlion tools.',
+    note: 'Vexeno III 1.0 is an Ironits debate: Axlion Nemo 3.3, Axlion Dextram 3.2 and Axlion Spark 3.1 each argue their own decision in parallel, then Nemo judges one winner. 4 real calls. Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-iv',
     label: 'Vexeno IV 1.0', version: '1.0',
     kind: 'app',
     role: 'Decides · full orchestration',
-    oneLiner: 'Full orchestration · Model Cluster 3×5 Full (15 calls)',
-    underlying: 'Model Cluster orchestra',
-    underlyingLabel: 'Model Cluster 3 rows × 5 slots Full preset reusing Qwen3.8-27B / GPT-OSS-120B / GPT-OSS-20B via Groq',
+    oneLiner: 'Full orchestration · Ironits 3×5 Full (15 calls)',
+    underlying: 'Ironits orchestra',
+    underlyingLabel: 'Ironits 3 rows × 5 slots Full preset reusing Qwen3.8-27B / GPT-OSS-120B / GPT-OSS-20B via Groq',
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno IV 1.0 is full orchestration: picking it opens Model Cluster with every slot on (Full preset, 3 rows × 5 slots = 15 real calls reusing the Dextram/Nemo/Spark engines). It is not a single bigger model, and 15 calls can hit free-tier rate limits.',
+    note: 'Vexeno IV 1.0 is full orchestration: picking it opens Ironits with every slot on (Full preset, 3 rows × 5 slots = 15 real calls reusing the Dextram/Nemo/Spark engines). It is not a single bigger model, and 15 calls can hit free-tier rate limits.',
   },
   {
     id: 'dextram-forge', label: 'Dextram Forge 3.2', version: '3.2', kind: 'chat',
@@ -293,11 +293,11 @@ export const BRANDED_MODELS = [
   },
   {
     id: 'dextram-deep', label: 'Dextram Deep 3.2', version: '3.2', kind: 'chat',
-    role: 'Codes · cluster review', oneLiner: 'Cluster coding · Dextram → Nemo review → Dextram patch + gate (4 calls)',
+    role: 'Codes · Ironits review', oneLiner: 'Ironits coding · Dextram → Nemo review → Dextram patch + gate (4 calls)',
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B drafts/patches, GPT-OSS-120B reviews, via Groq',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Dextram Deep 3.2 is cluster coding: Dextram drafts, Axlion Nemo 3.3 reviews architecture, Dextram patches and gates. 4 calls.',
+    note: 'Dextram Deep 3.2 is Ironits coding: Dextram drafts, Axlion Nemo 3.3 reviews architecture, Dextram patches and gates. 4 calls.',
   },
 ];
 

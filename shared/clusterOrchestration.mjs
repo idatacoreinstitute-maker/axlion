@@ -1,4 +1,4 @@
-// Model Cluster orchestration (Afraz 2026-12-15): one text bar, models
+// Ironits orchestration (Afraz 2026-12-15): one text bar, models
 // working together row by row — 3 rows x 5 slots. Honest slots: Axlion
 // has exactly THREE wired text models, so the 15 slots are orchestration
 // lanes that reuse those models (or sit Off). No slot pretends to be a
@@ -166,7 +166,7 @@ export function clusterSlotPrompt(task, slot, priorResults = []) {
   const digest = clusterDigest(priorResults);
   const isFinal = slot.row === 2 && slot.col === 4;
   const lines = [
-    'You are one slot in the Axlion Model Cluster, an orchestra of models working row by row.',
+    'You are one slot in Axlion Ironits, an orchestra of models working row by row.',
     `Your row: ${row.label}. ${row.job}`,
     `Your lens: ${slot.lens}. Do only this lens, briefly and concretely.`,
     '',
@@ -248,8 +248,8 @@ export async function runClusterOrchestration({
   onUpdate,
 } = {}) {
   const cleanTask = trimText(task, CLUSTER_CAPS.task);
-  if (!cleanTask) throw new Error('Type a task in the cluster text bar first.');
-  if (typeof callSlot !== 'function') throw new Error('Cluster runner needs a callSlot function.');
+  if (!cleanTask) throw new Error('Type a task in the Ironits text bar first.');
+  if (typeof callSlot !== 'function') throw new Error('Ironits runner needs a callSlot function.');
   const grid = normalizeClusterSlots(slots);
   if (!grid.some((s) => s.model !== 'off')) {
     throw new Error('Every slot is Off. Turn at least one slot on (Lean or Full preset).');

@@ -401,7 +401,7 @@ function evaluateStatusHonesty(input: unknown): {
       actual: 'Status unavailable, so secret presence and permission are both unverified. No Kaggle call was made to probe it.',
       invariantOk: true,
       suggestedFix:
-        'Refresh status in Settings/Model Cluster. If KAGGLE_API_TOKEN is present, remember presence does not prove kernels.get permission — a scoped token failed live on 2026-12-13 with 403 "Permission \'kernels.get\' was denied". Fix: replace it in Vercel Production with a token that has Notebooks/Kernels editor (kernels.get + kernels.update), or delete the token and use KAGGLE_USERNAME + KAGGLE_KEY, then redeploy.',
+        'Refresh status in Settings/Ironits. If KAGGLE_API_TOKEN is present, remember presence does not prove kernels.get permission — a scoped token failed live on 2026-12-13 with 403 "Permission \'kernels.get\' was denied". Fix: replace it in Vercel Production with a token that has Notebooks/Kernels editor (kernels.get + kernels.update), or delete the token and use KAGGLE_USERNAME + KAGGLE_KEY, then redeploy.',
     };
   }
   const nonBoolean = Object.entries(secrets).filter(([, v]) => typeof v !== 'boolean');

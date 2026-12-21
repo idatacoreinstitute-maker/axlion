@@ -176,17 +176,22 @@ test('final answer falls back to combined last row with a label', () => {
   assert.equal(finalClusterAnswer([]), null);
 });
 
-test('cluster view wires the text bar above the node cards', () => {
+test('Ironits (internal cluster view) wires the text bar above the node cards', () => {
   const app = read('../src/App.tsx');
   const component = read('../src/ClusterOrchestration.tsx');
   const styles = read('../src/styles.css');
   assert.match(app, /const ClusterOrchestration = lazy\(\(\) => import\('\.\/ClusterOrchestration'\)\)/);
   assert.match(app, /<ClusterOrchestration ownerId=\{profile\.ownerId\} onQueueGrolo=/);
   assert.ok(
-    app.indexOf('<ClusterOrchestration') < app.indexOf('Model Cluster Studio'),
+    app.indexOf('<ClusterOrchestration') < app.indexOf('Ironits Studio'),
     'text bar renders before the status cards',
   );
-  assert.match(component, /Cluster text bar/);
+  assert.match(component, /Ironits text bar/);
+  // Afraz 2026-12-21: Model Cluster renamed Ironits in UI; internal
+  // view/route/storage ids stay 'cluster' so nothing breaks.
+  assert.match(app, /cluster: 'Ironits'/);
+  assert.match(app, /view: 'cluster'.*Agents make websites & previews/);
+  assert.doesNotMatch(app + component, /Model Cluster/);
   assert.match(component, /3 rows × 5 slots/);
   assert.match(component, /mode: 'neois'/);
   assert.match(component, /Answered · backup route/);

@@ -174,7 +174,7 @@ const SHAPE_PRESETS: Record<string, [number, number][]> = {
 const VIEW_LABELS: Record<View, string> = {
   comms: 'COMMS',
   astraos: 'AstraOS',
-  cluster: 'Model Cluster',
+  cluster: 'Ironits',
   browser: 'Browser',
   animatus: 'Animatus 2.1',
   selfheal: 'Mendex 1.0',
@@ -197,7 +197,7 @@ const VIEW_LABELS: Record<View, string> = {
 const SIDEBAR_APPS: { view: View; glyph: string; hint: string; keywords: string }[] = [
   { view: 'astraos', glyph: '◎', hint: 'Tiny Linux desktop', keywords: 'linux os desktop tiny' },
   { view: 'browser', glyph: '◐', hint: 'Alta Veyra 1.0 web', keywords: 'web alta veyra links protector' },
-  { view: 'cluster', glyph: '⬡', hint: '3×5 model team', keywords: 'models vexeno team debate' },
+  { view: 'cluster', glyph: '⬡', hint: 'Agents make websites & previews', keywords: 'ironits models vexeno team debate websites previews cluster' },
   { view: 'animatus', glyph: '▶', hint: 'Animation studio', keywords: 'animation cartoon frames grolo' },
   { view: 'minicad', glyph: '◆', hint: 'Press & sculpt 3D', keywords: '3d sculptor mesh cad' },
   { view: 'hearing', glyph: '∿', hint: 'Audio hearing', keywords: 'audion music sound listen' },
@@ -755,7 +755,7 @@ export default function App() {
       setPrefs({ ...prefsRef.current, brandedModel: action.id, model: action.model as ChatModel });
     } else {
       setPrefs({ ...prefsRef.current, brandedModel: action.id });
-      // Vexeno IV = full orchestration: Model Cluster opens on the
+      // Vexeno IV = full orchestration: Ironits opens on the
       // Full preset (all 15 slots on), not whatever was saved.
       if (action.id === 'vexeno-iv') {
         save(`clusterSlots:${profileRef.current.ownerId}`, defaultClusterSlots('full'));
@@ -2460,7 +2460,7 @@ export default function App() {
             jobId: job.id,
             note:
               'Grolo is a queued Kaggle T4 x2 job (~35 min GPU per segment; 10s clip ~80 min). ' +
-              'The job card in Model Cluster shows queued/running/done/failed with the exact error if it fails.',
+              'The job card in Ironits shows queued/running/done/failed with the exact error if it fails.',
           });
         } catch (err) {
           return JSON.stringify({ error: err instanceof Error ? err.message : String(err) });
@@ -2615,8 +2615,8 @@ export default function App() {
 
     try {
       // Vexeno I-III decide in COMMS: one server call runs the tier
-      // (I careful 120B, II verification, III cluster debate), no
-      // tools. IV opened Model Cluster on Full at pick time.
+      // (I careful 120B, II verification, III Ironits debate), no
+      // tools. IV opened Ironits on Full at pick time.
       const vexenoTier = normalizeBrandedModel(
         prefsRef.current.brandedModel, prefsRef.current.model,
       );
@@ -2863,7 +2863,7 @@ export default function App() {
             <section className="panel">
               <div className="panel-head">
                 <div>
-                  <h2>Model Cluster Studio</h2>
+                  <h2>Ironits Studio</h2>
                   <p className="muted">Honest status for every node. Nothing here is faked.</p>
                 </div>
                 <button className="ghost-button" onClick={() => void refreshStatus()}>
@@ -4674,7 +4674,7 @@ function summarizeToolResult(result: string): string {
     if (parsed.simulated) return 'simulated (labelled, nothing real ran)';
     if (parsed.ok && parsed.title !== undefined) return `browsed “${String(parsed.title || parsed.url)}” — screenshot in Browser`;
     if (parsed.saved) return `saved “${String(parsed.saved)}” to Files`;
-    if (parsed.queued) return 'Grolo job queued — see Model Cluster for status';
+    if (parsed.queued) return 'Grolo job queued — see Ironits for status';
     if (parsed.selfHeal) {
       const sh = parsed.selfHeal as { total?: number; failed?: number; knownRisks?: number };
       return `Self-Heal: ${sh.total ?? 0} checks, ${sh.failed ?? 0} failed, ${sh.knownRisks ?? 0} known risk(s) — inbox in Self-Heal`;

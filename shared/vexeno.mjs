@@ -1,10 +1,10 @@
 // Vexeno decides (Afraz 2026-12-16): decision tiers, not new models.
 //   Vexeno I   careful 120B: one GPT-OSS-120B call, decide carefully.
 //   Vexeno II  verification: 120B decides, Qwen verifies, 120B finals.
-//   Vexeno III cluster debate: 120B + Qwen + 20B argue positions in
+//   Vexeno III Ironits debate: 120B + Qwen + 20B argue positions in
 //              parallel, 120B judges one decision.
-//   Vexeno IV  full orchestration: Model Cluster Full preset, 3 rows
-//              x 5 slots = 15 real calls (opens Model Cluster).
+//   Vexeno IV  full orchestration: Ironits Full preset, 3 rows
+//              x 5 slots = 15 real calls (opens Ironits).
 // Every step is a real call on an existing Groq engine; the trace
 // names the model/provider that actually answered. Decision tiers
 // run without Axlion tools: they decide, they do not act.
@@ -44,7 +44,7 @@ export const VEXENO_TIERS = [
     id: 'vexeno-iii',
     label: 'Vexeno III',
     strategy: 'debate',
-    oneLiner: 'Cluster debate · Nemo vs Dextram vs Spark, Nemo judges (4 calls)',
+    oneLiner: 'Ironits debate · Nemo vs Dextram vs Spark, Nemo judges (4 calls)',
     calls: 4,
     steps: [
       { key: 'argue-120b', label: 'Argue · Nemo', model: VEXENO_MODELS.careful, parallel: 'debate' },
@@ -57,7 +57,7 @@ export const VEXENO_TIERS = [
     id: 'vexeno-iv',
     label: 'Vexeno IV',
     strategy: 'orchestration',
-    oneLiner: 'Full orchestration · Model Cluster 3×5 Full (15 calls)',
+    oneLiner: 'Full orchestration · Ironits 3×5 Full (15 calls)',
     calls: 15,
     steps: [],
   },
@@ -156,13 +156,13 @@ export function vexenoStepPrompt(tierId, step, question, prior = []) {
  * Degradation is honest, never faked: a failed verifier leaves the
  * draft as final (labelled in the trace); a failed debater is named
  * to the judge; a failed judge combines the surviving positions.
- * Vexeno IV is full Model Cluster orchestration and is not run here.
+ * Vexeno IV is full Ironits orchestration and is not run here.
  */
 export async function runVexeno({ tierId, question, callStep } = {}) {
   const tier = vexenoTier(tierId);
   if (!tier) throw new Error(`Unknown Vexeno tier "${tierId}".`);
   if (tier.strategy === 'orchestration') {
-    throw new Error('Vexeno IV is full Model Cluster orchestration: open Model Cluster on the Full preset (15 calls).');
+    throw new Error('Vexeno IV is full Ironits orchestration: open Ironits on the Full preset (15 calls).');
   }
   const cleanQuestion = trimText(question, VEXENO_CAPS.question);
   if (!cleanQuestion) throw new Error('Vexeno needs a question to decide.');

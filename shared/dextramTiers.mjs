@@ -12,7 +12,7 @@ export const DEXTRAM_TIERS=[
   {key:'check',label:'Check code (Dextram)',model:DEXTRAM_MODELS.coder},
   {key:'fix',label:'Fix + final code (Dextram)',model:DEXTRAM_MODELS.coder},
   {key:'deploy-plan',label:'Deploy plan (Dextram)',model:DEXTRAM_MODELS.coder}]},
- {id:'dextram-deep',label:'Dextram Deep 3.2',strategy:'deep',oneLiner:'Cluster coding · Dextram → Nemo review → Dextram patch + gate (4 calls)',calls:4,steps:[
+ {id:'dextram-deep',label:'Dextram Deep 3.2',strategy:'deep',oneLiner:'Ironits coding · Dextram → Nemo review → Dextram patch + gate (4 calls)',calls:4,steps:[
   {key:'draft',label:'Draft code (Dextram)',model:DEXTRAM_MODELS.coder},
   {key:'review',label:'Review architecture (Nemo)',model:DEXTRAM_MODELS.reviewer},
   {key:'patch',label:'Patch code (Dextram)',model:DEXTRAM_MODELS.coder},

@@ -1,4 +1,4 @@
-// Model Cluster text bar + orchestration (Afraz 2026-12-15): the cluster
+// Ironits text bar + orchestration (Afraz 2026-12-15): the cluster
 // was "basically useless" as separate status cards with only Grolo having
 // a text bar. Now one text bar runs the models together, row by row:
 // 3 rows x 5 slots (Understand -> Build -> Check + final). Honest slots:
@@ -203,7 +203,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
     <section className="panel cluster-orchestration">
       <div className="panel-head">
         <div>
-          <h2>Cluster text bar</h2>
+          <h2>Ironits text bar</h2>
           <p className="muted">
             One task, models orchestrated row by row: 3 rows × 5 slots.
             Row 1 understands, Row 2 builds from it, Row 3 checks and lands
@@ -222,9 +222,9 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
               void run();
             }
           }}
-          placeholder="Give the cluster a task… (Enter runs it, Shift+Enter for a new line)"
+          placeholder="Give Ironits a task… (Enter runs it, Shift+Enter for a new line)"
           rows={2}
-          aria-label="Cluster task"
+          aria-label="Ironits task"
         />
         {running ? (
           <button className="primary-button" onClick={stop}>
@@ -236,7 +236,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
             onClick={() => void run()}
             disabled={!task.trim() || calls === 0}
           >
-            Run cluster
+            Run Ironits
           </button>
         )}
       </div>
@@ -331,7 +331,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
       <div className="cluster-cells">
         <article className="cluster-cell">
           <strong>{CLUSTER_GROLO_CELL.label}</strong>
-          <span className="muted small">{CLUSTER_GROLO_CELL.role} — uses the cluster task above as the clip prompt. {CLUSTER_GROLO_CELL.note}</span>
+          <span className="muted small">{CLUSTER_GROLO_CELL.role} — uses the Ironits task above as the clip prompt. {CLUSTER_GROLO_CELL.note}</span>
           <label className="muted small">Length{' '}
             <select value={groloSeconds} onChange={(e) => setGroloSeconds(Number(e.target.value))} aria-label="Grolo length">
               {CLUSTER_GROLO_CELL.lengths.map((n) => <option key={n} value={n}>{n}s</option>)}

@@ -119,7 +119,7 @@ test('Vexeno III: three argue in parallel, 120B judges; failures honest', async 
 test('Vexeno IV never runs in the decision runner; question from history', async () => {
   await assert.rejects(
     runVexeno({ tierId: 'vexeno-iv', question: 'x', callStep: async () => ({ output: 'no' }) }),
-    /full Model Cluster orchestration/,
+    /full Ironits orchestration/,
   );
   assert.equal(vexenoQuestion([{ role: 'assistant', content: 'hi' }]), '');
   const q = vexenoQuestion([
@@ -135,7 +135,7 @@ test('Vexeno IV never runs in the decision runner; question from history', async
   );
 });
 
-test('Vexeno wired: server mode, COMMS branch, IV opens Cluster Full', () => {
+test('Vexeno wired: server mode, COMMS branch, IV opens Ironits Full', () => {
   const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
   assert.match(chat, /mode === 'vexeno'/);
   assert.match(chat, /runVexeno/);

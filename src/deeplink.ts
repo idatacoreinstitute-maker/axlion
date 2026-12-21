@@ -73,7 +73,7 @@ export const DEEP_LINK_LABELS: Record<DeepLinkApp, string> = {
   terminal: 'Terminal',
   files: 'Files',
   settings: 'Settings',
-  cluster: 'Model Cluster',
+  cluster: 'Ironits',
   maker: 'Live Maker',
   hearing: 'Audion 1.0',
   n4m: 'n4m 1.1',

@@ -994,7 +994,7 @@ export default function Arkons({
                       )}
                       {entry.model === 'grolo' && (
                         <button className="ghost-button" onClick={() => onOpenView('cluster')}>
-                          Open Model Cluster (Grolo)
+                          Open Ironits (Grolo)
                         </button>
                       )}
                     </div>
