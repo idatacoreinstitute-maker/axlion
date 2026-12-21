@@ -22,19 +22,19 @@ export const CLUSTER_ROW_DEFS = [
   {
     key: 'understand',
     label: 'Row 1 · Understand',
-    job: 'Understand the task before solving it.',
+    job: 'Understand the task before solving it.', role: 'Scouts',
     lenses: ['Goal', 'Constraints', 'Unknowns', 'Options', 'Success test'],
   },
   {
     key: 'build',
     label: 'Row 2 · Build',
-    job: 'Build the answer from Row 1.',
+    job: 'Build the answer from Row 1.', role: 'Builders',
     lenses: ['Outline', 'Draft', 'Details', 'Edge cases', 'Next actions'],
   },
   {
     key: 'check',
     label: 'Row 3 · Check + final',
-    job: 'Check Row 2, then land one final answer.',
+    job: 'Check Row 2, then land one final answer.', role: 'Checkers',
     lenses: ['Accuracy', 'Gaps', 'Simplify', 'Risks', 'Final answer'],
   },
 ];
@@ -46,6 +46,44 @@ export const CLUSTER_CAPS = {
   output: 4000,
 };
 
+// Orchestra roles, neat and fixed — never random: Scouts understand,
+// Builders build, Checkers check, the Conductor merges one tidy final.
+export const CLUSTER_CONDUCTOR = {
+  label: 'Conductor',
+  role: 'Merges the orchestra into one neat final answer',
+  mergeRules: [
+    'One final answer, in order, no slot/row/lens talk',
+    'Duplicate lines removed, blank-line mess tidied',
+    'Checked work wins over unchecked drafts',
+  ],
+};
+export const CLUSTER_GROLO_CELL = {
+  id: 'grolo', label: 'Grolo Macher 1.0', role: 'Video cell',
+  note: 'Video, not a text slot. Queuing burns GPU time, so it needs your approval tap first, then grain preview approval before refine.',
+  lengths: [5, 10, 15, 20],
+};
+export function planClusterGroloCell({ prompt, durationSeconds = 10, approved } = {}) {
+  const clean = String(prompt ?? '').trim();
+  if (!clean) return { status:'invalid', errors:['Describe the Grolo clip first.'], action:null };
+  if (durationSeconds > 20) return { status:'invalid', errors:['Grolo clips are limited to 20 seconds for now.'], action:null };
+  if (!CLUSTER_GROLO_CELL.lengths.includes(durationSeconds)) return { status:'invalid', errors:[`Grolo lengths are ${CLUSTER_GROLO_CELL.lengths.join(' / ')} seconds for now.`], action:null };
+  if (approved !== true) return { status:'awaiting-approval', action:null,
+    approvalQuestion:`Queue Grolo ${durationSeconds}s clip "${clean.slice(0,80)}"? GPU queue, grain preview stops for your approval before refine.` };
+  return { status:'ready', errors:[], action:{ type:'queue-grolo', prompt:clean.slice(0,2000), durationSeconds, steps:4, preview240:true } };
+}
+/** Tidy merge text: trim, collapse blank mess, drop duplicate lines. */
+export function tidyClusterText(text, maxChars = CLUSTER_CAPS.output) {
+  const seen = new Set(); const lines = [];
+  for (const raw of String(text ?? '').replace(/\r\n/g,'\n').split('\n')) {
+    const line = raw.replace(/[ \t]+$/,'');
+    const key = line.trim().toLowerCase();
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    if (!key && (!lines.length || !lines[lines.length-1].trim())) continue;
+    lines.push(line);
+  }
+  return trimText(lines.join('\n').trim(), maxChars);
+}
 export const CLUSTER_HONEST_NOTE =
   '15 slots, 3 real text models: slots are orchestration lanes that reuse ' +
   'Axlion Dextram 3.2, Axlion Nemo 3.3 and Axlion Spark 3.1. Off slots make no call. ' +
@@ -148,24 +186,24 @@ export function clusterSlotPrompt(task, slot, priorResults = []) {
 
 /** Final answer without an extra call: the Final-answer slot when it ran,
  * otherwise the last row that produced output, labelled as combined. */
-export function finalClusterAnswer(results) {
+export function conductorMerge(results) {
   const done = (Array.isArray(results) ? results : []).filter(
     (r) => r && r.status === 'done' && String(r.output ?? '').trim(),
   );
   if (!done.length) return null;
   const finalSlot = done.find((r) => r.row === 2 && r.col === 4);
   if (finalSlot) {
-    return { text: trimText(finalSlot.output, CLUSTER_CAPS.output), source: 'final-slot' };
+    return { text: tidyClusterText(finalSlot.output), source: 'final-slot' };
   }
   const lastRow = Math.max(...done.map((r) => r.row));
   const rowDone = done.filter((r) => r.row === lastRow);
   if (rowDone.length === 1) {
-    return { text: trimText(rowDone[0].output, CLUSTER_CAPS.output), source: 'single-slot' };
+    return { text: tidyClusterText(rowDone[0].output), source: 'single-slot' };
   }
   return {
     text:
       'Combined from the last finished row (the Final answer slot was off or failed):\n\n' +
-      rowDone.map((r) => `${r.lens}: ${trimText(r.output, 1200)}`).join('\n\n'),
+      rowDone.map((r) => `${r.lens}: ${tidyClusterText(r.output, 1200)}`).join('\n\n'),
     source: 'combined-row',
   };
 }
@@ -310,3 +348,6 @@ export async function runClusterOrchestration({
     stopped,
   };
 }
+
+/** Back-compat name; the Conductor merge is the one final answer. */
+export const finalClusterAnswer = conductorMerge;

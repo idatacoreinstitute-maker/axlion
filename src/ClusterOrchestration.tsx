@@ -9,16 +9,21 @@ import { useMemo, useRef, useState } from 'react';
 import { callFunction, isAbortError, load, save } from './lib';
 import {
   CLUSTER_CAPS,
+  CLUSTER_CONDUCTOR,
+  CLUSTER_GROLO_CELL,
   CLUSTER_HONEST_NOTE,
   CLUSTER_ROW_DEFS,
   CLUSTER_TEXT_MODELS,
   clusterCallCount,
   defaultClusterSlots,
   normalizeClusterSlots,
+  planClusterGroloCell,
   runClusterOrchestration,
   type ClusterSlot,
   type ClusterSlotResult,
 } from '../shared/clusterOrchestration.mjs';
+import { planCloudflarePagesWebsite } from '../shared/cloudflarePages.mjs';
+import { planLightningComputerLane } from '../shared/lightningRestart.mjs';
 
 interface ChatResponse {
   model: string;
@@ -40,7 +45,10 @@ function idleResults(slots: ClusterSlot[]): ClusterSlotResult[] {
   }));
 }
 
-export default function ClusterOrchestration({ ownerId }: { ownerId: string }) {
+export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
+  ownerId: string;
+  onQueueGrolo?: (prompt: string, durationSeconds: number) => { deduped: boolean };
+}) {
   const [task, setTask] = useState('');
   const [slots, setSlots] = useState<ClusterSlot[]>(() =>
     normalizeClusterSlots(load(storageKey(ownerId), defaultClusterSlots('lean'))),
@@ -51,6 +59,16 @@ export default function ClusterOrchestration({ ownerId }: { ownerId: string }) {
   const [runNote, setRunNote] = useState('');
   const [copied, setCopied] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const [groloSeconds, setGroloSeconds] = useState(10);
+  const [groloAsk, setGroloAsk] = useState('');
+  const [groloNote, setGroloNote] = useState('');
+  const [siteName, setSiteName] = useState('');
+  const [siteHtml, setSiteHtml] = useState('<!doctype html><title>My site</title><h1>Hello from Axlion</h1>');
+  const [siteAsk, setSiteAsk] = useState('');
+  const [siteNote, setSiteNote] = useState('');
+  const [siteBusy, setSiteBusy] = useState(false);
+  const [lightAsk, setLightAsk] = useState('');
+  const [lightNote, setLightNote] = useState('');
 
   const calls = useMemo(() => clusterCallCount(slots), [slots]);
   const resultById = useMemo(
@@ -145,6 +163,42 @@ export default function ClusterOrchestration({ ownerId }: { ownerId: string }) {
     }
   }
 
+  function askGrolo() {
+    const plan = planClusterGroloCell({ prompt: task, durationSeconds: groloSeconds });
+    if (plan.status === 'invalid') { setGroloNote(plan.errors[0]); setGroloAsk(''); return; }
+    setGroloAsk(plan.approvalQuestion); setGroloNote('');
+  }
+  function approveGrolo() {
+    const plan = planClusterGroloCell({ prompt: task, durationSeconds: groloSeconds, approved: true });
+    setGroloAsk('');
+    if (plan.status !== 'ready' || !onQueueGrolo) { setGroloNote('Grolo queue is not wired here.'); return; }
+    try {
+      const { deduped } = onQueueGrolo(plan.action.prompt, plan.action.durationSeconds);
+      setGroloNote(deduped ? 'That exact clip is already queued.' : 'Grolo clip queued below — grain preview will stop for your approval.');
+    } catch (err) { setGroloNote(err instanceof Error ? err.message : String(err)); }
+  }
+  function askSite() {
+    const plan = planCloudflarePagesWebsite({ name: siteName, html: siteHtml });
+    if (plan.status === 'invalid') { setSiteNote(plan.errors.join(' ')); setSiteAsk(''); return; }
+    setSiteAsk(plan.approvalQuestion + ' Free pages.dev website, real HTTPS.'); setSiteNote('');
+  }
+  async function approveSite() {
+    setSiteAsk(''); setSiteBusy(true);
+    try {
+      const data = await callFunction<{ url?: string; note?: string; error?: string }>('cloudflare-pages', {
+        body: { name: siteName, html: siteHtml, approved: true },
+      });
+      setSiteNote(data.url ? `Published: ${data.url} — ${data.note ?? ''}` : (data.error ?? 'Publish failed.'));
+    } catch (err) { setSiteNote(err instanceof Error ? err.message : String(err)); }
+    finally { setSiteBusy(false); }
+  }
+
+  function askLightning() { setLightAsk(planLightningComputerLane({ task }).approvalQuestion); setLightNote(''); }
+  function approveLightning() {
+    const plan = planLightningComputerLane({ task, approved: true }); setLightAsk('');
+    window.open(plan.action.url, '_blank', 'noopener');
+    setLightNote('Lightning Studios open — click Restart/start yourself. Heavy jobs: Arkons heavy lane, checkpoint/resume, approval per job.');
+  }
   return (
     <section className="panel cluster-orchestration">
       <div className="panel-head">
@@ -219,7 +273,7 @@ export default function ClusterOrchestration({ ownerId }: { ownerId: string }) {
       {CLUSTER_ROW_DEFS.map((rowDef, row) => (
         <div key={rowDef.key} className="cluster-row">
           <h3>
-            {rowDef.label} <span className="muted small">— {rowDef.job}</span>
+            {rowDef.label} · {rowDef.role} <span className="muted small">— {rowDef.job}</span>
           </h3>
           <div className="cluster-grid">
             {slots
@@ -270,10 +324,53 @@ export default function ClusterOrchestration({ ownerId }: { ownerId: string }) {
         </div>
       ))}
 
+      <div className="cluster-conductor">
+        <strong>{CLUSTER_CONDUCTOR.label}</strong>
+        <span className="muted small">{CLUSTER_CONDUCTOR.role}. {CLUSTER_CONDUCTOR.mergeRules.join(' · ')}</span>
+      </div>
+      <div className="cluster-cells">
+        <article className="cluster-cell">
+          <strong>{CLUSTER_GROLO_CELL.label}</strong>
+          <span className="muted small">{CLUSTER_GROLO_CELL.role} — uses the cluster task above as the clip prompt. {CLUSTER_GROLO_CELL.note}</span>
+          <label className="muted small">Length{' '}
+            <select value={groloSeconds} onChange={(e) => setGroloSeconds(Number(e.target.value))} aria-label="Grolo length">
+              {CLUSTER_GROLO_CELL.lengths.map((n) => <option key={n} value={n}>{n}s</option>)}
+            </select>
+          </label>
+          {!groloAsk
+            ? <button className="ghost-button" onClick={askGrolo}>Queue Grolo clip…</button>
+            : <><p className="honest-note">{groloAsk}</p>
+                <button className="primary-button" onClick={approveGrolo}>Approve — queue it</button>
+                <button className="ghost-button" onClick={() => setGroloAsk('')}>Cancel</button></>}
+          {groloNote && <p className="muted small">{groloNote}</p>}
+        </article>
+        <article className="cluster-cell">
+          <strong>Cloudflare Pages website</strong>
+          <span className="muted small">Real free website on pages.dev with HTTPS. Approval first, nothing publishes without it.</span>
+          <input value={siteName} onChange={(e) => setSiteName(e.target.value)} placeholder="Site name (becomes name.pages.dev)" aria-label="Site name" />
+          <textarea value={siteHtml} onChange={(e) => setSiteHtml(e.target.value)} rows={4} aria-label="Site HTML" />
+          {!siteAsk
+            ? <button className="ghost-button" disabled={siteBusy} onClick={askSite}>Publish website…</button>
+            : <><p className="honest-note">{siteAsk}</p>
+                <button className="primary-button" disabled={siteBusy} onClick={() => void approveSite()}>Approve — publish free</button>
+                <button className="ghost-button" onClick={() => setSiteAsk('')}>Cancel</button></>}
+          {siteNote && <p className="muted small">{siteNote}</p>}
+        </article>
+        <article className="cluster-cell">
+          <strong>Lightning computer lane</strong>
+          <span className="muted small">Free Studio computer, 4h sessions, checkpoint/resume heavy jobs. Manual Restart only — Axlion never auto-clicks Lightning.</span>
+          {!lightAsk
+            ? <button className="ghost-button" onClick={askLightning}>Open Lightning lane…</button>
+            : <><p className="honest-note">{lightAsk}</p>
+                <button className="primary-button" onClick={approveLightning}>Approve — open Lightning (I click Restart)</button>
+                <button className="ghost-button" onClick={() => setLightAsk('')}>Cancel</button></>}
+          {lightNote && <p className="muted small">{lightNote}</p>}
+        </article>
+      </div>
       {finalText && (
         <div className="cluster-final">
           <div className="panel-head">
-            <h3>Final answer</h3>
+            <h3>Conductor — final answer</h3>
             <button className="ghost-button" onClick={() => void copyFinal()}>
               {copied ? 'Copied' : 'Copy'}
             </button>

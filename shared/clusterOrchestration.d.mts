@@ -8,6 +8,7 @@ export const CLUSTER_ROW_DEFS: {
   label: string;
   job: string;
   lenses: string[];
+  role: string;
 }[];
 export const CLUSTER_CAPS: {
   task: number;
@@ -80,3 +81,9 @@ export function runClusterOrchestration(options: {
   staggerMs?: number;
   onUpdate?: (results: ClusterSlotResult[]) => void;
 }): Promise<ClusterRunResult>;
+
+export const CLUSTER_CONDUCTOR: { label:string; role:string; mergeRules:string[] };
+export const CLUSTER_GROLO_CELL: { id:string; label:string; role:string; note:string; lengths:number[] };
+export function planClusterGroloCell(input?: { prompt?:string; durationSeconds?:number; approved?:boolean }): any;
+export function tidyClusterText(text:unknown, maxChars?:number): string;
+export function conductorMerge(results: Partial<ClusterSlotResult>[]): { text:string; source:string } | null;

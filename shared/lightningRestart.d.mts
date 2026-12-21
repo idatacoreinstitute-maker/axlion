@@ -10,3 +10,4 @@ export interface LightningRestartPlan {
 export function lightningRestartPlan(job: unknown, now?: number): LightningRestartPlan;
 export function resumePollCountdown(watchStartedAt: number, now?: number):
   { msLeft: number; countdown: string; due: boolean };
+export function planLightningComputerLane(input?: { task?: string; approved?: boolean }): any;

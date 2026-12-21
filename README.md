@@ -377,6 +377,15 @@ lens like Goal, Draft or Accuracy). Honest slots: only three text
 models are wired, so the 15 slots are orchestration lanes that reuse
 Qwen3.8-27B / GPT-OSS-120B / GPT-OSS-20B or sit Off (no call). SmolLM2
 (not wired), Grolo (video) and Animatus (canvas) are not text slots.
+Roles are fixed and neat: Row 1 Scouts, Row 2 Builders, Row 3
+Checkers, and the Conductor merges one tidy final answer (duplicate
+lines removed, no slot talk) in a white minimal panel. Below the grid
+sit two clean cells: **Grolo Macher 1.0 video cell** (cluster task =
+clip prompt, approval tap before queuing GPU, grain preview approval
+before refine, 20s cap) and **Cloudflare Pages website cell** (real
+free https://<name>.pages.dev site via Direct Upload, approval-gated,
+static only, backend/secrets refused, needs CLOUDFLARE_API_TOKEN with
+Pages: Edit + CLOUDFLARE_ACCOUNT_ID in Vercel env).
 Lean preset = 5 real calls, Full = 15; slots in a row run staggered,
 the next row reads a capped digest of finished work, failures show
 exact errors, Stop aborts, and each slot names the model/provider that

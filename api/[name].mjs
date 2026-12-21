@@ -20,6 +20,7 @@ import { handler as quota } from '../netlify/functions/quota.mjs';
 import { handler as hearingUrl } from '../netlify/functions/hearing-url.mjs';
 import { handler as stillminSubmit } from '../netlify/functions/stillmin-submit.mjs';
 import { handler as stillminStatus } from '../netlify/functions/stillmin-status.mjs';
+import { handler as cloudflarePages } from '../netlify/functions/cloudflare-pages.mjs';
 
 const HANDLERS = {
   status,
@@ -40,6 +41,7 @@ const HANDLERS = {
   'grolo-status': groloStatus,
   'stillmin-submit': stillminSubmit,
   'stillmin-status': stillminStatus,
+  'cloudflare-pages': cloudflarePages,
 };
 
 async function readBody(req) {

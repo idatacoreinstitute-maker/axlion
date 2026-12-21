@@ -2859,7 +2859,7 @@ export default function App() {
       case 'cluster':
         return (
           <div className="panel-scroll">
-            <ClusterOrchestration ownerId={profile.ownerId} />
+            <ClusterOrchestration ownerId={profile.ownerId} onQueueGrolo={(prompt, secs) => enqueueGrolo(prompt, secs, 4, '', true)} />
             <section className="panel">
               <div className="panel-head">
                 <div>

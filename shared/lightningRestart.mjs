@@ -59,3 +59,17 @@ export function resumePollCountdown(watchStartedAt, now = Date.now()) {
   const msLeft = LIGHTNING_RESUME_POLL_MS - elapsed;
   return { msLeft, countdown: formatCountdown(msLeft), due: msLeft >= LIGHTNING_RESUME_POLL_MS - 1000 };
 }
+
+/** Cluster Lightning computer lane: approval-gated, manual restart only.
+ * Approving only opens Lightning Studios for Afraz's own Restart click
+ * and points at the Arkons heavy lane for checkpoint/resume jobs.
+ * Never auto-clicks, never starts compute by itself. */
+export function planLightningComputerLane({ task, approved } = {}) {
+  const clean = String(task ?? '').trim();
+  const base = { url: LIGHTNING_STUDIOS_URL, manualClickOnly: true, autoClick: false,
+    lane: 'heavy', checkpointResume: true,
+    note: 'Free Lightning Studio computer lane (4h sessions). Heavy jobs checkpoint and resume; Restart is your manual click, Axlion never auto-clicks Lightning.' };
+  if (approved !== true) return { ...base, status: 'awaiting-approval', action: null,
+    approvalQuestion: `Open Lightning Studios for the computer lane${clean ? ` ("${clean.slice(0,80)}")` : ''}? You click Restart/start yourself; heavy jobs run approval-gated in Arkons.` };
+  return { ...base, status: 'ready', action: { type: 'open-lightning-manual', url: LIGHTNING_STUDIOS_URL, task: clean.slice(0, 1600) } };
+}

@@ -181,7 +181,7 @@ test('cluster view wires the text bar above the node cards', () => {
   const component = read('../src/ClusterOrchestration.tsx');
   const styles = read('../src/styles.css');
   assert.match(app, /const ClusterOrchestration = lazy\(\(\) => import\('\.\/ClusterOrchestration'\)\)/);
-  assert.match(app, /<ClusterOrchestration ownerId=\{profile\.ownerId\} \/>/);
+  assert.match(app, /<ClusterOrchestration ownerId=\{profile\.ownerId\} onQueueGrolo=/);
   assert.ok(
     app.indexOf('<ClusterOrchestration') < app.indexOf('Model Cluster Studio'),
     'text bar renders before the status cards',
