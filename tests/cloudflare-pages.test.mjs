@@ -43,7 +43,29 @@ test('publish flow mocked: project, jwt upload, upsert, deployment, verify',asyn
   const out=await publishCloudflarePages({slug:'my-site',files:[{path:'index.html',content:'<h1>hi</h1>'},{path:'_headers',content:'/*\n'}],
     env:{CLOUDFLARE_API_TOKEN:'tok',CLOUDFLARE_ACCOUNT_ID:'acct'},fetchImpl});
   assert.equal(out.verified,true); assert.equal(calls.length,6);
+  // Exact Direct Upload method+URL sequence. Regression: upload-token is
+  // GET (wrangler protocol); POST there returned Cloudflare HTTP 405.
+  assert.deepEqual(calls.map(([u,m])=>[m,u]),[
+    ['POST','https://api.cloudflare.com/client/v4/accounts/acct/pages/projects'],
+    ['GET','https://api.cloudflare.com/client/v4/accounts/acct/pages/projects/my-site/upload-token'],
+    ['POST','https://api.cloudflare.com/client/v4/pages/assets/upload'],
+    ['POST','https://api.cloudflare.com/client/v4/pages/assets/upsert-hashes'],
+    ['POST','https://api.cloudflare.com/client/v4/accounts/acct/pages/projects/my-site/deployments'],
+    ['GET','https://my-site.pages.dev'],
+  ]);
+  assert.equal(calls[0][2],'Bearer tok'); assert.equal(calls[1][2],'Bearer tok');
+  assert.equal(calls[2][2],'Bearer jwt-test'); assert.equal(calls[3][2],'Bearer jwt-test');
+  assert.equal(calls[4][2],'Bearer tok');
   await assert.rejects(publishCloudflarePages({slug:'x',files:[],env:{},fetchImpl}),/Pages: Edit/);
+});
+test('publish error names the exact step that failed (405 debugging)',async()=>{
+  const fetchImpl=async(url,init={})=>{
+    if(url.endsWith('/pages/projects'))return{ok:true,status:200,json:async()=>({success:true,result:{}})};
+    return{ok:false,status:405,json:async()=>({success:false,errors:[{message:'Method Not Allowed'}]})};};
+  await assert.rejects(
+    publishCloudflarePages({slug:'my-site',files:[{path:'index.html',content:'hi'}],
+      env:{CLOUDFLARE_API_TOKEN:'tok',CLOUDFLARE_ACCOUNT_ID:'acct'},fetchImpl}),
+    /GET \/accounts\/acct\/pages\/projects\/my-site\/upload-token: Method Not Allowed/);
 });
 test('conductor roles neat fixed, tidy merge dedupes',()=>{
   assert.deepEqual(CLUSTER_ROW_DEFS.map(r=>r.role),['Scouts','Builders','Checkers']);

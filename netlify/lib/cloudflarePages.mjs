@@ -17,7 +17,7 @@ async function cf(fetchImpl, path, token, init = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.success === false) {
     const msg = data.errors?.map(e => e.message).join('; ') || `HTTP ${res.status}`;
-    const err = new Error(`Cloudflare Pages: ${msg}`); err.status = res.status; throw err;
+    const err = new Error(`Cloudflare Pages ${init.method || 'GET'} ${path}: ${msg}`); err.status = res.status; throw err;
   }
   return data.result;
 }
@@ -30,7 +30,9 @@ export async function publishCloudflarePages({ slug, files, env = process.env, f
   const base = `/accounts/${encodeURIComponent(account)}/pages/projects`;
   try { await cf(fetchImpl, base, token, { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ name: slug, production_branch: 'main' }) }); }
   catch (e) { if (!/already exists|8000002|taken/i.test(e.message)) throw e; }
-  const { jwt } = await cf(fetchImpl, `${base}/${slug}/upload-token`, token, { method:'POST' });
+  // upload-token is GET in the Direct Upload protocol (wrangler); POST
+  // here returns HTTP 405 Method Not Allowed from Cloudflare.
+  const { jwt } = await cf(fetchImpl, `${base}/${encodeURIComponent(slug)}/upload-token`, token, { method:'GET' });
   if (!jwt) throw new Error('Cloudflare Pages: no upload token returned. Nothing was published.');
   const { manifest, assets, fields } = cloudflarePagesManifest(files, pagesAssetHash);
   await cf(fetchImpl, '/pages/assets/upload', jwt, { method:'POST', headers:{'content-type':'application/json'},
@@ -42,7 +44,7 @@ export async function publishCloudflarePages({ slug, files, env = process.env, f
   form.append('branch', 'main');
   if (fields._headers) form.append('_headers', fields._headers);
   if (fields._redirects) form.append('_redirects', fields._redirects);
-  const dep = await cf(fetchImpl, `${base}/${slug}/deployments`, token, { method:'POST', body: form });
+  const dep = await cf(fetchImpl, `${base}/${encodeURIComponent(slug)}/deployments`, token, { method:'POST', body: form });
   const url = dep?.url || `https://${slug}.pages.dev`;
   let verified = false, verifyStatus = null;
   try { const r = await fetchImpl(url); verifyStatus = r.status; verified = r.status === 200; } catch {}
