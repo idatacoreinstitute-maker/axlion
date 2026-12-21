@@ -262,3 +262,36 @@ test('nemo variant falls back honestly to strong backup when Gemini fails', asyn
   assert.equal(out.model, 'openai/gpt-oss-120b');
   assert.equal(out.fallback, true);
 });
+
+test('exactModelOnly: pinned brain answers alone, no fallback model swaps in', async () => {
+  const seen = [];
+  const out = await runProviderChain({
+    env: { GROQ_API_KEY: 'x', GEMINI_API_KEY: 'y', AXLION_GEMINI_MODEL: 'gemini-custom' },
+    fetchImpl: async (url, init) => { seen.push([url, JSON.parse(init.body).model]); return ok('brain hi'); },
+    requestedModel: 'gemini-helium', exactModelOnly: true,
+    buildBody: (model) => ({ model, messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(out.provider, 'gemini');
+  assert.equal(out.model, 'gemini-helium');
+  assert.equal(seen.length, 1);
+  // Brain down: honest failure, Groq backup never answers under its name.
+  const urls = [];
+  await assert.rejects(
+    runProviderChain({
+      env: { GROQ_API_KEY: 'x', GEMINI_API_KEY: 'y' },
+      fetchImpl: async (url) => { urls.push(url); return err(429, 'quota'); },
+      requestedModel: 'gemini-helium', exactModelOnly: true, buildBody: body,
+    }),
+    /All AI providers failed \(Gemini\)/,
+  );
+  assert.ok(urls.every((u) => u.includes('googleapis')), urls.join(','));
+  // Brain key missing: noProvider, even though another key exists.
+  await assert.rejects(
+    runProviderChain({
+      env: { GROQ_API_KEY: 'x' },
+      fetchImpl: async () => ok('should not run'),
+      requestedModel: 'gemini-helium', exactModelOnly: true, buildBody: body,
+    }),
+    (e) => e.noProvider === true,
+  );
+});

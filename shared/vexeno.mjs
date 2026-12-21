@@ -67,6 +67,31 @@ export function vexenoTier(id) {
   return VEXENO_TIERS.find((t) => t.id === id) ?? null;
 }
 
+/** Strip leaked model thinking from a step reply (GPT-OSS/Qwen style
+ * reasoning inlined into content by some providers): harmony analysis
+ * channel, <think>/<thinking>/<reasoning>/<analysis> blocks (closed or
+ * unclosed), and a leading Thinking:/Reasoning: section that ends at a
+ * Final/Decision/Answer label. Only the final decision survives; a
+ * reply that is all thinking becomes empty and fails honestly. */
+export function stripReasoningLeak(text) {
+  let out = String(text ?? '');
+  // Harmony format: keep only the final channel, drop analysis.
+  const finalChannel = out.split(/<\|channel\|>\s*final\s*(?:<\|message\|>)?/i);
+  if (finalChannel.length > 1) out = finalChannel[finalChannel.length - 1];
+  out = out
+    .replace(/<\|channel\|>\s*analysis[\s\S]*?(?=<\|channel\|>|<\|start\|>|$)/gi, '')
+    .replace(/<\|(?:start|end|message|channel|return)\|>/gi, '')
+    .replace(/<(think|thinking|reasoning|analysis|reflection)>[\s\S]*?<\/\1>/gi, '')
+    // Unclosed thinking block: everything from the opener is thinking.
+    .replace(/<(?:think|thinking|reasoning|analysis|reflection)>[\s\S]*$/i, '')
+    // Leading labelled thinking section ending at a final label.
+    .replace(
+      /^\s*(?:thinking|reasoning|analysis|chain of thought)\s*:[\s\S]*?\n\s*(?:final answer|final decision|decision|answer)\s*:\s*/i,
+      '',
+    );
+  return out.trim();
+}
+
 function trimText(text, maxChars) {
   const value = String(text ?? '').trim();
   if (value.length <= maxChars) return value;
@@ -107,7 +132,7 @@ const STEP_JOBS = {
 export function vexenoStepPrompt(tierId, step, question, prior = []) {
   const tier = vexenoTier(tierId);
   const lines = [
-    `You are ${tier?.label ?? 'Vexeno'} in Axlion, a decision tier. Plain text, answer first, no markdown emphasis, no parenthetical asides.`,
+    `You are ${tier?.label ?? 'Vexeno'} in Axlion, a decision tier. Plain text, answer first, no markdown emphasis, no parenthetical asides. Output only the final decision: never output thinking, reasoning, analysis, chain-of-thought, or think blocks.`,
     '',
     `Question:\n${trimText(question, VEXENO_CAPS.question)}`,
   ];
@@ -149,7 +174,7 @@ export async function runVexeno({ tierId, question, callStep } = {}) {
     callsMade += 1;
     try {
       const out = await callStep(step, vexenoStepPrompt(tierId, step, cleanQuestion, prior));
-      const output = trimText(out?.output, VEXENO_CAPS.output);
+      const output = trimText(stripReasoningLeak(out?.output), VEXENO_CAPS.output);
       if (!output) throw new Error('empty reply');
       const done = {
         key: step.key, label: step.label, requestedModel: step.model,

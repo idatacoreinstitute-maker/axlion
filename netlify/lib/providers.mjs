@@ -259,13 +259,19 @@ export async function runProviderChain({
   onAttemptError,
   shouldRetrySameModel,
   formatAttempt,
+  // One pinned brain (n4m): only the exact requested model on its own
+  // provider may answer. No fallback model ever answers under its name;
+  // failure is an honest error instead.
+  exactModelOnly = false,
 } = {}) {
   const nemoVariant = GEMINI_NEMO_MODELS.includes(requestedModel);
   const usableAll = PROVIDERS.filter((p) => providerUsable(p, env));
   // Nemo 3.4/3.5: Gemini first (exact id), then the usual chain.
-  const usable = nemoVariant
-    ? [...usableAll.filter((p) => p.id === 'gemini'), ...usableAll.filter((p) => p.id !== 'gemini')]
-    : usableAll;
+  const usable = exactModelOnly
+    ? usableAll.filter((p) => p.id === (nemoVariant ? 'gemini' : 'groq'))
+    : nemoVariant
+      ? [...usableAll.filter((p) => p.id === 'gemini'), ...usableAll.filter((p) => p.id !== 'gemini')]
+      : usableAll;
   if (usable.length === 0) {
     const err = new Error(
       `No AI provider key is set. Add one of ${PROVIDER_ENV_NAMES.join(', ')} in Vercel Production env vars, then redeploy.`,
@@ -281,8 +287,9 @@ export async function runProviderChain({
   for (const provider of usable) {
     if (budgetOut) break;
     // Groq: requested model first, then the rest of the fixed order.
-    const models =
-      nemoVariant && provider.id === 'gemini'
+    const models = exactModelOnly
+      ? [requestedModel]
+      : nemoVariant && provider.id === 'gemini'
         ? [requestedModel]
         : provider.id === 'groq' && !cleanEnv(env, 'AXLION_GROQ_MODEL')
           ? nemoVariant

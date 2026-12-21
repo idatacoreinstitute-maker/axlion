@@ -7,7 +7,7 @@
 import { json, parseBody, accessGate, GROQ_MODELS, CHAT_TEMPERATURE } from '../lib/shared.mjs';
 import { runProviderChain, CHAT_MODELS } from '../lib/providers.mjs';
 import { ANIMATUS_DETAIL_RULES, ANIMATUS_MAX_TOKENS, ANIMATUS_SYSTEM_PROMPT, ANIMATUS_TEMPERATURE } from '../../shared/animatusPrompt.mjs';
-import { runVexeno, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
+import { runVexeno, stripReasoningLeak, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
 
 const SYSTEM_PROMPT = `You are Axlion, a calm, capable AI assistant. COMMS chat is the main view. AstraOS IS the real Linux desktop (Alpine 3.25, Windows 11-feel Xfce shell inside the guest) behind one sidebar button; it boots fullscreen. Axlion feature apps are desktop icons inside AstraOS and fullscreen deep links (?app=animatus, ?app=minicad, ?app=neois, ?app=selfheal, ?app=appstore, ?app=browser, ?app=terminal, ?app=files, ?app=settings, ?app=cluster, ?app=livemaker). There is no web OS shell.
@@ -725,9 +725,14 @@ export const n4mSystemPrompt =
   'Use only the device memories in the prompt; never invent a memory. ' +
   'Never claim an external action ran, sent, posted, bought, deployed, or spent. ' +
   'External actions need Afraz approval first and approval alone executes nothing.';
-export function buildn4mRequest({ model, prompt } = {}) {
+// n4m brain: ONE pinned model, internal only. The id lives server-side
+// only; the client sends no model and the UI shows only n4m. No other
+// model may answer as n4m (exactModelOnly), so a brain outage is an
+// honest error, never a silent swap.
+export const n4mBrainModel = 'gemini-helium';
+export function buildn4mRequest({ prompt } = {}) {
   return {
-    model,
+    model: n4mBrainModel,
     messages: [
       { role: 'system', content: n4mSystemPrompt },
       { role: 'user', content: trimNeoisPrompt(prompt, 10000) },
@@ -736,7 +741,7 @@ export function buildn4mRequest({ model, prompt } = {}) {
     temperature: 0.6,
   };
 }
-async function handlen4m(event, body, model) {
+async function handlen4m(event, body) {
   if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
     return json(400, { error: 'n4m prompt must be a non-empty string.' });
   }
@@ -744,18 +749,20 @@ async function handlen4m(event, body, model) {
   if (blocked) return blocked;
   try {
     const out = await runProviderChain({
-      requestedModel: model,
+      requestedModel: n4mBrainModel,
+      exactModelOnly: true,
       timeoutMs: 40_000,
-      buildBody: (providerModel) => buildn4mRequest({ model: providerModel, prompt: body.prompt }),
-      formatAttempt: (providerId, m, status, detail) =>
-        providerId === 'groq' ? plainGroqError(status, detail, m) : undefined,
+      buildBody: () => buildn4mRequest({ prompt: body.prompt }),
     });
-    const message = out.message;
-    if (typeof message.content === 'string') message.content = cleanAssistantText(message.content);
-    return json(200, { model: out.model, provider: out.provider, providerLabel: out.providerLabel,
-      message, attempts: out.attempts, mode: 'n4m' });
+    const content = cleanAssistantText(stripReasoningLeak(out.message?.content ?? ''));
+    if (!content) throw new Error('empty reply after stripping thinking');
+    // No model/provider/attempts in the response: UI shows only n4m.
+    return json(200, { message: { role: 'assistant', content }, mode: 'n4m' });
   } catch (err) {
-    return json(err.noProvider ? 503 : 502, { error: err.message, attempts: err.attempts ?? [] });
+    // Generic error only: provider/model names never reach the n4m UI.
+    return json(err.noProvider ? 503 : 502, {
+      error: 'n4m brain is unavailable right now. No reply was faked.',
+    });
   }
 }
 
@@ -790,7 +797,7 @@ async function handleVexeno(event, body) {
           buildBody: (providerModel) => ({
             model: providerModel,
             messages: [
-              { role: 'system', content: 'You are Vexeno in Axlion, a decision tier. Plain text, answer first, no markdown emphasis, no parenthetical asides. Never invent facts, page contents or tool results; say what is unknown.' },
+              { role: 'system', content: 'You are Vexeno in Axlion, a decision tier. Plain text, answer first, no markdown emphasis, no parenthetical asides. Output only the final decision: never output thinking, reasoning, analysis, chain-of-thought, or think blocks. Never invent facts, page contents or tool results; say what is unknown.' },
               { role: 'user', content: prompt },
             ],
             max_tokens: 900,
@@ -806,7 +813,7 @@ async function handleVexeno(event, body) {
         };
       },
     });
-    const content = cleanAssistantText(out.degraded ? `${out.text}\n\n${out.degraded}` : out.text);
+    const content = cleanAssistantText(stripReasoningLeak(out.degraded ? `${out.text}\n\n${out.degraded}` : out.text));
     return json(200, {
       model: out.model,
       providerLabel: out.providerLabel,
@@ -860,15 +867,16 @@ export async function handler(event) {
 
   const model = body.model || GROQ_MODELS[0];
   // Nemo 3.4/3.5 (Gemini ids) are main-chat variants only;
-  // Arkons/Vexeno/Dextram keep the fixed Groq order.
+  // Arkons/Vexeno/Dextram keep the fixed Groq order. n4m sends no
+  // model: its one brain is pinned server-side, client model ignored.
   const allowedModels = (body.mode === undefined || body.mode === 'chat') ? CHAT_MODELS : GROQ_MODELS;
-  if (!allowedModels.includes(model)) {
+  if (body.mode !== 'n4m' && !allowedModels.includes(model)) {
     return json(400, {
       error: `Unknown model "${model}". Allowed models: ${allowedModels.join(', ')}.`,
     });
   }
   if (body.mode === 'neois') return handleNeois(event, body, model);
-  if (body.mode === 'n4m') return handlen4m(event, body, model);
+  if (body.mode === 'n4m') return handlen4m(event, body);
   if (body.mode === 'vexeno') return handleVexeno(event, body);
   if (body.mode === 'dextram') return handleDextram(event, body);
   if (body.mode !== undefined && body.mode !== 'chat') {

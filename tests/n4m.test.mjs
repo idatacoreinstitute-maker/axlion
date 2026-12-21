@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { n4mLabel, n4mVersion, n4mTools, n4mHonestNote, createMemory, searchMemories, forgetMemory, createApproval, decideApproval, pendingApprovals, createChatMessage, appendChatMessage, buildn4mPrompt, runn4mLocalCommand, executeApprovedLocal } from '../shared/n4m.mjs';
-import { buildn4mRequest, n4mSystemPrompt } from '../netlify/functions/chat.mjs';
+import { buildn4mRequest, n4mBrainModel, n4mSystemPrompt } from '../netlify/functions/chat.mjs';
 import { SIDEBAR_VIEWS } from '../src/lib.ts';
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const panel = readFileSync(new URL('../src/n4m.tsx', import.meta.url), 'utf8');
@@ -44,7 +44,7 @@ test('n4m 1.1 textbox chat: panel sends real backend mode, no fake reply', () =>
   assert.match(panel, /No reply was faked/);
   assert.match(panel, /n4mChat:/);
   assert.ok(n4mTools.some((t) => t.id === 'chat.reply'));
-  const req = buildn4mRequest({ model: 'm', prompt: 'hi' });
+  const req = buildn4mRequest({ prompt: 'hi' });
   assert.equal(req.messages[0].content, n4mSystemPrompt);
   assert.match(n4mSystemPrompt, /all lowercase/);
   assert.equal(req.tools, undefined);
@@ -92,4 +92,17 @@ test('chat history caps and prompt carries memory + pending approvals', () => {
   assert.match(prompt, /post somewhere/);
   assert.match(prompt, /never invent a memory/i);
   assert.ok(prompt.length <= 10000);
+});
+
+test('n4m brain: one pinned model internal only, UI shows only n4m', () => {
+  assert.equal(n4mBrainModel, 'gemini-helium');
+  // Request builder always pins the one brain, whatever a caller passes.
+  assert.equal(buildn4mRequest({ prompt: 'hi' }).model, 'gemini-helium');
+  assert.equal(buildn4mRequest({ model: 'openai/gpt-oss-20b', prompt: 'hi' }).model, 'gemini-helium');
+  // Client sends no model and names no brain anywhere in the panel.
+  assert.doesNotMatch(panel, /model:/);
+  assert.doesNotMatch(panel, /helium|gpt|gemini|nemo|spark|hydrogen/i);
+  const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
+  assert.match(chat, /exactModelOnly: true/);
+  assert.match(chat, /n4m brain is unavailable right now/);
 });

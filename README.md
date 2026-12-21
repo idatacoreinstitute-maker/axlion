@@ -1151,8 +1151,10 @@ Redeploy note 2026-12-16: quota writer + Lightning checkpoint (c2a7a35) redeploy
 ## n4m 1.1
 
 n4m (all lowercase) is the personal agent in the sidebar with a real
-textbox chat: open chat replies come from the backend chat mode with
-device-memory context (no faked reply if the backend is down), and
+textbox chat: open chat replies come from one pinned brain model
+(server-side only, internal id never shown in the UI — the panel shows
+only n4m, and no fallback model ever answers under its name; a brain
+outage is an honest error) with device-memory context, and
 deterministic local tools run in code — "remember ...", "search
 memory ...", "forget ..." (creates an approval; approving executes
 only that local delete), "propose approval: ...", "list approvals",

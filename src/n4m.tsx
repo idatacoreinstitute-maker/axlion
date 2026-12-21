@@ -88,8 +88,8 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
         signal: controller.signal,
         body: {
           mode: 'n4m',
-          // Internal everyday tier id only; UI shows n4m 1.1, never this.
-          model: 'openai/gpt-oss-20b',
+          // No model sent: n4m has one brain pinned server-side,
+          // internal only. This panel shows only n4m.
           prompt: buildn4mPrompt({ messages: chat, memories, approvals, text }),
         },
       });

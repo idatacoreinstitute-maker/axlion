@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   VEXENO_TIERS,
   runVexeno,
+  stripReasoningLeak,
   vexenoQuestion,
   vexenoStepPrompt,
   vexenoTier,
@@ -143,4 +144,29 @@ test('Vexeno wired: server mode, COMMS branch, IV opens Cluster Full', () => {
   assert.match(app, /defaultClusterSlots\('full'\)/);
   const picker = readFileSync(new URL('../src/ModelPicker.tsx', import.meta.url), 'utf8');
   assert.match(picker, /Vexeno decides/);
+});
+
+test('thinking leak stripped: think blocks, harmony analysis, labelled reasoning', async () => {
+  assert.equal(stripReasoningLeak('<think>weigh options secretly</think>Ship Monday. Risk: deploy.'), 'Ship Monday. Risk: deploy.');
+  assert.equal(stripReasoningLeak('<thinking>hmm</thinking>\n<reasoning>more</reasoning>Final text.'), 'Final text.');
+  assert.equal(
+    stripReasoningLeak('<|channel|>analysis<|message|>secret weighing<|end|><|start|>assistant<|channel|>final<|message|>Ship Monday.'),
+    'Ship Monday.',
+  );
+  assert.equal(stripReasoningLeak('Thinking:\nsecret weighing\n\nDecision: Ship Monday.'), 'Ship Monday.');
+  assert.equal(stripReasoningLeak('<think>only thinking, no final'), '');
+  assert.equal(stripReasoningLeak('Ship Monday. Risk: untested deploy.'), 'Ship Monday. Risk: untested deploy.');
+  // Vexeno I end to end: leaked thinking never reaches the decision.
+  const out = await runVexeno({
+    tierId: 'vexeno-i',
+    question: 'Ship Friday or Monday?',
+    callStep: async () => ({ output: '<think>Friday is risky because tests...</think>Ship Monday. Risk: untested deploy. Next: freeze Friday.' }),
+  });
+  assert.equal(out.text, 'Ship Monday. Risk: untested deploy. Next: freeze Friday.');
+  assert.doesNotMatch(out.text, /think|Friday is risky/);
+  // All-thinking reply fails honestly instead of leaking.
+  await assert.rejects(
+    runVexeno({ tierId: 'vexeno-i', question: 'x', callStep: async () => ({ output: '<think>only thoughts</think>' }) }),
+    /Vexeno I failed: empty reply/,
+  );
 });
