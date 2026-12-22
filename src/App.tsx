@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { extractWebsiteHtml, planDextramPublish, websiteNameFromHtml } from '../shared/dextramPublish.mjs';
 import {
   ALTA_EMAIL_SELECTOR,
   ALTA_PASSWORD_SELECTOR,
@@ -228,6 +229,9 @@ export default function App() {
   // fullscreen deep links (?app=<name>), including the desktop
   // icons inside the guest. No web OS shell. osOpened keeps the
   // booted guest mounted (hidden) when back in COMMS.
+  // Dextram publish-website (Ironits Cloudflare Pages route):
+  // per-message approval state, nothing publishes without the tap.
+  const [publishState, setPublishState] = useState<Record<string, { ask?: string; busy?: boolean; note?: string; name?: string }>>({});
   const [view, setView] = useState<View>(() =>
     typeof window !== 'undefined'
       ? viewFromSearch(window.location.search) ?? 'comms'
@@ -2626,7 +2630,9 @@ export default function App() {
           signal: controller.signal,
         });
         const reply = (data.message.content ?? '').trim() || '(Dextram returned empty code.)';
+        const siteHtml = extractWebsiteHtml(reply);
         persist({ ...chat, messages: [...chat.messages, { id: uid(), role: 'assistant', content: reply,
+          ...(siteHtml ? { dextramPublish: { html: siteHtml, name: websiteNameFromHtml(siteHtml) } } : {}),
           providerLabel: data.dextram ? `${data.dextram.label} · ${data.dextram.callsMade} calls` : undefined }],
           api: [...chat.api, { role: 'assistant', content: reply }] });
         if (prefsRef.current.spokenReplies) void speak(reply);
@@ -4528,6 +4534,45 @@ export default function App() {
                         <div className="bubble">
                           {m.content}
                           {m.providerLabel && <div className="provider-label">{m.providerLabel}</div>}
+                          {m.dextramPublish && (() => {
+                            const pub = publishState[m.id] ?? {};
+                            const siteName = pub.name ?? m.dextramPublish.name;
+                            const setPub = (patch: Partial<typeof pub>) =>
+                              setPublishState((prev) => ({ ...prev, [m.id]: { ...prev[m.id], ...patch } }));
+                            return (
+                              <div className="dextram-publish">
+                                <input value={siteName} aria-label="Website name (becomes name.pages.dev)"
+                                  onChange={(e) => setPub({ name: e.target.value })} />
+                                {!pub.ask ? (
+                                  <button type="button" className="message-copy" disabled={pub.busy}
+                                    onClick={() => {
+                                      const plan = planDextramPublish({ name: siteName, html: m.dextramPublish!.html });
+                                      if (plan.status === 'invalid') setPub({ note: plan.errors?.join(' ') });
+                                      else setPub({ ask: `${plan.approvalQuestion} Free pages.dev website, real HTTPS. Same Cloudflare route as Ironits.`, note: undefined });
+                                    }}>
+                                    Publish website…
+                                  </button>
+                                ) : (
+                                  <>
+                                    <p className="honest-note">{pub.ask}</p>
+                                    <button type="button" className="message-copy" disabled={pub.busy}
+                                      onClick={() => {
+                                        setPub({ ask: undefined, busy: true });
+                                        void callFunction<{ url?: string; note?: string; error?: string }>('cloudflare-pages', {
+                                          body: { name: siteName, html: m.dextramPublish!.html, approved: true },
+                                        }).then((data) => setPub({ busy: false,
+                                          note: data.url ? `Published: ${data.url} — ${data.note ?? ''}` : (data.error ?? 'Publish failed.') }))
+                                          .catch((err) => setPub({ busy: false, note: err instanceof Error ? err.message : String(err) }));
+                                      }}>
+                                      Approve — publish free
+                                    </button>
+                                    <button type="button" className="message-copy" onClick={() => setPub({ ask: undefined })}>Cancel</button>
+                                  </>
+                                )}
+                                {pub.note && <div className="provider-label">{pub.note}</div>}
+                              </div>
+                            );
+                          })()}
                         </div>
                         <div className="message-actions">
                           <button

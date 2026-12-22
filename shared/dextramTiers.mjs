@@ -28,7 +28,7 @@ export function dextramStepPrompt(tierId,step,task,prior=[]){
   review:'Review architecture, correctness, security and edge cases. Concrete patch instructions only.',
   patch:'Apply the review. Output patched code first, then changes.',
   gate:'Final gate: verify patch addresses review, list remaining risks and exact test commands. Output final code. Never claim tests were run.',
-  'deploy-plan':'Append a deploy plan only: secret scan checklist, free target pick (Vercel/GitHub Pages/Cloudflare Pages/Netlify), exact Afraz approval question, verify-live step. Do NOT deploy or claim deployed; secrets only in host env.'};
+  'deploy-plan':'Append a deploy plan only: secret scan checklist, publish target is Cloudflare Pages (same route as Ironits, free name.pages.dev) for static websites, exact Afraz approval question, verify-live step. The Publish button under your reply does it after his approval tap. Do NOT deploy or claim deployed; secrets only in host env.'};
  return [head,'',`Task:\n${trim(task,6000)}`,...prior.flatMap(p=>['',`${p.label}:\n${trim(p.output,3500)}`]),'',jobs[step.key]??'Continue.'].join('\n');
 }
 export async function runDextram({tierId,task,callStep}={}){

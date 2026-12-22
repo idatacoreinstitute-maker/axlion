@@ -274,6 +274,11 @@ export async function runProviderChain({
   // provider may answer. No fallback model ever answers under its name;
   // failure is an honest error instead.
   exactModelOnly = false,
+  // Dextram (Afraz 2026-12-21): same Cloudflare route as Ironits —
+  // Cloudflare Workers AI first when configured, then the usual
+  // fallback chain unchanged. Unconfigured/failed Cloudflare simply
+  // falls through; it never blocks the chain.
+  preferredProvider = null,
 } = {}) {
   const nemoVariant = GEMINI_NEMO_MODELS.includes(requestedModel);
   const usableAll = PROVIDERS.filter((p) => providerUsable(p, env));
@@ -282,7 +287,10 @@ export async function runProviderChain({
     ? usableAll.filter((p) => p.id === (nemoVariant ? 'gemini' : 'groq'))
     : nemoVariant
       ? [...usableAll.filter((p) => p.id === 'gemini'), ...usableAll.filter((p) => p.id !== 'gemini')]
-      : usableAll;
+      : preferredProvider
+        ? [...usableAll.filter((p) => p.id === preferredProvider),
+           ...usableAll.filter((p) => p.id !== preferredProvider)]
+        : usableAll;
   if (usable.length === 0) {
     const err = new Error(
       `No AI provider key is set. Add one of ${PROVIDER_ENV_NAMES.join(', ')} in Vercel Production env vars, then redeploy.`,
@@ -405,7 +413,11 @@ export async function runProviderChain({
           model,
           message,
           attempts,
-          fallback: nemoVariant ? !(provider.id === 'gemini' && model === requestedModel) : provider.id !== 'groq',
+          fallback: nemoVariant
+            ? !(provider.id === 'gemini' && model === requestedModel)
+            : preferredProvider
+              ? provider.id !== preferredProvider
+              : provider.id !== 'groq',
         };
       }
     }

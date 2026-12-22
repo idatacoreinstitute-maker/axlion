@@ -53,6 +53,8 @@ export interface DisplayMessage {
   content: string;
   /** Honest provider label when a fallback provider answered. */
   providerLabel?: string;
+  /** Dextram website ready to publish via Ironits Cloudflare Pages route. */
+  dextramPublish?: { html: string; name: string };
 }
 
 export interface ApiMessage {

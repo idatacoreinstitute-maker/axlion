@@ -19,6 +19,19 @@ warns), and **Regenerate** the last reply. Edit/regenerate keep
 the display list and the api history in sync, and a stopped chat
 never carries dangling tool calls into the next send.
 
+**Token-saver (2026-12-21):** chat sends a short core system prompt
+plus only the feature sections/tool schemas matching recent user text
+(was ~6.4k prompt+tool tokens every call), last 12 messages verbatim
+plus a rolling summary of older turns, output/thinking caps by tier
+and difficulty (easy stops early), and a safe exact-repeat cache for
+impersonal questions only. Measured on a sample 41-message chat:
+7,453 -> 1,566 input tokens (-79%); short chat 6,443 -> 962 (-85%).
+**Dextram websites:** Dextram chat calls try the Cloudflare Workers AI
+route first (same route as Ironits, fallback chain preserved), and a
+Dextram website reply gets a Publish button using the same Cloudflare
+Pages route as Ironits — approval tap first, free `name.pages.dev`,
+live-verified, exact step errors. Nothing publishes by itself.
+
 ## AstraOS (real Linux, Win11 shell inside)
 
 The sidebar is minimal: New chat, chats, and **one AstraOS button**

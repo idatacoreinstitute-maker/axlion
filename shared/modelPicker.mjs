@@ -289,7 +289,7 @@ export const BRANDED_MODELS = [
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B via Groq + approval-gated deploy planner',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy. Deploy itself needs Afraz approval of exact target + URL.',
-    note: 'Dextram Ship 3.2 is Forge plus a deploy plan (secret scan, free target, approval question, verify-live). 4 Dextram calls. It never deploys by itself and never claims deployed.',
+    note: 'Dextram Ship 3.2 is Forge plus a deploy plan. 4 Dextram calls. A website reply gets a Publish button using the same Cloudflare Pages route as Ironits: approval tap first, free name.pages.dev, live-verified. It never deploys/publishes by itself and never claims deployed.',
   },
   {
     id: 'dextram-deep', label: 'Dextram Deep 3.2', version: '3.2', kind: 'chat',
