@@ -7,7 +7,7 @@ import {
 /**
  * Branded model picker, exact display names: Axlion Spark 3.1,
  * Axlion Nemo 3.3, Axlion Dextram 3.2 (chat); Grolo Formian 2.0 (video,
- * not MiniCAD), Grolo Stillmin 1.0 (images), Grolo Vono 0.1 (voice),
+ * not MiniCAD), Grolo Stillmin 1.0 (images), Grolo Vono 0.2 (voice),
  * Animatus 2.1 (animation), Sonaris 0.1 (music), Audion 1.0 (hearing),
  * Sculptor 1.5 (MiniCAD), Mendex 1.0 (Self-Heal), Veyra 1.0 (Alta), plus the
  * Vexeno decides I–IV (careful 120B / verification / cluster

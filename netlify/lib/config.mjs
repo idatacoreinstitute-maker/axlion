@@ -36,6 +36,8 @@ export function resolveConfig(env = process.env) {
     aiProviders: configuredProviders(env),
     aiProviderCatalog: providerCatalog(env),
     elevenLabsApiKey: clean(env.ELEVENLABS_API_KEY),
+    vonoRunnerUrl: clean(env.VONO_RUNNER_URL).replace(/\/$/, ''),
+    vonoRunnerToken: clean(env.VONO_RUNNER_TOKEN),
     addyApiKey: clean(env.ADDY_API_KEY),
     kaggleApiToken: clean(env.KAGGLE_API_TOKEN),
     kaggleUsername: clean(env.KAGGLE_USERNAME),
@@ -91,6 +93,9 @@ export function configStatus(env = process.env) {
       { providers: c.aiProviderCatalog }),
     group('elevenlabs', 'External voice (not Vono)', Boolean(c.elevenLabsApiKey),
       c.elevenLabsApiKey ? [] : ['ELEVENLABS_API_KEY'], pasteStep(['ELEVENLABS_API_KEY'])),
+    group('vono', 'Grolo Vono 0.2 GPU runner', Boolean(c.vonoRunnerUrl && c.vonoRunnerToken),
+      [...(c.vonoRunnerUrl ? [] : ['VONO_RUNNER_URL']), ...(c.vonoRunnerToken ? [] : ['VONO_RUNNER_TOKEN'])],
+      'Afraz step: approve a GPU runner lane loading Vono 0.2 Phase E adapter, then paste VONO_RUNNER_URL + VONO_RUNNER_TOKEN in Vercel Production env and redeploy. Samples play without it; synthesis does not fake.'),
     group('kaggle', 'Kaggle GPU (Grolo/Stillmin)', c.kaggleReady,
       c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)'],
       pasteStep(['KAGGLE_API_TOKEN'])),
@@ -150,8 +155,8 @@ const BRAND_REQUIREMENTS = {
   'axlion-nemo-3-4': geminiKey,
   'grolo-formian-2-0': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   'grolo-stillmin': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
-  // Grolo Vono is unavailable own-voice LoRA training; no env var
-  // enables it. ELEVENLABS_API_KEY is the external voice route only.
+  'grolo-vono': (c) => [...(c.vonoRunnerUrl ? [] : ['VONO_RUNNER_URL']), ...(c.vonoRunnerToken ? [] : ['VONO_RUNNER_TOKEN'])],
+  // ELEVENLABS_API_KEY is the external voice route only, never Vono.
   veyra: (c) => (c.addyApiKey ? [] : ['ADDY_API_KEY']),
   // Vexeno IV opens Model Cluster on Full; its lanes call Groq, so it needs
   // the key even though it is an app-kind brand.

@@ -10,7 +10,7 @@
 //            gated /api/status for verification, never rendered.
 //   Create:  Grolo Macher 1.0 (video default — NOT MiniCAD),
 //            Grolo Formian 2.0 (legacy video), Grolo Stillmin 1.0
-//            (images), Grolo Vono 0.1 (voice), Animatus 2.1 (animation)
+//            (images), Grolo Vono 0.2 (voice), Animatus 2.1 (animation)
 //   Invented: Sonaris 0.1 (music), Audion 1.0 (hearing), Sculptor 1.5
 //            (MiniCAD), Mendex 1.0 (Self-Heal), Veyra 1.0 (Alta)
 //   Versions: Afraz-chosen Spark 3.1 / Dextram 3.2 / Formian 2.0 /
@@ -141,15 +141,15 @@ export const BRANDED_MODELS = [
   },
   {
     id: 'grolo-vono',
-    label: 'Grolo Vono 0.1', version: '0.1',
+    label: 'Grolo Vono 0.2', version: '0.2',
     kind: 'app',
-    role: 'Own voice · training',
-    underlying: 'Grolo Vono 0.1 own-voice LoRA (trained adapter, open-license audio)',
-    underlyingLabel: 'Own-voice LoRA on open-license audio · trained, UNAVAILABLE — not wired yet',
+    role: 'Own voice · Phase E approved',
+    underlying: 'Grolo Vono 0.2 Phase E own-voice LoRA adapter-best.pt sha256 8e127677ee9c0ebfa517ffc582bc27fa20bc1aedd94f2d4e6868f047359648ef',
+    underlyingLabel: 'Own-voice LoRA Phase E approved 2026-12-21 · awaiting GPU runner for synthesis',
     route: 'cluster',
-    availability: 'unavailable',
-    afrazStep: 'Afraz step: A/B verdict on trained Vono samples, then approve wiring the adapter. No env var makes Vono work yet; ELEVENLABS_API_KEY only enables the external voice route, which is not Vono.',
-    note: 'Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA trained on open-license audio (adapter exists, samples delivered). It is UNAVAILABLE — trained but not wired yet, and it does not fake a voice. An external voice route is used today for spoken replies and Grolo character dialogue; that external voice is not Vono. Picking Vono opens its panel in Ironits.',
+    availability: 'ready',
+    afrazStep: 'Afraz step: approve a GPU runner lane (Kaggle/Render/Lightning) loading the Phase E adapter, then paste VONO_RUNNER_URL + VONO_RUNNER_TOKEN in Vercel Production env and redeploy. Samples play now; synthesis queues only after approval.',
+    note: 'Grolo Vono 0.2 is Axlion own voice model: Phase E adapter approved by Afraz 2026-12-21, samples playable in Ironits. Synthesis needs a GPU runner and approval before burn — until a runner connects it is honestly unavailable for new lines, never faked. An external voice route is used today for spoken replies and Grolo character dialogue; that external voice is not Vono. Picking Vono opens its panel in Ironits.',
   },
   {
     id: 'animatus-2-1',

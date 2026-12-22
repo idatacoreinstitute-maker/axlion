@@ -21,6 +21,7 @@ import { handler as hearingUrl } from '../netlify/functions/hearing-url.mjs';
 import { handler as stillminSubmit } from '../netlify/functions/stillmin-submit.mjs';
 import { handler as stillminStatus } from '../netlify/functions/stillmin-status.mjs';
 import { handler as cloudflarePages } from '../netlify/functions/cloudflare-pages.mjs';
+import { handler as vonoSubmit } from '../netlify/functions/vono-submit.mjs';
 
 const HANDLERS = {
   status,
@@ -42,6 +43,7 @@ const HANDLERS = {
   'stillmin-submit': stillminSubmit,
   'stillmin-status': stillminStatus,
   'cloudflare-pages': cloudflarePages,
+  'vono-submit': vonoSubmit,
 };
 
 async function readBody(req) {

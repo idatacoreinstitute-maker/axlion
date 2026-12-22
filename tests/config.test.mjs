@@ -51,11 +51,11 @@ test('config status is names-only and names Afraz step for every gap', () => {
   assert.equal(byId.sonaris.availability, 'unavailable');
   assert.equal(byId.sonaris.configured, false);
   assert.match(byId.sonaris.afrazStep, /approve downloading/);
-  // Vono: unavailable own-voice LoRA; ElevenLabs key is external only.
-  assert.equal(byId['grolo-vono'].availability, 'unavailable');
+  // Vono 0.2 Phase E approved; awaiting GPU runner, ElevenLabs external only.
+  assert.equal(byId['grolo-vono'].availability, 'ready');
   assert.equal(byId['grolo-vono'].configured, false);
-  assert.deepEqual(byId['grolo-vono'].missingEnv, []);
-  assert.match(byId['grolo-vono'].afrazStep, /A\/B verdict on trained Vono/);
+  assert.deepEqual(byId['grolo-vono'].missingEnv, ['VONO_RUNNER_URL', 'VONO_RUNNER_TOKEN']);
+  assert.match(byId['grolo-vono'].afrazStep, /GPU runner/);
   assert.match(byId['grolo-vono'].underlyingLabel, /Own-voice LoRA/);
   assert.equal(status.groups.find((g) => g.id === 'elevenlabs').label,
     'External voice (not Vono)');
@@ -95,8 +95,9 @@ test('status endpoint exposes config + branded, gated, no values', async () => {
     assert.equal(data.brandedModels.length, 22);
     assert.equal(data.stillmin.composerWired, true);
     assert.equal(data.sonaris.availability, 'unavailable');
-    assert.equal(data.vono.availability, 'unavailable');
-    assert.match(data.vono.note, /ElevenLabs is not Vono/);
+    assert.equal(data.vono.availability, 'awaiting-runner');
+    assert.equal(data.vono.label, 'Grolo Vono 0.2');
+    assert.match(data.vono.note, /not Vono/);
     assert.match(data.externalVoice.note, /not Grolo Vono/);
     assert.ok(data.config.missing.every((g) => g.afrazStep));
   } finally {

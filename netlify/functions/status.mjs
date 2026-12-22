@@ -7,6 +7,7 @@
 import { json, secretStatus, accessGate, GROQ_MODELS, GROLO_MAX_DURATION_SECONDS, CHAT_TEMPERATURE } from '../lib/shared.mjs';
 import { configuredProviders, providerCatalog } from '../lib/providers.mjs';
 import { brandedConfigStatus, configStatus } from '../lib/config.mjs';
+import { vonoStatus } from '../lib/vono.mjs';
 
 export async function handler(event) {
   if (event.httpMethod !== 'GET') {
@@ -58,12 +59,7 @@ export async function handler(event) {
         optional: true, defaultOn: true,
       },
     },
-    vono: {
-      availability: 'unavailable',
-      model: 'Grolo Vono 0.1 own-voice LoRA (planned, open-license audio)',
-      note: 'Vono is not trained or wired yet. ElevenLabs Daniel is the external voice route for spoken replies and Grolo character dialogue today; ElevenLabs is not Vono.',
-      afrazStep: brandedConfigStatus().find((m) => m.id === 'grolo-vono')?.afrazStep,
-    },
+    vono: vonoStatus(),
     externalVoice: {
       provider: 'ElevenLabs', voice: 'Daniel', model: 'eleven_turbo_v2_5',
       note: 'External voice route only — not Grolo Vono.',

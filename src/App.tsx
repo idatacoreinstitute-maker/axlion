@@ -356,6 +356,8 @@ export default function App() {
   const [groloPreview240, setGroloPreview240] = useState(true);
   // Grolo Stillmin image composer
   const [stillminPrompt, setStillminPrompt] = useState('');
+  const [vonoText, setVonoText] = useState('');
+  const [vonoJob, setVonoJob] = useState<{ status: string; error?: string; audioUrl?: string } | null>(null);
   const [stillminSize, setStillminSize] = useState('832x480');
   const [stillminSeed, setStillminSeed] = useState(42);
   const [stillminJob, setStillminJob] = useState<{
@@ -1133,6 +1135,32 @@ export default function App() {
       setStillminJob({ status: 'failed', error: 'Stopped polling after 20 minutes. Check Kaggle directly.', prompt: checked.value.prompt });
     } catch (err) {
       setStillminJob({ status: 'failed', error: err instanceof Error ? err.message : String(err), prompt: checked.value.prompt });
+    }
+  }
+
+  async function playVonoSample(n: number) {
+    try {
+      const b64 = await (await fetch(`/vono/vono-0-2-line${n}.b64.txt`)).text();
+      const bytes = Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch (err) {
+      setNotice(`Vono sample failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async function submitVonoComposer() {
+    if (!window.confirm('Approve Vono GPU burn for this line?')) return;
+    setVonoJob({ status: 'queued' });
+    try {
+      const data = await callFunction<{ status: string; audioUrl?: string }>('vono-submit', {
+        body: { text: vonoText, approved: true },
+      });
+      setVonoJob({ status: data.status, audioUrl: data.audioUrl });
+    } catch (err) {
+      setVonoJob({ status: 'failed', error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -3151,18 +3179,39 @@ export default function App() {
             </section>
 
             <section className="panel">
-              <h2>Grolo Vono 0.1</h2>
-              <p className="error-note">UNAVAILABLE — own voice model is trained but not wired yet.</p>
+              <h2>Grolo Vono 0.2</h2>
               <p className="muted">
-                Grolo Vono 0.1 is Axlion own voice model: an own-voice LoRA to be
-                trained on open-license audio. No Vono voice is wired, and
-                nothing here fakes one. An external voice is the
-                voice route used today for spoken replies and Grolo character
-                dialogue — that external voice is not Vono.
+                Phase E adapter approved 2026-12-21. Own voice model, samples
+                below are the real adapter. New lines queue to a GPU runner
+                after your approval — until a runner connects, synthesis is
+                honestly unavailable and never faked. External voice for
+                spoken replies is not Vono.
               </p>
+              {[1, 2, 3].map((n) => (
+                <p key={n} className="muted small">
+                  <button onClick={() => void playVonoSample(n)}>
+                    Play Vono 0.2 sample {n}
+                  </button>
+                </p>
+              ))}
+              <label className="field">
+                <span>Line for Vono to say</span>
+                <textarea value={vonoText} onChange={(e) => setVonoText(e.target.value)}
+                  placeholder="Hello from Vono…" rows={2} />
+              </label>
+              <button className="primary-button" onClick={() => void submitVonoComposer()}>
+                Approve + queue Vono line
+              </button>
+              {vonoJob && (
+                <div className="job-card">
+                  <span className={`badge badge-${vonoJob.status}`}>{vonoJob.status}</span>
+                  {vonoJob.error && <p className="error-note">{vonoJob.error}</p>}
+                  {vonoJob.audioUrl && <audio controls src={vonoJob.audioUrl} />}
+                </div>
+              )}
               <p className="muted small">
-                Afraz step: A/B verdict on trained Vono samples, then approve wiring the adapter + Vono LoRA
-                training plan and a GPU training block. No env var makes Vono work yet.
+                Afraz step: approve a GPU runner lane, then paste
+                VONO_RUNNER_URL + VONO_RUNNER_TOKEN in Vercel and redeploy.
               </p>
             </section>
 

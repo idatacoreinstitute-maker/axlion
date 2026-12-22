@@ -157,9 +157,11 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
   (images = Z-Image-Turbo bf16 on Kaggle T4; real composer in Ironits — `POST /api/stillmin-submit` queues the smoke-verified
   private notebook `idatacore/grolo-z-image-smoke`, `GET
   /api/stillmin-status` polls for the PNG; cold run ~7 min, first
-  composer submit is the live verification), Grolo Vono 0.1
-  (own voice, **UNAVAILABLE**: own-voice LoRA on open-license audio,
-  not trained/wired yet; opens the Vono panel in Ironits.
+  composer submit is the live verification), Grolo Vono 0.2
+  (own voice, Phase E adapter approved 2026-12-21, samples playable
+  in Ironits; synthesis queues via `POST /api/vono-submit` to a GPU
+  runner `VONO_RUNNER_URL`/`VONO_RUNNER_TOKEN` after approval —
+  awaiting runner, never faked.
   ElevenLabs Daniel is the external voice route for spoken replies +
   Grolo dialogue today — not Vono), Animatus 2.1 (opens
   Animatus), Sonaris 0.1 (music, **UNAVAILABLE**: 855-track open-license
@@ -216,8 +218,8 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 - Voice: dictation via the Web Speech API where the browser supports it
   (honest message where it doesn't); spoken replies via external
   ElevenLabs (Daniel, `eleven_turbo_v2_5`, not Grolo Vono), toggleable.
-  Grolo Vono (own-voice LoRA on open-license audio) is unavailable
-  until trained.
+  Grolo Vono 0.2 Phase E (own-voice LoRA, adapter sha256 8e127677…)
+  samples play in Ironits; new-line synthesis awaits a GPU runner.
 
 ## Browser: Alta controlled login browser
 

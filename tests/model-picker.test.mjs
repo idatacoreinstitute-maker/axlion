@@ -16,16 +16,16 @@ test('picker lists the exact display names in order', () => {
     [
       'Axlion Spark 3.1', 'Axlion Nemo 3.3',
       'Axlion Nemo 3.4', 'Axlion Nemo 3.5', 'Axlion Dextram 3.2',
-      'Grolo Macher 1.0', 'Grolo Formian 2.0', 'Grolo Stillmin 1.0', 'Grolo Vono 0.1',
+      'Grolo Macher 1.0', 'Grolo Formian 2.0', 'Grolo Stillmin 1.0', 'Grolo Vono 0.2',
       'Animatus 2.1', 'Sonaris 0.1', 'Audion 1.0', 'Sculptor 1.5', 'Mendex 1.0', 'Veyra 1.0',
       'Vexeno I 1.0', 'Vexeno II 1.0', 'Vexeno III 1.0', 'Vexeno IV 1.0',
       'Dextram Forge 3.2', 'Dextram Ship 3.2', 'Dextram Deep 3.2',
     ],
   );
   // Every model carries a version; Afraz-chosen ones kept exactly,
-  // unavailable Vono/Sonaris honestly 0.1 pre-release.
+  // Sonaris 0.1 pre-release; Vono 0.2 Phase E approved.
   assert.deepEqual(BRANDED_MODELS.map((m) => m.version),
-    ['3.1','3.3','3.4','3.5','3.2','1.0','2.0','1.0','0.1','2.1','0.1','1.0','1.5','1.0','1.0',
+    ['3.1','3.3','3.4','3.5','3.2','1.0','2.0','1.0','0.2','2.1','0.1','1.0','1.5','1.0','1.0',
      '1.0','1.0','1.0','1.0','3.2','3.2','3.2']);
   for (const m of BRANDED_MODELS) assert.ok(m.label.endsWith(m.version), m.id);
   assert.deepEqual(
@@ -33,7 +33,7 @@ test('picker lists the exact display names in order', () => {
     [
       'Everyday chat', 'Strongest chat · tier above Axlion Spark 3.1',
       'Strong chat · tier above Spark', 'Strong chat · tier above Spark', 'Coder',
-      'Video · default · 240p grain then inject', 'Video · legacy', 'Images', 'Own voice · training', 'Animation', 'Music', 'Hearing',
+      'Video · default · 240p grain then inject', 'Video · legacy', 'Images', 'Own voice · Phase E approved', 'Animation', 'Music', 'Hearing',
       'MiniCAD', 'Self-Heal', 'Alta',
       'Decides · careful',
       'Decides · verification',
@@ -91,12 +91,12 @@ test('create brands open real apps, never fake a chat model', () => {
   assert.match(brandedModelById('grolo-stillmin').underlyingLabel, /Z-Image/);
   assert.match(brandedModelById('grolo-stillmin').note, /Stillmin composer/);
   assert.equal(brandedModelById('grolo-stillmin').availability, 'ready');
-  // Vono honesty: own-voice LoRA, unavailable; ElevenLabs external, not Vono.
-  assert.match(brandedModelById('grolo-vono').underlyingLabel, /Own-voice LoRA.*UNAVAILABLE/);
+  // Vono honesty: Phase E approved awaiting runner; external not Vono.
+  assert.match(brandedModelById('grolo-vono').underlyingLabel, /Own-voice LoRA Phase E approved.*awaiting GPU runner/);
   assert.doesNotMatch(brandedModelById('grolo-vono').underlying, /ElevenLabs/);
-  assert.equal(brandedModelById('grolo-vono').availability, 'unavailable');
+  assert.equal(brandedModelById('grolo-vono').availability, 'ready');
   assert.match(brandedModelById('grolo-vono').note, /external voice is not Vono/);
-  assert.match(brandedModelById('grolo-vono').afrazStep, /A\/B verdict on trained Vono/);
+  assert.match(brandedModelById('grolo-vono').afrazStep, /GPU runner/);
   // Sonaris honesty: music generation not wired yet, no fake song.
   assert.match(brandedModelById('sonaris').note, /UNAVAILABLE/);
   assert.match(brandedModelById('sonaris').note, /does not fake/);
@@ -199,12 +199,14 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.match(app, /<h2>Grolo Macher 1\.0<\/h2>/);
   assert.match(app, /<h2>Grolo Stillmin 1\.0<\/h2>/);
   assert.match(app, /Queue Stillmin image/);
-  assert.match(app, /<h2>Grolo Vono 0\.1<\/h2>/);
-  assert.match(app, /UNAVAILABLE — own voice model is trained but not wired yet/);
+  assert.match(app, /<h2>Grolo Vono 0\.2<\/h2>/);
+  assert.match(app, /Phase E adapter approved/);
+  assert.match(app, /vono-0-2-line/);
   assert.match(app, /external voice — not Vono/);
   assert.doesNotMatch(app, /GPT-OSS|Qwen3|Wan2\.1|Z-Image|ElevenLabs|ChatGPT/);
   assert.match(app, /<h2>Sonaris 0\.1<\/h2>/);
   assert.match(app, /UNAVAILABLE — music generation is not wired/);
+  assert.match(app, /vono-0-2-line/);
   assert.match(app, /brandedConfig=\{status\?\.brandedModels\}/);
   assert.match(app, /Missing config — Afraz steps/);
   assert.doesNotMatch(app, /Formian 3D|Animatus2\.1|Chordex|Auricle/);
