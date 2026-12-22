@@ -5,6 +5,8 @@
 // are refused (use Vercel) instead of silently dropping server code.
 import { planDeploy, deployArtifacts } from './dextramDeploy.mjs';
 
+export const AXLION_PLACEHOLDER_HTML = '<!doctype html><title>My site</title><h1>Hello from Axlion</h1>';
+
 export const CLOUDFLARE_PAGES_LIMITS = {
   maxFiles: 100, maxTotalBytes: 8 * 1024 * 1024, maxFileBytes: 2 * 1024 * 1024,
   note: 'Free plan: 100 projects, 500 builds/mo, unlimited static requests, https://<name>.pages.dev.',
@@ -24,10 +26,20 @@ export function planCloudflarePagesWebsite({ name, files, html, approved } = {})
     if (f.content.length > CLOUDFLARE_PAGES_LIMITS.maxFileBytes) errors.push(`${f.path} too large (cap 2 MiB/file in Axlion publish).`);
     if (/(^|\/)(_worker\.js|functions\/)/.test(f.path)) errors.push(`${f.path}: Pages Functions/worker code is not published by this static route — refused, not dropped.`);
   }
+  // Regression guard (2026-12-21): Ironits publish box used to ship this
+  // exact placeholder because generated HTML never loaded into it.
+  if (list.some(f => f.path === 'index.html' && f.content.trim() === AXLION_PLACEHOLDER_HTML)) {
+    errors.push('That is the Axlion placeholder page, not a generated website — run Ironits/Dextram or paste real HTML first. Nothing was published.');
+  }
   const plan = planDeploy({ name, files: list, target: 'cloudflare-pages', approved });
   if (plan.validation?.hasBackend) errors.push('Backend/secret code detected — Cloudflare Pages static website route refuses it; use Vercel for backend apps.');
   if (errors.length) return { ...plan, status: 'invalid', errors: [...(plan.errors||[]), ...errors], action: null, files: list };
-  return { ...plan, files: list, freeNote: CLOUDFLARE_PAGES_LIMITS.note };
+  const index = list.find(f => f.path === 'index.html');
+  const title = index?.content.match(/<title>([^<]{1,60})<\/title>/i)?.[1]?.trim();
+  const approvalQuestion = plan.approvalQuestion
+    ? `${plan.approvalQuestion} Publishing index.html (${index?.content.length ?? 0} bytes${title ? `, title "${title}"` : ''}).`
+    : plan.approvalQuestion;
+  return { ...plan, approvalQuestion, files: list, freeNote: CLOUDFLARE_PAGES_LIMITS.note };
 }
 
 /** Manifest for Direct Upload: { "/path": hash32 }. _headers/_redirects

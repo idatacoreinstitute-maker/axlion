@@ -23,6 +23,7 @@ import {
   type ClusterSlotResult,
 } from '../shared/clusterOrchestration.mjs';
 import { planCloudflarePagesWebsite } from '../shared/cloudflarePages.mjs';
+import { extractWebsiteHtml, websiteNameFromHtml } from '../shared/dextramPublish.mjs';
 import { planLightningComputerLane } from '../shared/lightningRestart.mjs';
 
 interface ChatResponse {
@@ -63,7 +64,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
   const [groloAsk, setGroloAsk] = useState('');
   const [groloNote, setGroloNote] = useState('');
   const [siteName, setSiteName] = useState('');
-  const [siteHtml, setSiteHtml] = useState('<!doctype html><title>My site</title><h1>Hello from Axlion</h1>');
+  const [siteHtml, setSiteHtml] = useState('');
   const [siteAsk, setSiteAsk] = useState('');
   const [siteNote, setSiteNote] = useState('');
   const [siteBusy, setSiteBusy] = useState(false);
@@ -131,6 +132,21 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
         setRunNote(`Stopped. ${out.callsMade} call${out.callsMade === 1 ? '' : 's'} finished before the stop; nothing else was started.`);
       } else if (out.final) {
         setFinalText(out.final.text);
+        // Load the GENERATED site into the publish box (bug 2026-12-21:
+        // box kept its placeholder, so publish shipped "Hello from
+        // Axlion"). Final answer first, else largest HTML in any slot.
+        const generated = [out.final.text, ...out.results.map((r) => r.output)]
+          .map((t) => extractWebsiteHtml(t))
+          .filter((h): h is string => Boolean(h))
+          .sort((a, b) => b.length - a.length)[0];
+        if (generated) {
+          setSiteHtml(generated);
+          setSiteName((prev) => prev || websiteNameFromHtml(generated));
+          setSiteAsk('');
+          setSiteNote(`Generated website loaded into the publish box (${generated.length} bytes). Review it, then Publish website…`);
+        } else {
+          setSiteNote('No complete HTML website in the Ironits result yet — ask for one self-contained HTML page, or paste HTML below.');
+        }
         setRunNote(
           `Done: ${out.callsMade} real call${out.callsMade === 1 ? '' : 's'}. ` +
             (out.final.source === 'final-slot'
@@ -348,7 +364,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
           <strong>Cloudflare Pages website</strong>
           <span className="muted small">Real free website on pages.dev with HTTPS. Approval first, nothing publishes without it.</span>
           <input value={siteName} onChange={(e) => setSiteName(e.target.value)} placeholder="Site name (becomes name.pages.dev)" aria-label="Site name" />
-          <textarea value={siteHtml} onChange={(e) => setSiteHtml(e.target.value)} rows={4} aria-label="Site HTML" />
+          <textarea value={siteHtml} onChange={(e) => setSiteHtml(e.target.value)} rows={4} aria-label="Site HTML" placeholder="Generated HTML loads here after an Ironits website run — or paste HTML" />
           {!siteAsk
             ? <button className="ghost-button" disabled={siteBusy} onClick={askSite}>Publish website…</button>
             : <><p className="honest-note">{siteAsk}</p>
