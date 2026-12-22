@@ -284,6 +284,7 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
         '            audio_model = audio_model or "Real internet animal/ambience only (no dialogue)"',
     },
     {
+      optional: true,
       // Macher preview: proof stage at 416x240; refine/final exact gate.
       name: 'proof stage size',
       pattern: /_run_one_stage\(832, 480, 17, "proof", 42\)/,
@@ -291,12 +292,14 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
       replace: '_run_one_stage(GROLO_PROOF_WIDTH, GROLO_PROOF_HEIGHT, 17, "proof", 42)',
     },
     {
+      optional: true,
       name: 'proof delivered size',
       pattern: /gen_w, gen_h, gen_frames = 832, 480, 17/g,
       already: /gen_w, gen_h, gen_frames = GROLO_PROOF_WIDTH, GROLO_PROOF_HEIGHT, 17/,
       replace: 'gen_w, gen_h, gen_frames = GROLO_PROOF_WIDTH, GROLO_PROOF_HEIGHT, 17',
     },
     {
+      optional: true,
       // Preview post: stay 416x240 and add visible grain. Refine/final
       // keep the exact 720x480 lanczos+unsharp finish, unchanged.
       name: 'postprocess filter (240p grain vs exact finish)',
@@ -323,7 +326,7 @@ export function transformNotebook(notebook, params, dialogueAudioBase64 = '') {
         break;
       }
     }
-    if (!applied) missing.push(t.name);
+    if (!applied && !t.optional) missing.push(t.name);
   }
   if (missing.length) {
     throw new Error(
