@@ -5,7 +5,7 @@
 // when a real trained adapter + real samples exist.
 import { VONO_ADAPTER } from './vono.mjs';
 
-export const VONO_VOICE_STATUSES = ['ready', 'training', 'needs-sample', 'reference-received'];
+export const VONO_VOICE_STATUSES = ['ready', 'training', 'needs-sample', 'reference-received', 'sample-ready'];
 
 export const AFRAZ_RECORDING_SCRIPT = [
   'Hi, I am Afraz, and this is my voice for Axlion.',
@@ -49,16 +49,16 @@ export const VONO_VOICES = [
     id: 'afraz',
     label: "Afraz's voice",
     kind: 'personal',
-    status: 'reference-received',
+    status: 'sample-ready',
     isDefault: false,
     source: 'Your own recorded sample',
     consent: 'self-only',
     adapterSha256: null,
     samples: [],
-    note: 'Reference received (3.6s singing clip, private, not in repo). ' +
-      'Enough for a zero-shot test when a runner connects; training ' +
-      'needs a longer clean speech sample reading the script (1-3 min). ' +
-      'Delete any time by asking.',
+    note: 'Sample ready: 71.8s clean speech paragraph received ' +
+      '(private, not in repo) plus a 3.6s singing reference. Ready for ' +
+      'zero-shot test and training start when a GPU runner connects, ' +
+      'after your approval. Delete any time by asking.',
   },
   {
     id: 'narrator',

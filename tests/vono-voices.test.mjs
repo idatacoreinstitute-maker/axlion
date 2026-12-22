@@ -13,9 +13,9 @@ test('registry: Phase E default ready, others honest needs-sample, no fake sampl
     assert.ok(existsSync(new URL(`../public${s.url}`, import.meta.url)), s.url);
   }
   const afraz = VONO_VOICES.find((v) => v.id === 'afraz');
-  assert.equal(afraz.status, 'reference-received');
+  assert.equal(afraz.status, 'sample-ready');
   assert.match(afraz.note, /zero-shot/);
-  assert.match(afraz.note, /1-3 min/);
+  assert.match(afraz.note, /71\.8s/);
   assert.equal(afraz.consent, 'self-only');
   for (const v of VONO_VOICES.filter((x) => x.status !== 'ready')) {
     assert.deepEqual(v.samples, [], `${v.id} must not fake samples`);

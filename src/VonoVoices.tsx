@@ -37,6 +37,7 @@ const STATUS_LABEL: Record<string, string> = {
   training: 'Training',
   'needs-sample': 'Needs sample',
   'reference-received': 'Reference received',
+  'sample-ready': 'Sample ready',
 };
 
 export default function VonoVoices({ playSample }: { playSample: (n: number) => void }) {
