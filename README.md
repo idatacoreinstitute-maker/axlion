@@ -119,7 +119,8 @@ variables**, then redeploy.
    | `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | Optional free fallback 2 (Workers AI, 10k Neurons/day) |
    | `OPENROUTER_API_KEY` | Optional free fallback 3 (:free models, 50 req/day) |
    | `SAMBANOVA_API_KEY` | Optional free fallback 4 (20 req/day/model) |
-   | `MISTRAL_API_KEY` / `CEREBRAS_API_KEY` | Optional fallback 5/6, only if a key exists (Mistral phone-gated, Cerebras trial needs payment method) |
+   | `NVIDIA_API_KEY` | Optional fallback 5 (NVIDIA NIM, up to ~40 RPM, no card but SMS phone verify at signup; trial/eval terms only, not production) |
+   | `MISTRAL_API_KEY` / `CEREBRAS_API_KEY` | Optional fallback 6/7, only if a key exists (Mistral phone-gated, Cerebras trial needs payment method) |
    | `ELEVENLABS_API_KEY` | Character voice, spoken replies |
    | `KAGGLE_API_TOKEN` | Grolo notebook runs (or `KAGGLE_USERNAME` + `KAGGLE_KEY` instead) |
    | `ADDY_API_KEY` | Alta signup aliases (addy.io API token) |
@@ -133,7 +134,7 @@ status → chat (Groq) → voice (ElevenLabs) → Grolo 5s job with dialogue.
 
 - Multi-provider fallback: Groq primary; on 429/quota/5xx/auth failure
   the chain falls to Gemini, Cloudflare Workers AI, OpenRouter free,
-  SambaNova, Mistral, Cerebras (only providers with env keys set).
+  SambaNova, NVIDIA NIM (trial), Mistral, Cerebras (only providers with env keys set).
   Replies label the real provider in the UI. Model override per
   provider: `AXLION_<PROVIDER>_MODEL` env var. **At least one alt key
   must be pasted for fallback to exist** — with Groq alone, quota-out

@@ -350,3 +350,57 @@ test('sambanova exact endpoint/model/auth', async () => {
   assert.deepEqual(catalog.find((c) => c.id === 'cloudflare').missingEnv,
     ['CLOUDFLARE_WORKERS_AI_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']);
 });
+
+test('nvidia nim exact endpoint/model/auth, after sambanova, skipped without key', async () => {
+  // Env-keyed skip: no NVIDIA_API_KEY = not in chain/catalog configured.
+  assert.deepEqual(configuredProviders({ GROQ_API_KEY: 'x' }).map((p) => p.id), ['groq']);
+  const catalog = providerCatalog({ GROQ_API_KEY: 'x' });
+  const ids = catalog.map((c) => c.id);
+  assert.ok(ids.indexOf('nvidia') > ids.indexOf('sambanova'));
+  assert.ok(ids.indexOf('nvidia') < ids.indexOf('mistral'));
+  assert.deepEqual(catalog.find((c) => c.id === 'nvidia').missingEnv, ['NVIDIA_API_KEY']);
+  assert.match(catalog.find((c) => c.id === 'nvidia').label, /trial/i);
+
+  const seen = [];
+  const out = await runProviderChain({
+    env: { GROQ_API_KEY: 'x', SAMBANOVA_API_KEY: 'sn', NVIDIA_API_KEY: 'nvapi-testkey123' },
+    fetchImpl: async (url, init) => {
+      seen.push([url, init.method, init.headers.authorization, JSON.parse(init.body).model]);
+      return url.includes('nvidia.com') ? ok('nim hi') : err(429, 'quota');
+    },
+    buildBody: body,
+  });
+  assert.equal(out.provider, 'nvidia');
+  assert.equal(out.providerLabel, 'NVIDIA NIM (trial)');
+  assert.deepEqual(seen.at(-1), [
+    'https://integrate.api.nvidia.com/v1/chat/completions',
+    'POST', 'Bearer nvapi-testkey123', 'meta/llama-3.3-70b-instruct',
+  ]);
+  // SambaNova was tried before NVIDIA.
+  assert.ok(seen.some(([u]) => u.includes('sambanova.ai')));
+});
+
+test('nvidia 403 names key fix, 429 names trial rate limit, nvapi sanitized', async () => {
+  await assert.rejects(
+    runProviderChain({
+      env: { NVIDIA_API_KEY: 'nvapi-secretsecret' },
+      fetchImpl: async () => err(403, 'forbidden nvapi-secretsecret'),
+      buildBody: body,
+    }),
+    (e) => {
+      assert.match(e.message, /NVIDIA NIM \(trial\).*\(403\)/);
+      assert.match(e.message, /Check NVIDIA_API_KEY in Vercel Production/);
+      assert.match(e.message, /trial\/eval terms, SMS phone verify/);
+      assert.doesNotMatch(e.message, /nvapi-secretsecret/);
+      return true;
+    },
+  );
+  await assert.rejects(
+    runProviderChain({
+      env: { NVIDIA_API_KEY: 'k', MISTRAL_API_KEY: 'm' },
+      fetchImpl: async (url) => (url.includes('nvidia.com') ? err(429, 'slow down') : err(500, 'down')),
+      buildBody: body,
+    }),
+    /NVIDIA NIM trial rate limit \(~40 RPM\) hit/,
+  );
+});

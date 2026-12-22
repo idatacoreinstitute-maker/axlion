@@ -147,6 +147,7 @@ export interface SecretStatus {
   CLOUDFLARE_ACCOUNT_ID?: boolean;
   OPENROUTER_API_KEY?: boolean;
   SAMBANOVA_API_KEY?: boolean;
+  NVIDIA_API_KEY?: boolean;
   MISTRAL_API_KEY?: boolean;
   CEREBRAS_API_KEY?: boolean;
   ELEVENLABS_API_KEY: boolean;

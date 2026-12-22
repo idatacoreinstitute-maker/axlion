@@ -70,7 +70,7 @@ async function altProvidersQuota(env) {
     ? `unknown usage — fallback ready: ${alts.map((p) => p.label).join(' → ')} (usage unknown — no usage API read)`
     : 'unknown — NOT configured: Groq quota-out means chat stops until a free alt key is pasted';
   if (!e.configured) {
-    e.missingEnv = ['GEMINI_API_KEY (or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY)'];
+    e.missingEnv = ['GEMINI_API_KEY (or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY, or NVIDIA_API_KEY)'];
     e.afrazStep = 'Afraz step: paste GEMINI_API_KEY (Google AI Studio, no card) in Vercel Production env, then redeploy.';
   }
   return e;

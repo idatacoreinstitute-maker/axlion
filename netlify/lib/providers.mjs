@@ -13,9 +13,11 @@
 //   2. Cloudflare Workers AI — 10,000 Neurons/day, no card, gpt-oss.
 //   3. OpenRouter :free — 20 RPM, 50 req/day without a purchase.
 //   4. SambaNova — 20 req/day/model, no card, preview models.
-//   5. Mistral — free tier disputed/phone-gated Dec 2026; tried only
+//   5. NVIDIA NIM — up to ~40 RPM, no card, but trial/eval terms
+//      only (not production); key signup needs SMS phone verify.
+//   6. Mistral — free tier disputed/phone-gated Dec 2026; tried only
 //      if a key is set. Free data may train Mistral models.
-//   6. Cerebras — no permanent free tier Dec 2026 ($5 trial needs a
+//   7. Cerebras — no permanent free tier Dec 2026 ($5 trial needs a
 //      verified payment method); tried only if a key is set.
 // GitHub Models retired 2026-07-30 — deliberately not included.
 
@@ -98,6 +100,17 @@ const PROVIDERS = [
       'qwen/qwen3.8-27b': 'gpt-oss-120b',
       'openai/gpt-oss-120b': 'gpt-oss-120b',
       'openai/gpt-oss-20b': 'gemma-4-31B-it',
+    },
+  },
+  {
+    id: 'nvidia',
+    label: 'NVIDIA NIM (trial)',
+    envKey: 'NVIDIA_API_KEY',
+    baseUrl: () => 'https://integrate.api.nvidia.com/v1',
+    models: {
+      'qwen/qwen3.8-27b': 'meta/llama-3.3-70b-instruct',
+      'openai/gpt-oss-120b': 'meta/llama-3.3-70b-instruct',
+      'openai/gpt-oss-20b': 'meta/llama-3.1-8b-instruct',
     },
   },
   {
@@ -184,7 +197,7 @@ export function sanitizeProviderError(detail) {
   return String(detail ?? '')
     .replace(/organization\s+`[^`]+`/gi, 'the organization')
     .replace(/\borg_[a-z0-9]+\b/gi, 'the organization')
-    .replace(/\b(sk|gsk|AIza)[-_A-Za-z0-9]{8,}\b/g, '[key]')
+    .replace(/\b(sk|gsk|nvapi|AIza)[-_A-Za-z0-9]{8,}\b/g, '[key]')
     .replace(/Bearer\s+\S+/gi, 'Bearer [key]')
     .slice(0, 400);
 }
@@ -386,7 +399,11 @@ export async function runProviderChain({
             ? ' Token likely lacks Workers AI permission (Pages: Edit alone is not enough): add Account > Workers AI > Read, or paste a dedicated CLOUDFLARE_WORKERS_AI_TOKEN in Vercel Production, then redeploy.'
             : provider.id === 'sambanova' && (res.status === 401 || res.status === 403)
               ? ' Check SAMBANOVA_API_KEY in Vercel Production (free tier, never link payment).'
-              : '';
+              : provider.id === 'nvidia' && (res.status === 401 || res.status === 403)
+                ? ' Check NVIDIA_API_KEY in Vercel Production (nvapi- key from build.nvidia.com; trial/eval terms, SMS phone verify at signup, no card).'
+                : provider.id === 'nvidia' && res.status === 429
+                  ? ' NVIDIA NIM trial rate limit (~40 RPM) hit; chain falls through to the next provider.'
+                  : '';
           attempts.push(
             formatAttempt?.(provider.id, model, res.status, detail) ??
               `${provider.label} ${model} (${res.status}): ${detail}${hint}`,
@@ -429,7 +446,7 @@ export async function runProviderChain({
       ' No alt provider key is set, so there was nothing to fall back to. '
       + 'Afraz step: paste one free fallback key in Vercel Production env, then redeploy — '
       + 'GEMINI_API_KEY (first choice), or CLOUDFLARE_WORKERS_AI_TOKEN + CLOUDFLARE_ACCOUNT_ID, '
-      + 'or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY.'),
+      + 'or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY, or NVIDIA_API_KEY.'),
   );
   err.attempts = attempts;
   err.noAltProvider = !altConfigured;

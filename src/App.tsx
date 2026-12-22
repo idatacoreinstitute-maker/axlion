@@ -3859,6 +3859,7 @@ export default function App() {
                 {secretBadge(status?.secrets.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID')}
                 {secretBadge(status?.secrets.OPENROUTER_API_KEY, 'OPENROUTER_API_KEY')}
                 {secretBadge(status?.secrets.SAMBANOVA_API_KEY, 'SAMBANOVA_API_KEY')}
+                {secretBadge(status?.secrets.NVIDIA_API_KEY, 'NVIDIA_API_KEY (trial/eval only)')}
                 {secretBadge(status?.secrets.ELEVENLABS_API_KEY, 'ELEVENLABS_API_KEY')}
                 {secretBadge(status?.secrets.KAGGLE_API_TOKEN, 'KAGGLE_API_TOKEN')}
                 {secretBadge(status?.secrets.KAGGLE_USERNAME, 'KAGGLE_USERNAME')}

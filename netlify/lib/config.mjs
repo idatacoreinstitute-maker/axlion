@@ -83,10 +83,10 @@ export function configStatus(env = process.env) {
     group('ai-fallback', 'Backup chat routes',
       c.aiProviders.some((p) => p.id !== 'groq'),
       c.aiProviders.some((p) => p.id !== 'groq') ? []
-        : ['GEMINI_API_KEY (or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY)'],
+        : ['GEMINI_API_KEY (or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY, or NVIDIA_API_KEY)'],
       'Afraz step: paste ONE free fallback key in Vercel Production env, then redeploy. '
       + 'First choice GEMINI_API_KEY (no card). Alternatives: '
-      + 'CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, OPENROUTER_API_KEY, SAMBANOVA_API_KEY. '
+      + 'CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, OPENROUTER_API_KEY, SAMBANOVA_API_KEY, NVIDIA_API_KEY. '
       + 'Until one is set, the primary route running out means chat stops — there is nothing to fall back to.',
       { providers: c.aiProviderCatalog }),
     group('elevenlabs', 'External voice (not Vono)', Boolean(c.elevenLabsApiKey),
@@ -142,7 +142,7 @@ export function configStatus(env = process.env) {
   };
 }
 
-const anyAiProvider = (c) => (c.aiProviders.length ? [] : ['GROQ_API_KEY (or a free alt key: GEMINI_API_KEY / OPENROUTER_API_KEY / SAMBANOVA_API_KEY)']);
+const anyAiProvider = (c) => (c.aiProviders.length ? [] : ['GROQ_API_KEY (or a free alt key: GEMINI_API_KEY / OPENROUTER_API_KEY / SAMBANOVA_API_KEY / NVIDIA_API_KEY)']);
 const geminiKey = (c) => (c.aiProviders.some((p) => p.id === 'gemini') ? [] : ['GEMINI_API_KEY']);
 const BRAND_REQUIREMENTS = {
   chat: anyAiProvider,
