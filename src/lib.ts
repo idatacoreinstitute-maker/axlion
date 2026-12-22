@@ -141,6 +141,7 @@ export interface SecretStatus {
   GROQ_API_KEY: boolean;
   GEMINI_API_KEY?: boolean;
   CLOUDFLARE_API_TOKEN?: boolean;
+  CLOUDFLARE_WORKERS_AI_TOKEN?: boolean;
   CLOUDFLARE_ACCOUNT_ID?: boolean;
   OPENROUTER_API_KEY?: boolean;
   SAMBANOVA_API_KEY?: boolean;

@@ -3849,7 +3849,8 @@ export default function App() {
               <div className="badge-row">
                 {secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY')}
                 {secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY')}
-                {secretBadge(status?.secrets.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN')}
+                {secretBadge(status?.secrets.CLOUDFLARE_WORKERS_AI_TOKEN, 'CLOUDFLARE_WORKERS_AI_TOKEN')}
+                {secretBadge(status?.secrets.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID')}
                 {secretBadge(status?.secrets.OPENROUTER_API_KEY, 'OPENROUTER_API_KEY')}
                 {secretBadge(status?.secrets.SAMBANOVA_API_KEY, 'SAMBANOVA_API_KEY')}
                 {secretBadge(status?.secrets.ELEVENLABS_API_KEY, 'ELEVENLABS_API_KEY')}

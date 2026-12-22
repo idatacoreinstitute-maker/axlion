@@ -60,7 +60,12 @@ const PROVIDERS = [
   {
     id: 'cloudflare',
     label: 'Cloudflare Workers AI',
-    envKey: 'CLOUDFLARE_API_TOKEN',
+    // Dedicated Workers AI token preferred: the Pages token Afraz made
+    // has only Cloudflare Pages: Edit, which Workers AI rejects
+    // (needs Account > Workers AI > Read). Fall back to the shared
+    // token so adding that permission to it also works.
+    envKey: 'CLOUDFLARE_WORKERS_AI_TOKEN',
+    envKeyFallback: 'CLOUDFLARE_API_TOKEN',
     alsoNeeds: 'CLOUDFLARE_ACCOUNT_ID',
     baseUrl: (env) =>
       `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/ai/v1`,
@@ -119,17 +124,21 @@ const PROVIDERS = [
   },
 ];
 
-export const PROVIDER_ENV_NAMES = PROVIDERS.flatMap((p) =>
-  p.alsoNeeds ? [p.envKey, p.alsoNeeds] : [p.envKey],
-);
+export const PROVIDER_ENV_NAMES = PROVIDERS.flatMap((p) => [
+  p.envKey,
+  ...(p.envKeyFallback ? [p.envKeyFallback] : []),
+  ...(p.alsoNeeds ? [p.alsoNeeds] : []),
+]);
 
 // Env values pasted into Vercel often carry a trailing newline/space.
 // An untrimmed key makes an invalid Authorization header, fetch throws,
 // and the provider silently never works — so every read is trimmed and
 // a whitespace-only value counts as missing.
 const cleanEnv = (env, name) => String(env?.[name] ?? '').trim();
+const providerKey = (p, env) =>
+  cleanEnv(env, p.envKey) || (p.envKeyFallback ? cleanEnv(env, p.envKeyFallback) : '');
 const providerUsable = (p, env) =>
-  Boolean(cleanEnv(env, p.envKey)) && (!p.alsoNeeds || Boolean(cleanEnv(env, p.alsoNeeds)));
+  Boolean(providerKey(p, env)) && (!p.alsoNeeds || Boolean(cleanEnv(env, p.alsoNeeds)));
 
 /** Providers usable right now (key set), in fallback order. */
 export function configuredProviders(env = process.env) {
@@ -150,8 +159,10 @@ export function providerSecretStatus(env = process.env) {
  */
 export function providerCatalog(env = process.env) {
   return PROVIDERS.map((p, i) => {
-    const missingEnv = [p.envKey, ...(p.alsoNeeds ? [p.alsoNeeds] : [])]
-      .filter((name) => !cleanEnv(env, name));
+    const missingEnv = [
+      ...(providerKey(p, env) ? [] : [p.envKey]),
+      ...(p.alsoNeeds && !cleanEnv(env, p.alsoNeeds) ? [p.alsoNeeds] : []),
+    ];
     return {
       id: p.id, label: p.label, order: i + 1, primary: p.id === 'groq',
       configured: missingEnv.length === 0, missingEnv,
@@ -315,7 +326,7 @@ export async function runProviderChain({
           res = await fetchImpl(`${provider.baseUrl(env)}/chat/completions`, {
             method: 'POST',
             headers: {
-              authorization: `Bearer ${cleanEnv(env, provider.envKey)}`,
+              authorization: `Bearer ${providerKey(provider, env)}`,
               'content-type': 'application/json',
               ...(provider.extraHeaders ?? {}),
             },
@@ -363,9 +374,14 @@ export async function runProviderChain({
             );
             continue;
           }
+          const hint = provider.id === 'cloudflare' && (res.status === 401 || res.status === 403)
+            ? ' Token likely lacks Workers AI permission (Pages: Edit alone is not enough): add Account > Workers AI > Read, or paste a dedicated CLOUDFLARE_WORKERS_AI_TOKEN in Vercel Production, then redeploy.'
+            : provider.id === 'sambanova' && (res.status === 401 || res.status === 403)
+              ? ' Check SAMBANOVA_API_KEY in Vercel Production (free tier, never link payment).'
+              : '';
           attempts.push(
             formatAttempt?.(provider.id, model, res.status, detail) ??
-              `${provider.label} ${model} (${res.status}): ${detail}`,
+              `${provider.label} ${model} (${res.status}): ${detail}${hint}`,
           );
           if (onAttemptError) onAttemptError(provider.id, model, res.status, detail);
           // A rejected key fails identically on every model of this
@@ -400,7 +416,7 @@ export async function runProviderChain({
     + (altConfigured ? '' :
       ' No alt provider key is set, so there was nothing to fall back to. '
       + 'Afraz step: paste one free fallback key in Vercel Production env, then redeploy — '
-      + 'GEMINI_API_KEY (first choice), or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, '
+      + 'GEMINI_API_KEY (first choice), or CLOUDFLARE_WORKERS_AI_TOKEN + CLOUDFLARE_ACCOUNT_ID, '
       + 'or OPENROUTER_API_KEY, or SAMBANOVA_API_KEY.'),
   );
   err.attempts = attempts;

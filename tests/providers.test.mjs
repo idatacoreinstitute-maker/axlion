@@ -295,3 +295,58 @@ test('exactModelOnly: pinned brain answers alone, no fallback model swaps in', a
     (e) => e.noProvider === true,
   );
 });
+
+test('cloudflare workers ai exact endpoint/model, dedicated token preferred', async () => {
+  const seen = [];
+  const out = await runProviderChain({
+    env: { GROQ_API_KEY: 'x', CLOUDFLARE_API_TOKEN: 'pages-only', CLOUDFLARE_WORKERS_AI_TOKEN: 'ai-tok', CLOUDFLARE_ACCOUNT_ID: 'acct123' },
+    fetchImpl: async (url, init) => {
+      seen.push([url, init.method, init.headers.authorization, JSON.parse(init.body).model]);
+      return url.includes('groq.com') ? err(429, 'quota') : ok('cf hi');
+    },
+    buildBody: body,
+  });
+  assert.equal(out.provider, 'cloudflare');
+  assert.deepEqual(seen.at(-1), [
+    'https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1/chat/completions',
+    'POST', 'Bearer ai-tok', '@cf/openai/gpt-oss-120b',
+  ]);
+});
+
+test('cloudflare falls back to shared token; 403 names Workers AI permission', async () => {
+  const seen = [];
+  await assert.rejects(
+    runProviderChain({
+      env: { GROQ_API_KEY: 'x', CLOUDFLARE_API_TOKEN: 'pages-only', CLOUDFLARE_ACCOUNT_ID: 'acct' },
+      fetchImpl: async (url, init) => {
+        seen.push(init.headers.authorization);
+        return url.includes('groq.com') ? err(429, 'quota') : err(403, 'unauthorized');
+      },
+      buildBody: body,
+    }),
+    /Workers AI permission.*CLOUDFLARE_WORKERS_AI_TOKEN/,
+  );
+  assert.ok(seen.includes('Bearer pages-only'));
+});
+
+test('sambanova exact endpoint/model/auth', async () => {
+  const seen = [];
+  const out = await runProviderChain({
+    env: { GROQ_API_KEY: 'x', SAMBANOVA_API_KEY: 'sn-key' },
+    fetchImpl: async (url, init) => {
+      seen.push([url, init.method, init.headers.authorization, JSON.parse(init.body).model]);
+      return url.includes('groq.com') ? err(429, 'quota') : ok('sn hi');
+    },
+    requestedModel: 'openai/gpt-oss-20b',
+    buildBody: body,
+  });
+  assert.equal(out.provider, 'sambanova');
+  assert.deepEqual(seen.at(-1), [
+    'https://api.sambanova.ai/v1/chat/completions',
+    'POST', 'Bearer sn-key', 'gemma-4-31B-it',
+  ]);
+  const catalog = providerCatalog({ GROQ_API_KEY: 'x' });
+  assert.deepEqual(catalog.find((c) => c.id === 'sambanova').missingEnv, ['SAMBANOVA_API_KEY']);
+  assert.deepEqual(catalog.find((c) => c.id === 'cloudflare').missingEnv,
+    ['CLOUDFLARE_WORKERS_AI_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']);
+});
