@@ -97,6 +97,7 @@ import {
 } from './deeplink';
 import { defaultClusterSlots } from '../shared/clusterOrchestration.mjs';
 import ModelPicker from './ModelPicker';
+import VonoVoices from './VonoVoices';
 import { STILLMIN_SIZES, validateStillminRequest } from '../shared/stillminValidation.mjs';
 import { estimateMacher2 } from '../shared/macher2.mjs';
 import {
@@ -3187,13 +3188,7 @@ export default function App() {
                 honestly unavailable and never faked. External voice for
                 spoken replies is not Vono.
               </p>
-              {[1, 2, 3].map((n) => (
-                <p key={n} className="muted small">
-                  <button onClick={() => void playVonoSample(n)}>
-                    Play Vono 0.2 sample {n}
-                  </button>
-                </p>
-              ))}
+              <VonoVoices playSample={(n) => void playVonoSample(n)} />
               <label className="field">
                 <span>Line for Vono to say</span>
                 <textarea value={vonoText} onChange={(e) => setVonoText(e.target.value)}
