@@ -84,7 +84,7 @@ test('grolo cell approval gated, 20s cap exact',()=>{
 });
 test('ui wiring: grolo cell, pages cell, conductor, white minimal',()=>{
   const c=read('../src/ClusterOrchestration.tsx'), a=read('../src/App.tsx'), css=read('../src/styles.css');
-  assert.match(c,/Grolo Macher 1\.0|CLUSTER_GROLO_CELL/); assert.match(c,/Cloudflare Pages website/);
+  assert.match(c,/Grolo Macher 1\.0|CLUSTER_GROLO_CELL/); assert.match(c,/Ironits website/); assert.doesNotMatch(c,/<strong>Cloudflare/);
   assert.match(c,/Approve — publish free/); assert.match(c,/Conductor — final answer/);
   assert.match(a,/onQueueGrolo=/); assert.match(css,/\.cluster-orchestration \{ background: #fff/);
   assert.match(read('../api/[name].mjs'),/'cloudflare-pages': cloudflarePages/);

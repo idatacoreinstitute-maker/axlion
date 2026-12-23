@@ -4594,7 +4594,7 @@ export default function App() {
                                     onClick={() => {
                                       const plan = planDextramPublish({ name: siteName, html: m.dextramPublish!.html });
                                       if (plan.status === 'invalid') setPub({ note: plan.errors?.join(' ') });
-                                      else setPub({ ask: `${plan.approvalQuestion} Free pages.dev website, real HTTPS. Same Cloudflare route as Ironits.`, note: undefined });
+                                      else setPub({ ask: `${plan.approvalQuestion} Free pages.dev website, real HTTPS. Same free publish route as Ironits.`, note: undefined });
                                     }}>
                                     Publish website…
                                   </button>

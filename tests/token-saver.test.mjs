@@ -139,5 +139,5 @@ test('wiring: chat uses token-saver + cloudflare-first dextram; App publish butt
   assert.match(app, /Publish website…/);
   assert.match(app, /Approve — publish free/);
   assert.match(app, /callFunction<[^>]+>\('cloudflare-pages'/);
-  assert.match(app, /Same Cloudflare route as Ironits/);
+  assert.match(app, /Same free publish route as Ironits/);
 });

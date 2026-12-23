@@ -328,7 +328,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
                     {(result?.actualModel || result?.elapsedMs != null) && (
                       <p className="muted small">
                         {result.actualModel &&
-                          (result.fallback ? 'Answered · backup route' : 'Answered')}
+                          `Answered · ${result.actualModel}${result.fallback ? ' · backup route' : ''}`}
                         {result.elapsedMs != null &&
                           ` · ${(result.elapsedMs / 1000).toFixed(1)}s`}
                       </p>
@@ -361,7 +361,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
           {groloNote && <p className="muted small">{groloNote}</p>}
         </article>
         <article className="cluster-cell">
-          <strong>Cloudflare Pages website</strong>
+          <strong>Ironits website</strong>
           <span className="muted small">Real free website on pages.dev with HTTPS. Approval first, nothing publishes without it.</span>
           <input value={siteName} onChange={(e) => setSiteName(e.target.value)} placeholder="Site name (becomes name.pages.dev)" aria-label="Site name" />
           <textarea value={siteHtml} onChange={(e) => setSiteHtml(e.target.value)} rows={4} aria-label="Site HTML" placeholder="Generated HTML loads here after an Ironits website run — or paste HTML" />

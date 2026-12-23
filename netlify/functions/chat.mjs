@@ -9,7 +9,7 @@ import { runProviderChain, CHAT_MODELS } from '../lib/providers.mjs';
 import { ANIMATUS_DETAIL_RULES, ANIMATUS_MAX_TOKENS, ANIMATUS_SYSTEM_PROMPT, ANIMATUS_TEMPERATURE } from '../../shared/animatusPrompt.mjs';
 import { runVexeno, stripReasoningLeak, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
-import { sanitizeProviderLabel, sanitizeProviderText, sanitizeSteps } from '../../shared/providerLabel.mjs';
+import { brandedModelLabel, sanitizeProviderLabel, sanitizeProviderText, sanitizeSteps } from '../../shared/providerLabel.mjs';
 const cleanAttempts=(a)=>(Array.isArray(a)?a.map((x)=>sanitizeProviderText(x)):[]);
 import { AnswerCache, cacheableQuestion, compactHistory, maxTokensFor, reasoningEffortFor, routeModel } from '../../shared/tokenSaver.mjs';
 
@@ -734,8 +734,7 @@ async function handleNeois(event, body, model) {
       if (callType !== 'blueprint' && callType !== 'spec' && callType !== 'animatus') message.content = cleanAssistantText(message.content);
     }
     return json(200, {
-      model: out.model,
-      provider: out.provider,
+      model: brandedModelLabel(out.model),
       fallback: out.fallback === true,
       message,
       attempts: cleanAttempts(out.attempts),
@@ -871,7 +870,7 @@ async function handleVexeno(event, body) {
     });
     const content = cleanAssistantText(stripReasoningLeak(out.degraded ? `${out.text}\n\n${out.degraded}` : out.text));
     return json(200, {
-      model: out.model,
+      model: brandedModelLabel(out.model),
       providerLabel: sanitizeProviderLabel(out.providerLabel) ?? '',
       message: { role: 'assistant', content },
       mode: 'vexeno',
@@ -881,7 +880,7 @@ async function handleVexeno(event, body) {
       },
     });
   } catch (err) {
-    return json(err.noProvider ? 503 : 502, { error: sanitizeProviderText(err.message), attempts: err.attempts ?? [] });
+    return json(err.noProvider ? 503 : 502, { error: sanitizeProviderText(err.message), attempts: cleanAttempts(err.attempts) });
   }
 }
 
@@ -907,10 +906,10 @@ async function handleDextram(event, body) {
       return { output: res.message?.content ?? '', actualModel: res.model, providerLabel: res.providerLabel ?? res.provider ?? '' };
     }});
     const content = out.degraded ? `${out.text}\n\n${out.degraded}` : out.text;
-    return json(200, { model: out.model, providerLabel: sanitizeProviderLabel(out.providerLabel) ?? '',
+    return json(200, { model: brandedModelLabel(out.model), providerLabel: sanitizeProviderLabel(out.providerLabel) ?? '',
       message: { role: 'assistant', content }, mode: 'dextram',
       dextram: { tier: out.tier, label: out.label, strategy: out.strategy, callsMade: out.callsMade, degraded: out.degraded, steps: sanitizeSteps(out.steps) } });
-  } catch (err) { return json(err.noProvider ? 503 : 502, { error: sanitizeProviderText(err.message), attempts: err.attempts ?? [] }); }
+  } catch (err) { return json(err.noProvider ? 503 : 502, { error: sanitizeProviderText(err.message), attempts: cleanAttempts(err.attempts) }); }
 }
 
 export async function handler(event) {
@@ -931,7 +930,7 @@ export async function handler(event) {
   const allowedModels = (body.mode === undefined || body.mode === 'chat') ? CHAT_MODELS : GROQ_MODELS;
   if (body.mode !== 'n4m' && !allowedModels.includes(model)) {
     return json(400, {
-      error: `Unknown model "${model}". Allowed models: ${allowedModels.join(', ')}.`,
+error: `Unknown model. Pick a branded Axlion chat model in the picker.`,
     });
   }
   if (body.mode === 'neois') return handleNeois(event, body, model);
@@ -983,7 +982,7 @@ export async function handler(event) {
   if (cacheableQuestion(lastUser, messages)) {
     const hit = answerCache.get(routedModel, lastUser);
     if (hit) {
-      return json(200, { model: routedModel, fallback: false, cached: true,
+      return json(200, { model: brandedModelLabel(routedModel), fallback: false, cached: true,
         message: { role: 'assistant', content: hit }, attempts: [],
         tokenSaver: { summarized: compacted.summarized, savedTokens: compacted.savedTokens } });
     }
@@ -1015,8 +1014,7 @@ export async function handler(event) {
       answerCache.set(routedModel, lastUser, message.content);
     }
     return json(200, {
-      model: out.model,
-      provider: out.provider,
+      model: brandedModelLabel(out.model),
       providerLabel: sanitizeProviderLabel(out.providerLabel) ?? '',
       fallback: out.fallback,
       message,

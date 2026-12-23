@@ -194,6 +194,6 @@ test('Ironits (internal cluster view) wires the text bar above the node cards', 
   assert.doesNotMatch(app + component, /Model Cluster/);
   assert.match(component, /3 rows × 5 slots/);
   assert.match(component, /mode: 'neois'/);
-  assert.match(component, /Answered · backup route/);
+  assert.match(component, /Answered · \$\{result\.actualModel\}/);
   assert.match(styles, /\.cluster-grid \{[^}]*repeat\(5,/);
 });

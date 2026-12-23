@@ -5,6 +5,19 @@ const RAW = /\b(groq|gemini|openrouter|nvidia(?:\s+nim)?|cloudflare(?:\s+workers
 const ENV_NAME = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?:_KEY|_TOKEN|_URL|_ID)?\b/g;
 const BRANDED = /^(backup route answered|vexeno\b|dextram\b|nemo\b|n4m\b|ironits\b|grolo\b|vono\b|axlion\b|astraos\b)/i;
 
+const BRANDED_MODEL_LABELS = {
+  'qwen/qwen3.8-27b': 'Axlion Dextram 3.2',
+  'openai/gpt-oss-120b': 'Axlion Nemo 3.3',
+  'openai/gpt-oss-20b': 'Axlion Spark 3.1',
+  'gemini-4-hydrogen': 'Axlion Nemo 3.4',
+  'gemini-helium': 'Axlion Nemo 3.5',
+};
+/** Response `model` field: branded label only, never the raw id.
+ * Unknown fallback-route models stay honest, not invented brands. */
+export function brandedModelLabel(model) {
+  return BRANDED_MODEL_LABELS[String(model ?? '')] ?? 'Axlion backup route';
+}
+
 export function sanitizeProviderLabel(label) {
   const s = String(label ?? '').trim();
   if (!s) return undefined;

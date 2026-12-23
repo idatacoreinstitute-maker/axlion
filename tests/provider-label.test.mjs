@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeProviderLabel, sanitizeProviderText, sanitizeChats, sanitizeSteps } from '../shared/providerLabel.mjs';
+import { brandedModelLabel, sanitizeProviderLabel, sanitizeProviderText, sanitizeChats, sanitizeSteps } from '../shared/providerLabel.mjs';
 
 test('branded labels survive, raw persisted labels become backup route', () => {
   assert.equal(sanitizeProviderLabel('backup route answered'), 'backup route answered');
@@ -32,4 +32,12 @@ test('sanitizeSteps drops raw model/provider fields', () => {
   assert.equal(s.label, 'Draft (Dextram)');
   assert.equal('model' in s, false);
   assert.doesNotMatch(s.error, /gemini/i);
+});
+
+test('brandedModelLabel maps known ids, unknown stays honest backup', () => {
+  assert.equal(brandedModelLabel('qwen/qwen3.8-27b'), 'Axlion Dextram 3.2');
+  assert.equal(brandedModelLabel('openai/gpt-oss-120b'), 'Axlion Nemo 3.3');
+  assert.equal(brandedModelLabel('gemini-helium'), 'Axlion Nemo 3.5');
+  assert.equal(brandedModelLabel('some/fallback-model'), 'Axlion backup route');
+  assert.equal(brandedModelLabel(undefined), 'Axlion backup route');
 });
