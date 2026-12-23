@@ -99,6 +99,13 @@ test('n4m brain: one pinned model internal only, UI shows only n4m', () => {
   // Request builder always pins the one brain, whatever a caller passes.
   assert.equal(buildn4mRequest({ prompt: 'hi' }).model, 'gemini-helium');
   assert.equal(buildn4mRequest({ model: 'openai/gpt-oss-20b', prompt: 'hi' }).model, 'gemini-helium');
+  // Thinking tokens count against the cap: high default effort with
+  // a 900 cap returned empty replies. Low effort + room to answer,
+  // retry minimal + larger cap.
+  assert.equal(buildn4mRequest({ prompt: 'hi' }).reasoning_effort, 'low');
+  assert.ok(buildn4mRequest({ prompt: 'hi' }).max_tokens >= 3000);
+  assert.equal(buildn4mRequest({ prompt: 'hi', retry: true }).reasoning_effort, 'minimal');
+  assert.ok(buildn4mRequest({ prompt: 'hi', retry: true }).max_tokens > buildn4mRequest({ prompt: 'hi' }).max_tokens);
   // Client sends no model and names no brain anywhere in the panel.
   assert.doesNotMatch(panel, /model:/);
   assert.doesNotMatch(panel, /helium|gpt|gemini|nemo|spark|hydrogen/i);
