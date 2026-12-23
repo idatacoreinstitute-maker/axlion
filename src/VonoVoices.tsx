@@ -40,7 +40,7 @@ const STATUS_LABEL: Record<string, string> = {
   'sample-ready': 'Sample ready',
 };
 
-export default function VonoVoices({ playSample }: { playSample: (n: number) => void }) {
+export default function VonoVoices({ playSample }: { playSample: (url: string) => void }) {
   const [selected, setSelected] = useState<string>(() =>
     localStorage.getItem('axlion-vono-voice') || 'vono-0-2');
   const [consent, setConsent] = useState(false);
@@ -120,9 +120,9 @@ export default function VonoVoices({ playSample }: { playSample: (n: number) => 
           {voice.label} cannot speak yet, so lines use {resolved.voice.label} — honestly, no fake voice.
         </p>
       )}
-      {voice.samples.map((s, i) => (
+      {voice.samples.map((s) => (
         <p key={s.id} className="muted small">
-          <button onClick={() => playSample(i + 1)}>Play {s.label}</button>
+          <button onClick={() => playSample(s.url)}>Play {s.label}</button>
         </p>
       ))}
       {voice.status !== 'ready' && (

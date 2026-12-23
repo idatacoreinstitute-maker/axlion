@@ -201,12 +201,12 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.match(app, /Queue Stillmin image/);
   assert.match(app, /<h2>Grolo Vono 0\.2<\/h2>/);
   assert.match(app, /Phase E adapter approved/);
-  assert.match(app, /vono-0-2-line/);
+  assert.match(app, /playVonoSample\(sampleUrl/);
   assert.match(app, /external voice — not Vono/);
   assert.doesNotMatch(app, /GPT-OSS|Qwen3|Wan2\.1|Z-Image|ElevenLabs|ChatGPT/);
   assert.match(app, /<h2>Sonaris 0\.1<\/h2>/);
   assert.match(app, /UNAVAILABLE — music generation is not wired/);
-  assert.match(app, /vono-0-2-line/);
+  assert.match(app, /playVonoSample\(sampleUrl/);
   assert.match(app, /brandedConfig=\{status\?\.brandedModels\}/);
   assert.match(app, /Missing config — Afraz steps/);
   assert.doesNotMatch(app, /Formian 3D|Animatus2\.1|Chordex|Auricle/);

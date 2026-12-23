@@ -32,5 +32,11 @@ export function validateVonoRequest(body) {
   const text = typeof body?.text === 'string' ? body.text.trim() : '';
   if (!text) return { error: 'text is required — what should Vono say?' };
   if (text.length > 1000) return { error: 'text is too long for one Vono line (max 1000 characters).' };
-  return { value: { text, approved: body?.approved === true } };
+  // B plain is target; confident-instruct slurred and was rejected
+  // 2026-12-22 — server refuses it so it cannot sneak back.
+  if (body?.mode && body.mode !== 'plain') {
+    return { error: 'Only plain mode is allowed for Vono (confident-instruct was rejected: slurred).' };
+  }
+  const voiceId = ['vono-0-2', 'afraz'].includes(body?.voiceId) ? body.voiceId : 'vono-0-2';
+  return { value: { text, approved: body?.approved === true, voiceId, mode: 'plain' } };
 }

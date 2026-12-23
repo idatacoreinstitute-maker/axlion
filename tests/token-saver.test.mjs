@@ -33,10 +33,15 @@ test('compactHistory: last 12 verbatim + rolling summary, orphans dropped', () =
 test('caps: easy small, hard larger, spark smallest; thinking low on easy', () => {
   assert.equal(classifyTask('hi'), 'easy');
   assert.equal(classifyTask('build me an app and explain how it works'), 'hard');
-  assert.ok(maxTokensFor({ model: 'openai/gpt-oss-20b', text: 'hi' }) <= 400);
-  assert.ok(maxTokensFor({ model: 'openai/gpt-oss-120b', text: 'hi' }) <= 600);
-  assert.ok(maxTokensFor({ model: 'openai/gpt-oss-120b', text: 'write code to fix this bug and explain why' }) >= 2000);
+  // Thinking headroom (night guard): caps must exceed thinking spend
+  // or replies come back empty like n4m did.
+  assert.ok(maxTokensFor({ model: 'openai/gpt-oss-20b', text: 'hi' }) >= 1000);
+  assert.ok(maxTokensFor({ model: 'openai/gpt-oss-120b', text: 'hi' }) >= 1600);
+  assert.ok(maxTokensFor({ model: 'gemini-helium', text: 'hi' }) >= 1600);
+  assert.ok(maxTokensFor({ model: 'openai/gpt-oss-120b', text: 'write code to fix this bug and explain why' }) >= 3000);
   assert.equal(reasoningEffortFor({ providerModel: '@cf/openai/gpt-oss-120b', text: 'hi' }), 'low');
+  assert.equal(reasoningEffortFor({ providerModel: 'gemini-helium', text: 'hi' }), 'low');
+  assert.equal(reasoningEffortFor({ providerModel: 'gemini-4-hydrogen', text: 'explain why gravity works' }), 'medium');
   assert.equal(reasoningEffortFor({ providerModel: 'qwen/qwen3.8-27b', text: 'hi' }), null);
 });
 

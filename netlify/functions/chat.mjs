@@ -851,7 +851,10 @@ async function handleVexeno(event, body) {
               { role: 'system', content: 'You are Vexeno in Axlion, a decision tier. Plain text, answer first, no markdown emphasis, no parenthetical asides. Output only the final decision: never output thinking, reasoning, analysis, chain-of-thought, or think blocks. Never invent facts, page contents or tool results; say what is unknown.' },
               { role: 'user', content: prompt },
             ],
-            max_tokens: 900,
+            // Thinking headroom: 900 was spent thinking (n4m bug shape).
+            max_tokens: 2400,
+            ...(reasoningEffortFor({ providerModel, text: prompt })
+              ? { reasoning_effort: 'low' } : {}),
             temperature: step.key.startsWith('argue-') ? 0.7 : 0.4,
           }),
           formatAttempt: (providerId, m, status, detail) =>

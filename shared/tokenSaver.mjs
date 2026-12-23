@@ -35,16 +35,22 @@ export function modelTier(model) {
 export function maxTokensFor({ model, text } = {}) {
   const task = classifyTask(text);
   const tier = modelTier(model);
-  if (task === 'easy') return tier === 'spark' ? 400 : 600;
-  if (task === 'hard') return tier === 'spark' ? 1200 : 2000;
-  return tier === 'spark' ? 800 : 1200;
+  // Night guard 2026-12-22: thinking tokens count against max_tokens
+  // (n4m empty-reply bug). Old 400–2000 caps could be spent entirely
+  // thinking on Nemo/Gemini/gpt-oss, returning empty replies that
+  // silently fell back. Caps now carry thinking headroom; low
+  // reasoning effort below keeps actual spend small.
+  if (task === 'easy') return tier === 'spark' ? 1000 : 1600;
+  if (task === 'hard') return tier === 'spark' ? 2200 : 3200;
+  return tier === 'spark' ? 1400 : 2200;
 }
 
-/** Thinking effort for gpt-oss-style models; null = omit the field. */
+/** Thinking effort for thinking models; null = omit the field. */
 export function reasoningEffortFor({ providerModel, text } = {}) {
-  if (!String(providerModel ?? '').includes('gpt-oss')) return null;
+  const m = String(providerModel ?? '');
+  if (!/gpt-oss|gemini|helium|hydrogen/.test(m)) return null;
   const task = classifyTask(text);
-  return task === 'easy' ? 'low' : task === 'hard' ? 'medium' : 'low';
+  return task === 'hard' ? 'medium' : 'low';
 }
 
 /**

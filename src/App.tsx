@@ -1139,9 +1139,9 @@ export default function App() {
     }
   }
 
-  async function playVonoSample(n: number) {
+  async function playVonoSample(sampleUrl: string) {
     try {
-      const b64 = await (await fetch(`/vono/vono-0-2-line${n}.b64.txt`)).text();
+      const b64 = await (await fetch(sampleUrl)).text();
       const bytes = Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
       const audio = new Audio(url);
@@ -1156,10 +1156,10 @@ export default function App() {
     if (!window.confirm('Approve Vono GPU burn for this line?')) return;
     setVonoJob({ status: 'queued' });
     try {
-      const data = await callFunction<{ status: string; audioUrl?: string }>('vono-submit', {
-        body: { text: vonoText, approved: true },
+      const data = await callFunction<{ status: string; audioUrl?: string; audioBase64?: string; contentType?: string }>('vono-submit', {
+        body: { text: vonoText, approved: true, mode: 'plain', voiceId: localStorage.getItem('axlion-vono-voice') || 'vono-0-2' },
       });
-      setVonoJob({ status: data.status, audioUrl: data.audioUrl });
+      setVonoJob({ status: data.status, audioUrl: data.audioUrl || (data.audioBase64 ? `data:${data.contentType || 'audio/wav'};base64,${data.audioBase64}` : undefined) });
     } catch (err) {
       setVonoJob({ status: 'failed', error: err instanceof Error ? err.message : String(err) });
     }
@@ -3188,7 +3188,7 @@ export default function App() {
                 honestly unavailable and never faked. External voice for
                 spoken replies is not Vono.
               </p>
-              <VonoVoices playSample={(n) => void playVonoSample(n)} />
+              <VonoVoices playSample={(url) => void playVonoSample(url)} />
               <label className="field">
                 <span>Line for Vono to say</span>
                 <textarea value={vonoText} onChange={(e) => setVonoText(e.target.value)}

@@ -48,9 +48,14 @@ export async function submitVono(value, { env = process.env, fetchFn = fetch } =
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({
       text: value.text,
+      voiceId: value.voiceId || 'vono-0-2',
+      mode: 'plain',
       adapter: {
         version: VONO_ADAPTER.version, phase: VONO_ADAPTER.phase,
-        file: VONO_ADAPTER.adapterFile, sha256: VONO_ADAPTER.adapterSha256,
+        file: VONO_ADAPTER.adapterFile,
+        sha256: value.voiceId === 'afraz'
+          ? '13e2434271d2c9fd44d77d1e42eac4fdf6a14f8ed861101cc0133c157fd0d76e'
+          : VONO_ADAPTER.adapterSha256,
         baseModel: VONO_ADAPTER.baseModel,
       },
     }),

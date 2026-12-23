@@ -53,12 +53,16 @@ export const VONO_VOICES = [
     isDefault: false,
     source: 'Your own recorded sample',
     consent: 'self-only',
-    adapterSha256: null,
+    // Breath-reduced retrain 2026-12-22, best step 280, val 4.8479.
+    // Afraz verdict: B plain is target; A confident-instruct slurred,
+    // rejected — never use confident-instruct mode for this voice.
+    adapterSha256: '13e2434271d2c9fd44d77d1e42eac4fdf6a14f8ed861101cc0133c157fd0d76e',
+    mode: 'plain',
     samples: [],
-    note: 'Sample ready: 71.8s clean speech paragraph received ' +
-      '(private, not in repo) plus a 3.6s singing reference. Ready for ' +
-      'zero-shot test and training start when a GPU runner connects, ' +
-      'after your approval. Delete any time by asking.',
+    note: 'Trained on 34.53 usable minutes (breath reduced). Plain ' +
+      'samples are your target voice; samples stay private (not in ' +
+      'repo/public) until you approve serving them. New lines need ' +
+      'the GPU runner. Delete any time by asking.',
   },
   {
     id: 'narrator',

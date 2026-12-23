@@ -39,7 +39,7 @@ test('publish flow mocked: project, jwt upload, upsert, deployment, verify',asyn
     if(url.endsWith('/pages/assets/upload'))return j({});
     if(url.endsWith('/pages/assets/upsert-hashes'))return j({});
     if(url.endsWith('/deployments')){assert.ok(init.body instanceof FormData);assert.match(init.body.get('manifest'),/\/index\.html/);return j({id:'dep1',url:'https://my-site.pages.dev'});}
-    if(url==='https://my-site.pages.dev')return{ok:true,status:200,json:async()=>({})};
+    if(url==='https://my-site.pages.dev')return{ok:true,status:200,json:async()=>({}),text:async()=>'<h1>hi</h1>'};
     throw new Error('unexpected '+url);};
   const out=await publishCloudflarePages({slug:'my-site',files:[{path:'index.html',content:'<h1>hi</h1>'},{path:'_headers',content:'/*\n'}],
     env:{CLOUDFLARE_API_TOKEN:'tok',CLOUDFLARE_ACCOUNT_ID:'acct'},fetchImpl});

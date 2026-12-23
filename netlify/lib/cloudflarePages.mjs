@@ -4,7 +4,7 @@
 // -> upload-token JWT -> assets/upload -> upsert-hashes -> deployments
 // (multipart manifest as plain text field) -> verify live URL.
 import { blake3Hex } from './blake3.mjs';
-import { cloudflarePagesManifest, cloudflareContentType } from '../../shared/cloudflarePages.mjs';
+import { cloudflarePagesManifest, cloudflareContentType, AXLION_PLACEHOLDER_HTML } from '../../shared/cloudflarePages.mjs';
 
 const API = 'https://api.cloudflare.com/client/v4';
 export function pagesAssetHash(file) {
@@ -47,7 +47,17 @@ export async function publishCloudflarePages({ slug, files, env = process.env, f
   const dep = await cf(fetchImpl, `${base}/${encodeURIComponent(slug)}/deployments`, token, { method:'POST', body: form });
   const url = dep?.url || `https://${slug}.pages.dev`;
   let verified = false, verifyStatus = null;
-  try { const r = await fetchImpl(url); verifyStatus = r.status; verified = r.status === 200; } catch {}
+  // Content verify, not status-only: Dec 21 placeholder returned 200.
+  const index = files.find(f => f.path.replace(/^\.?\//,'') === 'index.html');
+  const title = index?.content.match(/<title>([^<]{1,60})<\/title>/i)?.[1]?.trim();
+  try {
+    const r = await fetchImpl(url); verifyStatus = r.status;
+    const body = await r.text().catch(() => '');
+    verified = r.status === 200 && body.trim() !== AXLION_PLACEHOLDER_HTML &&
+      !/<h1>\s*Hello from Axlion\s*<\/h1>/i.test(body) &&
+      (!title || body.includes(title));
+  } catch {}
   return { url, deploymentId: dep?.id || null, verified, verifyStatus,
-    note: verified ? 'Live verified HTTP 200.' : 'Deployment created; live check not 200 yet (propagation) — open the URL to confirm.' };
+    note: verified ? 'Live verified: HTTP 200 and page content matches published site.'
+      : 'Deployment created; live content not verified yet (propagation or mismatch) — open the URL to confirm.' };
 }

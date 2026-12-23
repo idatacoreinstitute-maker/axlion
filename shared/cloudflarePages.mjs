@@ -28,7 +28,11 @@ export function planCloudflarePagesWebsite({ name, files, html, approved } = {})
   }
   // Regression guard (2026-12-21): Ironits publish box used to ship this
   // exact placeholder because generated HTML never loaded into it.
-  if (list.some(f => f.path === 'index.html' && f.content.trim() === AXLION_PLACEHOLDER_HTML)) {
+  const normPath = (p) => p.replace(/^\.?\//, '');
+  const normHtml = (s) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (list.some(f => normPath(f.path) === 'index.html' &&
+      (normHtml(f.content) === normHtml(AXLION_PLACEHOLDER_HTML) ||
+       /<h1>\s*hello from axlion\s*<\/h1>/i.test(f.content)))) {
     errors.push('That is the Axlion placeholder page, not a generated website — run Ironits/Dextram or paste real HTML first. Nothing was published.');
   }
   const plan = planDeploy({ name, files: list, target: 'cloudflare-pages', approved });
