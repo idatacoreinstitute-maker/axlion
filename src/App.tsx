@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { extractWebsiteHtml, planDextramPublish, websiteNameFromHtml } from '../shared/dextramPublish.mjs';
+import { sanitizeChats, sanitizeProviderLabel } from '../shared/providerLabel.mjs';
 import {
   ALTA_EMAIL_SELECTOR,
   ALTA_PASSWORD_SELECTOR,
@@ -258,7 +259,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [paletteIndex, setPaletteIndex] = useState(0);
-  const [chats, setChats] = useState<Chat[]>(() => loadArray<Chat>('chats'));
+  const [chats, setChats] = useState<Chat[]>(() => sanitizeChats(loadArray<Chat>('chats')));
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   // Deleted-chat tombstones: ids removed from the chat list. They stop
   // a deleted chat resurrecting from a Supabase pull or stale sync,
@@ -633,7 +634,7 @@ export default function App() {
           // Tombstoned chat ids never merge back in — the sync below
           // finishes deleting them in Supabase.
           setChats((prev) =>
-            mergeOwnedById(prev, pulled.chats, identity.ownerId, deletedChatIdsRef.current),
+            sanitizeChats(mergeOwnedById(prev, pulled.chats, identity.ownerId, deletedChatIdsRef.current)),
           );
           setFiles((prev) => mergeOwnedById(prev, pulled.files, identity.ownerId));
           setJobs((prev) => mergeOwnedById(prev, pulled.jobs, identity.ownerId));
@@ -4578,7 +4579,7 @@ export default function App() {
                       <div className="message-main">
                         <div className="bubble">
                           {m.content}
-                          {m.providerLabel && <div className="provider-label">{m.providerLabel}</div>}
+                          {sanitizeProviderLabel(m.providerLabel) && <div className="provider-label">{sanitizeProviderLabel(m.providerLabel)}</div>}
                           {m.dextramPublish && (() => {
                             const pub = publishState[m.id] ?? {};
                             const siteName = pub.name ?? m.dextramPublish.name;

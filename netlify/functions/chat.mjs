@@ -9,6 +9,8 @@ import { runProviderChain, CHAT_MODELS } from '../lib/providers.mjs';
 import { ANIMATUS_DETAIL_RULES, ANIMATUS_MAX_TOKENS, ANIMATUS_SYSTEM_PROMPT, ANIMATUS_TEMPERATURE } from '../../shared/animatusPrompt.mjs';
 import { runVexeno, stripReasoningLeak, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
+import { sanitizeProviderLabel, sanitizeProviderText, sanitizeSteps } from '../../shared/providerLabel.mjs';
+const cleanAttempts=(a)=>(Array.isArray(a)?a.map((x)=>sanitizeProviderText(x)):[]);
 import { AnswerCache, cacheableQuestion, compactHistory, maxTokensFor, reasoningEffortFor, routeModel } from '../../shared/tokenSaver.mjs';
 
 // Token-saver: core prompt always; heavy feature sections only when
@@ -736,14 +738,14 @@ async function handleNeois(event, body, model) {
       provider: out.provider,
       fallback: out.fallback === true,
       message,
-      attempts: out.attempts,
+      attempts: cleanAttempts(out.attempts),
       mode: 'neois',
       callType,
     });
   } catch (err) {
     return json(err.noProvider ? 503 : 502, {
-      error: err.message,
-      attempts: err.attempts ?? [],
+      error: sanitizeProviderText(err.message),
+      attempts: cleanAttempts(err.attempts),
     });
   }
 }
@@ -870,16 +872,16 @@ async function handleVexeno(event, body) {
     const content = cleanAssistantText(stripReasoningLeak(out.degraded ? `${out.text}\n\n${out.degraded}` : out.text));
     return json(200, {
       model: out.model,
-      providerLabel: out.providerLabel,
+      providerLabel: sanitizeProviderLabel(out.providerLabel) ?? '',
       message: { role: 'assistant', content },
       mode: 'vexeno',
       vexeno: {
         tier: out.tier, label: out.label, strategy: out.strategy,
-        callsMade: out.callsMade, degraded: out.degraded, steps: out.steps,
+        callsMade: out.callsMade, degraded: out.degraded, steps: sanitizeSteps(out.steps),
       },
     });
   } catch (err) {
-    return json(err.noProvider ? 503 : 502, { error: err.message, attempts: err.attempts ?? [] });
+    return json(err.noProvider ? 503 : 502, { error: sanitizeProviderText(err.message), attempts: err.attempts ?? [] });
   }
 }
 
@@ -905,10 +907,10 @@ async function handleDextram(event, body) {
       return { output: res.message?.content ?? '', actualModel: res.model, providerLabel: res.providerLabel ?? res.provider ?? '' };
     }});
     const content = out.degraded ? `${out.text}\n\n${out.degraded}` : out.text;
-    return json(200, { model: out.model, providerLabel: out.providerLabel,
+    return json(200, { model: out.model, providerLabel: sanitizeProviderLabel(out.providerLabel) ?? '',
       message: { role: 'assistant', content }, mode: 'dextram',
-      dextram: { tier: out.tier, label: out.label, strategy: out.strategy, callsMade: out.callsMade, degraded: out.degraded, steps: out.steps } });
-  } catch (err) { return json(err.noProvider ? 503 : 502, { error: err.message, attempts: err.attempts ?? [] }); }
+      dextram: { tier: out.tier, label: out.label, strategy: out.strategy, callsMade: out.callsMade, degraded: out.degraded, steps: sanitizeSteps(out.steps) } });
+  } catch (err) { return json(err.noProvider ? 503 : 502, { error: sanitizeProviderText(err.message), attempts: err.attempts ?? [] }); }
 }
 
 export async function handler(event) {
@@ -1015,16 +1017,16 @@ export async function handler(event) {
     return json(200, {
       model: out.model,
       provider: out.provider,
-      providerLabel: out.providerLabel,
+      providerLabel: sanitizeProviderLabel(out.providerLabel) ?? '',
       fallback: out.fallback,
       message,
-      attempts: out.attempts,
+      attempts: cleanAttempts(out.attempts),
       tokenSaver: { summarized: compacted.summarized, savedTokens: compacted.savedTokens },
     });
   } catch (err) {
     return json(err.noProvider ? 503 : 502, {
-      error: err.message,
-      attempts: err.attempts ?? [],
+      error: sanitizeProviderText(err.message),
+      attempts: cleanAttempts(err.attempts),
     });
   }
 }

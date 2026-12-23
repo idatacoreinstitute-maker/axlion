@@ -9,6 +9,8 @@
 // names the model/provider that actually answered. Decision tiers
 // run without Axlion tools: they decide, they do not act.
 
+import { sanitizeProviderText } from './providerLabel.mjs';
+
 export const VEXENO_MODELS = {
   careful: 'openai/gpt-oss-120b',
   verifier: 'qwen/qwen3.8-27b',
@@ -187,7 +189,7 @@ export async function runVexeno({ tierId, question, callStep } = {}) {
       const failed = {
         key: step.key, label: step.label, requestedModel: step.model,
         actualModel: '', providerLabel: '', status: 'error',
-        error: String(err?.message ?? err), output: '',
+        error: sanitizeProviderText(err?.message ?? err), output: '',
       };
       trace.push(failed);
       return failed;

@@ -1,3 +1,4 @@
+import {sanitizeProviderText} from './providerLabel.mjs';
 // Dextram tier ladder: effort presets on real engines, not new models.
 // Forge Qwen draft->check->fix (3), Ship Forge+deploy plan (4, approval
 // gated, never deploys), Deep Qwen->120B review->Qwen patch->gate (4).
@@ -42,9 +43,9 @@ export async function runDextram({tierId,task,callStep}={}){
    const output=trim(out?.output,9000); if(!output) throw new Error('empty output');
    steps.push({key:step.key,label:step.label,model:step.model,actualModel:out.actualModel||step.model,providerLabel:out.providerLabel||'',status:'done',output});
   }catch(e){
-   steps.push({key:step.key,label:step.label,model:step.model,status:'failed',error:String(e?.message||e),output:''});
-   if(step.key==='draft') throw new Error(`${tier.label} draft failed: ${e?.message||e}`);
-   degraded=`${step.label} failed (${e?.message||e}); result is degraded/unverified for that step.`;
+   steps.push({key:step.key,label:step.label,model:step.model,status:'failed',error:sanitizeProviderText(e?.message||e),output:''});
+   if(step.key==='draft') throw new Error(`${tier.label} draft failed: ${sanitizeProviderText(e?.message||e)}`);
+   degraded=`${step.label} failed (${sanitizeProviderText(e?.message||e)}); result is degraded/unverified for that step.`;
    // Final step failure: fall back to last good output, labelled.
    if(step===tier.steps[tier.steps.length-1]) break;
   }
