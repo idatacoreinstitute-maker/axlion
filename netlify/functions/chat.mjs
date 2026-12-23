@@ -734,7 +734,7 @@ async function handleNeois(event, body, model) {
     return json(200, {
       model: out.model,
       provider: out.provider,
-      providerLabel: out.providerLabel,
+      fallback: out.fallback === true,
       message,
       attempts: out.attempts,
       mode: 'neois',

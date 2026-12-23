@@ -237,7 +237,7 @@ function abortError() {
  * than faked. Stop aborts in-flight calls and marks the rest stopped.
  *
  * callSlot(slot, prompt, signal) must resolve to
- * { output, actualModel?, providerLabel? } or throw.
+ * { output, actualModel?, fallback? } or throw.
  */
 export async function runClusterOrchestration({
   task,
@@ -264,7 +264,7 @@ export async function runClusterOrchestration({
         output: '',
         error: '',
         actualModel: '',
-        providerLabel: '',
+        fallback: false,
         elapsedMs: null,
       },
     ]),
@@ -319,7 +319,7 @@ export async function runClusterOrchestration({
           result.status = 'done';
           result.output = output;
           result.actualModel = String(out?.actualModel ?? '');
-          result.providerLabel = String(out?.providerLabel ?? '');
+          result.fallback = out?.fallback === true;
         } catch (err) {
           if (signal?.aborted || err?.name === 'AbortError') {
             result.status = 'stopped';

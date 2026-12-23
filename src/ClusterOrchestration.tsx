@@ -28,7 +28,7 @@ import { planLightningComputerLane } from '../shared/lightningRestart.mjs';
 
 interface ChatResponse {
   model: string;
-  providerLabel?: string;
+  fallback?: boolean;
   message: { content: string | null };
 }
 
@@ -41,7 +41,7 @@ function idleResults(slots: ClusterSlot[]): ClusterSlotResult[] {
     output: '',
     error: '',
     actualModel: '',
-    providerLabel: '',
+    fallback: false,
     elapsedMs: null,
   }));
 }
@@ -123,7 +123,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
           return {
             output: data.message.content ?? '',
             actualModel: data.model,
-            providerLabel: data.providerLabel ?? '',
+            fallback: data.fallback === true,
           };
         },
       });
@@ -328,7 +328,7 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
                     {(result?.actualModel || result?.elapsedMs != null) && (
                       <p className="muted small">
                         {result.actualModel &&
-                          (result.providerLabel ? 'Answered · backup route' : 'Answered')}
+                          (result.fallback ? 'Answered · backup route' : 'Answered')}
                         {result.elapsedMs != null &&
                           ` · ${(result.elapsedMs / 1000).toFixed(1)}s`}
                       </p>

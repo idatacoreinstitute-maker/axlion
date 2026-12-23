@@ -41,7 +41,7 @@ export interface ClusterSlotResult extends ClusterSlot {
   output: string;
   error: string;
   actualModel: string;
-  providerLabel: string;
+  fallback: boolean;
   elapsedMs: number | null;
 }
 
@@ -76,7 +76,7 @@ export function runClusterOrchestration(options: {
     slot: ClusterSlot,
     prompt: string,
     signal?: AbortSignal,
-  ) => Promise<{ output: string; actualModel?: string; providerLabel?: string }>;
+  ) => Promise<{ output: string; actualModel?: string; fallback?: boolean }>;
   signal?: AbortSignal;
   staggerMs?: number;
   onUpdate?: (results: ClusterSlotResult[]) => void;

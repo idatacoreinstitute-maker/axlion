@@ -321,10 +321,9 @@ export default function LinuxApp({
     // before it reaches us. A click counts when the point is
     // inside the guest screen rect, whatever element is on top
     // (except real host controls: buttons/selects/inputs).
-    // v86's own mouse adapter is ALSO enabled again as a second
-    // proven path; duplicate down is harmless (guest launches
-    // only on the up->down edge) and duplicate absolute is the
-    // same coordinates.
+    // v86's own mouse adapter stays DISABLED (disable_mouse:true):
+    // this host layer is the one proven pointer path. Do not
+    // re-enable the second path.
     const screenRect = () => screenRef.current?.getBoundingClientRect() ?? null;
     const insideGuest = (e: PointerEvent) => {
       const r = screenRect();
@@ -358,6 +357,7 @@ export default function LinuxApp({
       proofTimer = setTimeout(() => { proof.style.opacity = '0'; }, 1400);
     };
     const down = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button > 2) return; // back/forward: no fake click
       if (!insideGuest(e) || hostControl(e)) return;
       // One finger draws: a second touch must not hijack the stroke
       // (its down/up would stamp dots and release the guest button).
@@ -386,12 +386,14 @@ export default function LinuxApp({
       if (!buttons.some(Boolean) && !insideGuest(e)) return;
       if (e.pointerType !== 'mouse' && activePointer !== null && e.pointerId !== activePointer) return;
       if (e.pointerId === activePointer) activePointer = null;
+      if (absTimer) { clearTimeout(absTimer); absTimer = null; }
+      pendingAbs = null;
       sendAbsolute(e); // always send up, even if host thinks none held: un-sticks guest
       const emu = emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null;
       if (e.button >= 0 && e.button <= 2) buttons[e.button] = false;
       emu?.bus?.send('mouse-click', [...buttons]);
     };
-    const cancel = (e: PointerEvent) => { up(e); };
+    const cancel = (_e: PointerEvent) => { buttons[0]=buttons[1]=buttons[2]=false; activePointer=null; if(absTimer){clearTimeout(absTimer);absTimer=null;} pendingAbs=null; (emuRef.current as {bus?:{send:(n:string,d:unknown)=>void}}|null)?.bus?.send('mouse-click',[false,false,false]); };
     const blur = () => { buttons[0] = buttons[1] = buttons[2] = false; activePointer = null;
       (emuRef.current as { bus?: { send: (n: string, d: unknown) => void } } | null)?.bus?.send('mouse-click', [false, false, false]); };
 
@@ -466,6 +468,10 @@ export default function LinuxApp({
     window.addEventListener('scroll', refresh, true);
     document.addEventListener('fullscreenchange', refresh);
     return () => {
+      if (absTimer) clearTimeout(absTimer);
+      if (proofTimer) clearTimeout(proofTimer);
+      pendingAbs = null;
+      (emuRef.current as {bus?:{send:(n:string,d:unknown)=>void}}|null)?.bus?.send('mouse-click',[false,false,false]);
       stage.removeEventListener('pointermove', move);
       window.removeEventListener('pointerdown', down, { capture: true });
       window.removeEventListener('pointerup', up, { capture: true });
