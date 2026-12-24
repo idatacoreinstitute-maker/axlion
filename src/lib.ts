@@ -155,6 +155,7 @@ export interface SecretStatus {
   KAGGLE_USERNAME: boolean;
   KAGGLE_KEY: boolean;
   ADDY_API_KEY?: boolean;
+  AXLION_GITHUB_TOKEN?: boolean;
   kaggleReady: boolean;
 }
 

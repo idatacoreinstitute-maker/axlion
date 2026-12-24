@@ -234,6 +234,12 @@ export default function App() {
   // Dextram publish-website (Ironits Cloudflare Pages route):
   // per-message approval state, nothing publishes without the tap.
   const [publishState, setPublishState] = useState<Record<string, { ask?: string; busy?: boolean; note?: string; name?: string }>>({});
+  // Axlion creates private GitHub repos: gate + explicit approval tap.
+  const [repoName, setRepoName] = useState('');
+  const [repoDesc, setRepoDesc] = useState('');
+  const [repoAsk, setRepoAsk] = useState('');
+  const [repoNote, setRepoNote] = useState('');
+  const [repoBusy, setRepoBusy] = useState(false);
   const [view, setView] = useState<View>(() =>
     typeof window !== 'undefined'
       ? viewFromSearch(window.location.search) ?? 'comms'
@@ -3922,6 +3928,52 @@ export default function App() {
                 KAGGLE_KEY together.
               </p>
 
+              </section>
+
+              <section className="settings-card" aria-label="GitHub repos">
+                <h3>GitHub repos</h3>
+                <p className="muted small">
+                  Axlion can create a new <strong>private</strong> GitHub repo by itself — gate plus your
+                  approval tap, private only, nothing deleted. {status?.secrets.AXLION_GITHUB_TOKEN
+                    ? 'Token is set on the server.'
+                    : 'Not set up yet: create a GitHub fine-grained token (Settings → Developer settings → Personal access tokens → Fine-grained tokens; resource owner idatacoreinstitute-maker, All repositories, Administration: Read and write), paste it as AXLION_GITHUB_TOKEN in Vercel Production env, then redeploy.'}
+                </p>
+                <div className="badge-row">{secretBadge(status?.secrets.AXLION_GITHUB_TOKEN, 'AXLION_GITHUB_TOKEN')}</div>
+                <label className="field">
+                  <span>New private repo name</span>
+                  <input value={repoName} onChange={(e) => { setRepoName(e.target.value); setRepoAsk(''); }} placeholder="axmigrate-incinerate-test" />
+                </label>
+                <label className="field">
+                  <span>Description (optional)</span>
+                  <input value={repoDesc} onChange={(e) => setRepoDesc(e.target.value)} placeholder="Created by Axlion" />
+                </label>
+                {!repoAsk ? (
+                  <button className="ghost-button" type="button" disabled={repoBusy || !repoName.trim()} onClick={() => void (async () => {
+                    setRepoBusy(true); setRepoNote('');
+                    try {
+                      const d = await callFunction<{ status: string; approvalQuestion?: string; errors?: string[]; configured?: boolean; setup?: { setupStep: string } | null }>('github-repo', { body: { name: repoName.trim(), description: repoDesc.trim() } });
+                      if (d.status === 'awaiting-approval') setRepoAsk(d.approvalQuestion ?? 'Create it?');
+                      else setRepoNote((d.errors ?? ['Could not plan that repo.']).join(' '));
+                      if (!d.configured && d.setup) setRepoNote(d.setup.setupStep);
+                    } catch (err) { setRepoNote(err instanceof Error ? err.message : String(err)); }
+                    setRepoBusy(false);
+                  })()}>Plan repo</button>
+                ) : (
+                  <>
+                    <p className="muted small">{repoAsk}</p>
+                    <button className="primary-button" type="button" disabled={repoBusy} onClick={() => void (async () => {
+                      setRepoBusy(true);
+                      try {
+                        const d = await callFunction<{ status: string; fullName?: string; htmlUrl?: string; private?: boolean }>('github-repo', { body: { name: repoName.trim(), description: repoDesc.trim(), approved: true } });
+                        setRepoNote(d.status === 'created' ? `Created private repo ${d.fullName}: ${d.htmlUrl}` : 'Not created.');
+                        setRepoAsk('');
+                      } catch (err) { setRepoNote(err instanceof Error ? err.message : String(err)); }
+                      setRepoBusy(false);
+                    })()}>Approve — create private repo</button>
+                    <button className="ghost-button" type="button" disabled={repoBusy} onClick={() => setRepoAsk('')}>Cancel</button>
+                  </>
+                )}
+                {repoNote && <p className="muted small" role="status">{repoNote}</p>}
               </section>
               <section className="settings-card" aria-label="Model and voice">
                 <h3>Model &amp; voice</h3>
