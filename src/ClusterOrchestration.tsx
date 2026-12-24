@@ -5,7 +5,7 @@
 // only three text models are wired, so slots reuse them or sit Off; each
 // active slot is one real lean call and shows the model/provider that
 // actually answered (the fallback chain may substitute).
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { callFunction, isAbortError, load, save } from './lib';
 import {
   CLUSTER_CAPS,
@@ -25,6 +25,12 @@ import {
 import { planCloudflarePagesWebsite } from '../shared/cloudflarePages.mjs';
 import { extractWebsiteHtml, websiteNameFromHtml } from '../shared/dextramPublish.mjs';
 import { planLightningComputerLane } from '../shared/lightningRestart.mjs';
+import {
+  PUBLISH_STAGES, SITE_EXAMPLES, makeReceipt, normalizeReceipts,
+  normalizeSiteDraft, publishFailureCopy, publishFingerprint, publishGuard,
+  liveVsPreview, receiptLine, recoveryDecision, refreshRecovery,
+  unfinishedSections, upsertReceipt, vaguePromptHelp, type PublishReceipt,
+} from '../shared/ironitsGoldenPath.mjs';
 
 interface ChatResponse {
   model: string;
@@ -50,7 +56,10 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
   ownerId: string;
   onQueueGrolo?: (prompt: string, durationSeconds: number) => { deduped: boolean };
 }) {
-  const [task, setTask] = useState('');
+  const draftKey = `ironitsDraft:${ownerId}`;
+  const receiptsKey = `ironitsReceipts:${ownerId}`;
+  const [draft0] = useState(() => normalizeSiteDraft(load(draftKey, null)));
+  const [task, setTask] = useState(draft0.task);
   const [slots, setSlots] = useState<ClusterSlot[]>(() =>
     normalizeClusterSlots(load(storageKey(ownerId), defaultClusterSlots('lean'))),
   );
@@ -63,8 +72,18 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
   const [groloSeconds, setGroloSeconds] = useState(10);
   const [groloAsk, setGroloAsk] = useState('');
   const [groloNote, setGroloNote] = useState('');
-  const [siteName, setSiteName] = useState('');
-  const [siteHtml, setSiteHtml] = useState('');
+  const [siteName, setSiteName] = useState(draft0.siteName);
+  const [siteHtml, setSiteHtml] = useState(draft0.siteHtml);
+  const [receipts, setReceipts] = useState<PublishReceipt[]>(() =>
+    normalizeReceipts(load(receiptsKey, [])));
+  const [publishStage, setPublishStage] = useState('');
+  const [publishFailure, setPublishFailure] = useState<ReturnType<typeof publishFailureCopy> | null>(null);
+  const inFlightRef = useRef('');
+  const attemptKey = `ironitsPublishAttempt:${ownerId}`;
+  const [recovered] = useState(() => refreshRecovery({
+    attempt: load(attemptKey, null),
+    receipts: normalizeReceipts(load(receiptsKey, [])),
+  }));
   const [siteAsk, setSiteAsk] = useState('');
   const [siteNote, setSiteNote] = useState('');
   const [siteBusy, setSiteBusy] = useState(false);
@@ -72,6 +91,11 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
   const [lightNote, setLightNote] = useState('');
 
   const calls = useMemo(() => clusterCallCount(slots), [slots]);
+  // Draft saved as you type: leaving and coming back loses nothing.
+  useEffect(() => {
+    save(draftKey, { task, siteName, siteHtml });
+  }, [draftKey, task, siteName, siteHtml]);
+
   const resultById = useMemo(
     () => new Map(results.map((r) => [r.id, r])),
     [results],
@@ -193,20 +217,88 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
       setGroloNote(deduped ? 'That exact clip is already queued.' : 'Grolo clip queued below — grain preview will stop for your approval.');
     } catch (err) { setGroloNote(err instanceof Error ? err.message : String(err)); }
   }
+  const siteFingerprint = publishFingerprint(siteName, siteHtml);
+  const liveState = liveVsPreview({ receipts, siteName, siteHtml });
+  const gaps = unfinishedSections(siteHtml);
+  const vague = vaguePromptHelp(task);
+
   function askSite() {
+    if (!siteHtml.trim()) {
+      setPublishFailure(publishFailureCopy('Your site is empty — nothing to publish yet.', 'preparing'));
+      return;
+    }
+    const guard = publishGuard({ inFlightFingerprint: inFlightRef.current, receipts, fingerprint: siteFingerprint });
+    if (!guard.allowed) { setSiteNote(guard.reason); setSiteAsk(''); return; }
     const plan = planCloudflarePagesWebsite({ name: siteName, html: siteHtml });
-    if (plan.status === 'invalid') { setSiteNote(plan.errors.join(' ')); setSiteAsk(''); return; }
-    setSiteAsk(plan.approvalQuestion + ' Free pages.dev website, real HTTPS.'); setSiteNote('');
+    if (plan.status === 'invalid') {
+      setPublishFailure(publishFailureCopy(plan.errors.join(' '), 'preparing'));
+      setSiteAsk(''); return;
+    }
+    setPublishFailure(null);
+    setSiteAsk(plan.approvalQuestion + ' Free pages.dev website, real HTTPS.' +
+      (gaps.length ? ` Warning: this site still has ${gaps.join(' and ')} — publishing will show that gap to visitors.` : ''));
+    setSiteNote('');
   }
-  async function approveSite() {
-    setSiteAsk(''); setSiteBusy(true);
+
+  function recordReceipt(url: string, verified: boolean, version: string) {
+    const receipt = makeReceipt({ name: siteName, url, fingerprint: siteFingerprint, version, verified });
+    if (!receipt) return;
+    setReceipts((prev) => {
+      const next = upsertReceipt(prev, receipt);
+      save(receiptsKey, next);
+      return next;
+    });
+    save(attemptKey, null);
+  }
+
+  async function checkLiveAndRecover() {
+    setSiteBusy(true); setPublishStage('checking');
     try {
-      const data = await callFunction<{ url?: string; note?: string; error?: string }>('cloudflare-pages', {
+      const data = await callFunction<{ live?: boolean; matches?: boolean; url?: string }>('cloudflare-pages', {
+        body: { action: 'check-live', name: siteName, html: siteHtml },
+      });
+      const decision = recoveryDecision({ live: data.live === true, matches: data.matches === true });
+      if (decision.action === 'receipt' && data.url) {
+        recordReceipt(data.url, true, String(receipts.length + 1));
+        setPublishFailure(null); setPublishStage('done');
+        setSiteNote(`${decision.note} Receipt saved below.`);
+      } else {
+        setPublishFailure(null); setPublishStage('');
+        setSiteNote(`${decision.note} Tap Publish website… when ready.`);
+      }
+    } catch (err) {
+      setPublishFailure(publishFailureCopy(err, 'checking'));
+    } finally { setSiteBusy(false); }
+  }
+
+  async function approveSite() {
+    // Double-tap guard: exactly one publish per fingerprint in flight.
+    const guard = publishGuard({ inFlightFingerprint: inFlightRef.current, receipts, fingerprint: siteFingerprint });
+    if (!guard.allowed) { setSiteNote(guard.reason); return; }
+    inFlightRef.current = siteFingerprint;
+    setSiteAsk(''); setSiteBusy(true); setPublishFailure(null);
+    setPublishStage('preparing');
+    // Persisted attempt: refresh mid-publish lands back on true status.
+    save(attemptKey, { fingerprint: siteFingerprint, name: siteName, stage: 'publishing', at: Date.now() });
+    try {
+      setPublishStage('publishing');
+      const data = await callFunction<{ url?: string; note?: string; error?: string; verified?: boolean; deploymentId?: string }>('cloudflare-pages', {
         body: { name: siteName, html: siteHtml, approved: true },
       });
-      setSiteNote(data.url ? `Published: ${data.url} — ${data.note ?? ''}` : (data.error ?? 'Publish failed.'));
-    } catch (err) { setSiteNote(err instanceof Error ? err.message : String(err)); }
-    finally { setSiteBusy(false); }
+      if (!data.url) throw new Error(data.error ?? 'Publish failed.');
+      setPublishStage('checking');
+      recordReceipt(data.url, data.verified === true, String(receipts.length + 1));
+      setPublishStage('done');
+      setSiteNote(`Done — live at ${data.url}. ${data.note ?? ''} Receipt saved below; find it here any time.`);
+    } catch (err) {
+      // Failure copy: what happened + work safe + one next action.
+      // Connection drop -> Check if it's live before any retry.
+      setPublishStage('');
+      setPublishFailure(publishFailureCopy(err, 'publishing'));
+    } finally {
+      inFlightRef.current = '';
+      setSiteBusy(false);
+    }
   }
 
   function askLightning() { setLightAsk(planLightningComputerLane({ task }).approvalQuestion); setLightNote(''); }
@@ -256,6 +348,20 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
           </button>
         )}
       </div>
+
+      <div className="cluster-presets" aria-label="Site examples">
+        <span className="muted small">What site do you want to make? Try:</span>
+        {SITE_EXAMPLES.map((ex) => (
+          <button key={ex} className="ghost-button" disabled={running}
+            onClick={() => setTask(ex)}>{ex.split(' with ')[0]}</button>
+        ))}
+      </div>
+      {vague && task.trim() && (
+        <p className="honest-note">Needs your input — {vague.question} {vague.assumptions}</p>
+      )}
+      {running && (
+        <p className="honest-note">Working — Ironits is building row by row. You can leave and come back; your draft and task are saved on this device.</p>
+      )}
 
       <div className="cluster-presets">
         <button
@@ -362,15 +468,79 @@ export default function ClusterOrchestration({ ownerId, onQueueGrolo }: {
         </article>
         <article className="cluster-cell">
           <strong>Ironits website</strong>
-          <span className="muted small">Real free website on pages.dev with HTTPS. Approval first, nothing publishes without it.</span>
+          <span className="muted small">Real free website on pages.dev with HTTPS. Approval first, nothing publishes without it. Draft saves as you type on this device.</span>
+          <span className="badge badge-unknown">{liveState.label}</span>
           <input value={siteName} onChange={(e) => setSiteName(e.target.value)} placeholder="Site name (becomes name.pages.dev)" aria-label="Site name" />
           <textarea value={siteHtml} onChange={(e) => setSiteHtml(e.target.value)} rows={4} aria-label="Site HTML" placeholder="Generated HTML loads here after an Ironits website run — or paste HTML" />
+          {siteHtml.trim() && (
+            <>
+              <span className="muted small">Preview — tap inside to try it. Edit above, Publish when ready, or Start over.</span>
+              <iframe title="Site preview" sandbox="" srcDoc={siteHtml}
+                style={{ width: '100%', height: 220, border: '1px solid #ddd', borderRadius: 12, background: '#fff' }} />
+              {gaps.length > 0 && (
+                <p className="error-note">Needs attention — this preview still has {gaps.join(' and ')}. Retry that section in Ironits, or publish knowing visitors will see the gap.</p>
+              )}
+              <button className="ghost-button" disabled={siteBusy}
+                onClick={() => { setSiteHtml(''); setSiteAsk(''); setPublishFailure(null); setSiteNote('Started over. Your live site, if any, is untouched.'); }}>
+                Start over
+              </button>
+            </>
+          )}
+          {recovered && !publishFailure && publishStage !== 'done' && (
+            <div>
+              <p className="error-note">{recovered.status} — {recovered.what} {recovered.workSafe} {recovered.next}</p>
+              <button className="primary-button" disabled={siteBusy} onClick={() => void checkLiveAndRecover()}>
+                Check if it&apos;s live
+              </button>
+            </div>
+          )}
+          {publishStage && publishStage !== 'done' && (
+            <p className="honest-note">
+              Working — {PUBLISH_STAGES.find((st) => st.id === publishStage)?.label}: {PUBLISH_STAGES.find((st) => st.id === publishStage)?.note}
+            </p>
+          )}
+          {publishFailure && (
+            <div>
+              <p className="error-note">
+                {publishFailure.status} — {publishFailure.what} {publishFailure.workSafe} {publishFailure.next}
+                {publishFailure.detail && publishFailure.detail !== publishFailure.what
+                  ? ` (Exact error: ${publishFailure.detail})` : ''}
+              </p>
+              {publishFailure.action === 'check-live' && (
+                <button className="primary-button" disabled={siteBusy} onClick={() => void checkLiveAndRecover()}>
+                  Check if it&apos;s live
+                </button>
+              )}
+              {publishFailure.action === 'retry' && (
+                <button className="primary-button" disabled={siteBusy} onClick={() => void approveSite()}>
+                  Retry publish
+                </button>
+              )}
+            </div>
+          )}
           {!siteAsk
             ? <button className="ghost-button" disabled={siteBusy} onClick={askSite}>Publish website…</button>
             : <><p className="honest-note">{siteAsk}</p>
                 <button className="primary-button" disabled={siteBusy} onClick={() => void approveSite()}>Approve — publish free</button>
                 <button className="ghost-button" onClick={() => setSiteAsk('')}>Cancel</button></>}
           {siteNote && <p className="muted small">{siteNote}</p>}
+          {receipts.length > 0 && (
+            <div>
+              <strong>Live receipts</strong>
+              {receipts.map((r) => (
+                <p key={`${r.fingerprint}-${r.at}`} className="muted small">
+                  {receiptLine(r)}{' '}
+                  <a href={r.url} target="_blank" rel="noreferrer">Open</a>{' '}
+                  <button className="ghost-button"
+                    onClick={() => void navigator.clipboard?.writeText(r.url)}>Copy link</button>{' '}
+                  <button className="ghost-button"
+                    onClick={() => setSiteNote('Make your changes in the preview above — publishing creates the next version, live stays up until then.')}>
+                    Make changes
+                  </button>
+                </p>
+              ))}
+            </div>
+          )}
         </article>
         <article className="cluster-cell">
           <strong>Lightning computer lane</strong>

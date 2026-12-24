@@ -61,3 +61,23 @@ export async function publishCloudflarePages({ slug, files, env = process.env, f
     note: verified ? 'Live verified: HTTP 200 and page content matches published site.'
       : 'Deployment created; live content not verified yet (propagation or mismatch) — open the URL to confirm.' };
 }
+
+/** Read-only live check for connection-drop recovery: is the site at
+ * slug.pages.dev actually serving this version? Content match, not
+ * status-only (placeholder returned 200 on 2026-12-21). No secrets,
+ * publishes nothing. */
+export async function checkPagesLive({ slug, html = '', fetchImpl = fetch }) {
+  const url = `https://${slug}.pages.dev`;
+  const title = String(html).match(/<title>([^<]{1,60})<\/title>/i)?.[1]?.trim();
+  try {
+    const r = await fetchImpl(url);
+    const body = await r.text().catch(() => '');
+    const placeholder = body.trim() === AXLION_PLACEHOLDER_HTML ||
+      /<h1>\s*Hello from Axlion\s*<\/h1>/i.test(body);
+    const live = r.status === 200 && body.trim().length > 0 && !placeholder;
+    const matches = live && (!title || body.includes(title));
+    return { live, matches, url, status: r.status };
+  } catch {
+    return { live: false, matches: false, url, status: null };
+  }
+}
