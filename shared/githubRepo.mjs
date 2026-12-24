@@ -41,3 +41,52 @@ export function planGithubRepo({ name, description, approved } = {}) {
     action: { type: 'create-github-repo', name: cleanName, description: cleanDesc, private: true, autoInit: false },
   };
 }
+
+// Import Axlion's own code into a new private repo (Afraz, 2026-12-24).
+// Source is Axlion's own GitHub repo main, read server-side with the same
+// token (Contents read/write) — no snapshot is baked into the serverless
+// bundle, so the import is always the current code. Secrets and build
+// junk never import, even if they somehow land in the source repo.
+export const AXLION_SOURCE_REPO = 'idatacoreinstitute-maker/axlion';
+export function isExcludedImportPath(path) {
+  const p = String(path ?? '');
+  if (!p || p.startsWith('/') || p.includes('..')) return true;
+  const parts = p.split('/');
+  if (parts.some((x) => ['node_modules', 'dist', '.git', '.netlify', '__pycache__'].includes(x))) return true;
+  const base = parts[parts.length - 1];
+  if (base === '.env.example') return false;
+  if (/^\.env(\..+)?$/.test(base)) return true;
+  if (/\.(pem|key|p12|pfx|pyc|log|tsbuildinfo)$/i.test(base)) return true;
+  if (/^(credentials?|secrets?)(\.|$)/i.test(base)) return true;
+  if (base === '.DS_Store') return true;
+  return false;
+}
+export function planGithubImport({ name, approved, overwriteApproved, manifest, target } = {}) {
+  const base = planGithubRepo({ name, approved: true });
+  if (base.status === 'invalid') return { status: 'invalid', errors: base.errors, action: null };
+  if (base.name.toLowerCase() === 'axlion') {
+    return { status: 'invalid', errors: ['Target cannot be Axlion itself — import into a different private repo.'], action: null };
+  }
+  const files = manifest?.files ?? 0; const bytes = manifest?.bytes ?? 0;
+  const nonempty = Boolean(target?.nonempty);
+  const warning = nonempty
+    ? `WARNING: "${base.name}" already has commits. Importing replaces its file tree with the Axlion snapshot in a new commit (old history stays, nothing is force-pushed or deleted from history).`
+    : '';
+  const approvalQuestion =
+    `Import Axlion code (${files} files, ${bytes} bytes, secrets/.env/node_modules excluded) `
+    + `into private repo "${base.name}"? ${warning}`.trim();
+  if (target && target.private !== true) {
+    return { status: 'invalid', errors: [`"${base.name}" is not private — Axlion code only imports into a private repo.`], action: null, approvalQuestion };
+  }
+  if (approved !== true) {
+    return { status: 'awaiting-approval', errors: [], action: null, name: base.name, manifest, target, warning, requiresOverwrite: nonempty, approvalQuestion };
+  }
+  if (nonempty && overwriteApproved !== true) {
+    return { status: 'awaiting-overwrite-approval', errors: [], action: null, name: base.name, manifest, target, warning, requiresOverwrite: true, approvalQuestion };
+  }
+  return {
+    status: 'ready', errors: [], name: base.name, manifest, target, warning,
+    requiresOverwrite: nonempty, approvalQuestion,
+    action: { type: 'import-axlion-code', name: base.name, overwrite: nonempty },
+  };
+}

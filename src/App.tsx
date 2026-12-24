@@ -240,6 +240,7 @@ export default function App() {
   const [repoAsk, setRepoAsk] = useState('');
   const [repoNote, setRepoNote] = useState('');
   const [repoBusy, setRepoBusy] = useState(false);
+  const [importAsk, setImportAsk] = useState<{ question: string; warning: string; requiresOverwrite: boolean } | null>(null);
   const [view, setView] = useState<View>(() =>
     typeof window !== 'undefined'
       ? viewFromSearch(window.location.search) ?? 'comms'
@@ -3941,7 +3942,7 @@ export default function App() {
                 <div className="badge-row">{secretBadge(status?.secrets.AXLION_GITHUB_TOKEN, 'AXLION_GITHUB_TOKEN')}</div>
                 <label className="field">
                   <span>New private repo name</span>
-                  <input value={repoName} onChange={(e) => { setRepoName(e.target.value); setRepoAsk(''); }} placeholder="axmigrate-incinerate-test" />
+                  <input value={repoName} onChange={(e) => { setRepoName(e.target.value); setRepoAsk(''); setImportAsk(null); }} placeholder="axmigrate-incinerate-test" />
                 </label>
                 <label className="field">
                   <span>Description (optional)</span>
@@ -3971,6 +3972,37 @@ export default function App() {
                       setRepoBusy(false);
                     })()}>Approve — create private repo</button>
                     <button className="ghost-button" type="button" disabled={repoBusy} onClick={() => setRepoAsk('')}>Cancel</button>
+                  </>
+                )}
+                <p className="muted small">
+                  Then import Axlion's own code into that private repo: dry plan shows the file
+                  count/size manifest first, secrets/.env/node_modules excluded, one commit,
+                  nothing deleted. A repo that already has commits needs a separate overwrite tap.
+                </p>
+                {!importAsk ? (
+                  <button className="ghost-button" type="button" disabled={repoBusy || !repoName.trim()} onClick={() => void (async () => {
+                    setRepoBusy(true); setRepoNote('');
+                    try {
+                      const d = await callFunction<{ status: string; approvalQuestion?: string; warning?: string; requiresOverwrite?: boolean; errors?: string[]; manifest?: { files: number; bytes: number; excluded: number } }>('github-repo', { body: { action: 'import-plan', name: repoName.trim() } });
+                      if (d.approvalQuestion) setImportAsk({ question: d.approvalQuestion, warning: d.warning ?? '', requiresOverwrite: Boolean(d.requiresOverwrite) });
+                      else setRepoNote((d.errors ?? ['Could not plan that import.']).join(' '));
+                    } catch (err) { setRepoNote(err instanceof Error ? err.message : String(err)); }
+                    setRepoBusy(false);
+                  })()}>Plan import Axlion code</button>
+                ) : (
+                  <>
+                    <p className="muted small">{importAsk.question}</p>
+                    {importAsk.warning && <p className="muted small"><strong>{importAsk.warning}</strong></p>}
+                    <button className="primary-button" type="button" disabled={repoBusy} onClick={() => void (async () => {
+                      setRepoBusy(true); setRepoNote('Importing Axlion code…');
+                      try {
+                        const d = await callFunction<{ status: string; fullName?: string; htmlUrl?: string; commit?: string; files?: number; verified?: boolean }>('github-repo', { body: { action: 'import', name: repoName.trim(), approved: true, overwriteApproved: importAsk.requiresOverwrite } });
+                        setRepoNote(d.status === 'imported' ? `Imported ${d.files} files into ${d.fullName} (commit ${String(d.commit).slice(0, 7)}, verified: ${d.verified ? 'yes' : 'check repo'}): ${d.htmlUrl}` : 'Not imported.');
+                        setImportAsk(null);
+                      } catch (err) { setRepoNote(err instanceof Error ? err.message : String(err)); }
+                      setRepoBusy(false);
+                    })()}>{importAsk.requiresOverwrite ? 'Approve — overwrite with Axlion code' : 'Approve — import Axlion code'}</button>
+                    <button className="ghost-button" type="button" disabled={repoBusy} onClick={() => setImportAsk(null)}>Cancel import</button>
                   </>
                 )}
                 {repoNote && <p className="muted small" role="status">{repoNote}</p>}
