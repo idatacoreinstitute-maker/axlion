@@ -60,7 +60,7 @@ test('reviral submit uses maxCredits lock + idempotency, poll ready', async () =
 });
 test('402 credits exhausted + 409 price changed are honest, no charge copy', async () => {
   const v = validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '24 credits' }, chosen({ REVIRAL_API_KEY: 'k' })).value;
-  for (const [code, re] of [[402, /credits are used up.*free GPU lane/], [409, /live price changed.*nothing was submitted/]]) {
+  for (const [code, re] of [[402, /credits are used up.*Macher alt lane.*Nothing switches automatically/], [409, /live price changed.*nothing was submitted/]]) {
     const r = await submitCloudJob(v, { REVIRAL_API_KEY: 'k' }, mockFetch([{ match: 'generate-media', status: code, body: {} }]));
     assert.equal(r.ok, false); assert.equal(r.status, 'Needs attention'); assert.match(r.error, re);
   }

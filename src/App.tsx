@@ -3051,7 +3051,7 @@ export default function App() {
                 <span>Video lane</span>
                 <select value={groloLane} onChange={(e) => { setGroloLane(e.target.value as 'cloud' | 'free'); setCloudConfirm(false); }}>
                   <option value="cloud">{GROLO_CLOUD_LABEL} — fast cloud, about a minute, synced audio (primary)</option>
-                  <option value="free">Grolo Macher free GPU lane — $0, slow queue (~80 min for 10s)</option>
+                  <option value="free">Grolo Macher 1.0 alt lane — $0, slow queue (~72 min) when cloud quota runs out</option>
                 </select>
               </label>
               {groloLane === 'cloud' && (
@@ -3223,6 +3223,16 @@ export default function App() {
                         </div>
                       )}
                       {job.error && <p className="error-note">{job.error}</p>}
+                      {job.lane === 'cloud' && job.status === 'failed' && (
+                        <div className="field-row">
+                          <button className="primary-button" onClick={() => {
+                            const { deduped } = enqueueGrolo(job.prompt, job.durationSeconds, job.steps, job.dialogue, true, 'free');
+                            if (deduped) setGroloError('That exact clip is already in the Macher queue.');
+                          }}>
+                            Cloud credits used up — use Macher alt lane (free, slower, ~72 min)
+                          </button>
+                        </div>
+                      )}
                       {job.status === 'done' && job.videoUrl && !job.previewUrl && (
                         <>
                           <video className="job-video" src={job.videoUrl} controls playsInline />

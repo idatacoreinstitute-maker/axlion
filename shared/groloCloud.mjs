@@ -84,7 +84,7 @@ export function cloudStatusCopy(rawStatus, detail = '') {
   return { status: 'Working', note: 'Checking on your clip…' };
 }
 export function cloudHttpErrorCopy(httpStatus) {
-  if (httpStatus === 402) return { status: 'Needs attention', error: 'Cloud credits are used up for now. Nothing was charged for this clip and your prompt is safe. Free daily credits refresh daily (exact amount is not published, and some video models may need purchased credits). Next: use the free GPU lane, or try again tomorrow.' };
+  if (httpStatus === 402) return { status: 'Needs attention', error: 'Cloud credits are used up for now. Nothing was charged for this clip and your prompt is safe. Free daily credits refresh daily (exact amount is not published, and some video models may need purchased credits). Next: use the Macher alt lane (free, slower — about 72 min), or try again tomorrow. Nothing switches automatically.' };
   if (httpStatus === 401 || httpStatus === 403) return { status: 'Needs attention', error: 'The cloud video key on the server was rejected. Nothing was charged and your prompt is safe. Next: check the key in Vercel env vars, or use the free GPU lane.' };
   if (httpStatus === 409) return { status: 'Needs attention', error: 'The live price changed from the confirmed estimate, so nothing was submitted or charged. Your prompt is safe. Next: check the new estimate and confirm again.' };
   if (httpStatus === 429) return { status: 'Waiting', error: 'The cloud lane is rate-limited right now. Nothing was charged. Next: wait a minute and try again, or use the free GPU lane.' };
