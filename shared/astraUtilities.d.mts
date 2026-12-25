@@ -51,3 +51,17 @@ export function calendarEventsForDay(
   events: CalendarEvent[], dateKey: string): CalendarEvent[];
 export function calendarEventCounts(
   events: CalendarEvent[], year: number, month: number): Record<string, number>;
+export const TASKS_MAX: number;
+export const TASK_TITLE_MAX: number;
+export interface AstraTask {
+  id: string; title: string; done: boolean;
+  createdAt: number; doneAt: number | null;
+}
+export function sanitizeTasks(raw: unknown): AstraTask[];
+export function upsertTask(tasks: AstraTask[], task: AstraTask): AstraTask[];
+export function toggleTask(
+  tasks: AstraTask[], id: string, now?: number): AstraTask[];
+export function deleteTask(tasks: AstraTask[], id: string): AstraTask[];
+export function clearDoneTasks(tasks: AstraTask[]): AstraTask[];
+export function taskSummary(tasks: AstraTask[]):
+  { waiting: number; done: number; status: string };

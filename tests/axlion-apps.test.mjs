@@ -11,6 +11,8 @@ import {
   normalizePaintColor, normalizePaintWidth, paintPoint,
   parseTimerInput, sanitizeNotes, sanitizeStrokes, searchNotes,
   stopwatchElapsedMs, strokeLength, timerRemainingMs, upsertNote,
+  TASKS_MAX, clearDoneTasks, deleteTask, sanitizeTasks, taskSummary,
+  toggleTask, upsertTask,
 } from '../shared/astraUtilities.mjs';
 import {
   APP_STATUSES, AXLION_APPS, appLabel, axlionApp, handoffsFor,
@@ -213,4 +215,73 @@ test('calendar utility: event sanitize caps, upsert, delete, day filter', () => 
   assert.match(app, /case 'calendar':/);
   const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
   assert.match(lib, /\| 'calendar'/);
+});
+
+test('tasks utility: sanitize, toggle, clear done, status language', () => {
+  assert.ok(sidebarApps().some((a) => a.view === 'tasks'));
+  assert.equal(axlionApp('tasks').group, 'astraos');
+  assert.ok(searchApps('todo').some((a) => a.view === 'tasks'));
+  assert.ok(searchApps('checklist').some((a) => a.view === 'tasks'));
+  const tasks = sanitizeTasks([
+    { id: 'a', title: '  Practice Surah  ', done: false, createdAt: 2 },
+    { id: 'a', title: 'dupe', createdAt: 9 },
+    { id: 'b', title: 'Finished thing', done: true, createdAt: 1, doneAt: 50 },
+    { id: 'c', title: '   ' },
+    { id: '', title: 'junk' }, 'junk', null,
+    { id: 'd', title: 'x'.repeat(500), done: 'yes', createdAt: 'no' },
+  ]);
+  // Waiting first (oldest first), Done last; junk/dupe/blank dropped.
+  assert.deepEqual(tasks.map((t) => t.id), ['d', 'a', 'b']);
+  assert.equal(tasks[1].title, 'Practice Surah');
+  assert.equal(tasks[0].title.length, 160);
+  assert.equal(tasks[0].done, false); // only literal true is Done
+  assert.equal(tasks[0].createdAt, 0);
+  assert.deepEqual(sanitizeTasks('nope'), []);
+  const many = Array.from({ length: TASKS_MAX + 50 }, (_, i) => ({
+    id: `t${i}`, title: `task ${i}`, createdAt: i,
+  }));
+  assert.equal(sanitizeTasks(many).length, TASKS_MAX);
+  // Toggle Waiting -> Done stamps doneAt; toggling back clears it.
+  const done = toggleTask(tasks, 'a', 100);
+  assert.equal(done.find((t) => t.id === 'a').done, true);
+  assert.equal(done.find((t) => t.id === 'a').doneAt, 100);
+  const reopened = toggleTask(done, 'a', 200);
+  assert.equal(reopened.find((t) => t.id === 'a').done, false);
+  assert.equal(reopened.find((t) => t.id === 'a').doneAt, null);
+  // Unknown id is a no-op, not a crash.
+  assert.deepEqual(toggleTask(tasks, 'zzz').map((t) => t.id),
+    tasks.map((t) => t.id));
+  const added = upsertTask(tasks,
+    { id: 'e', title: 'New one', done: false, createdAt: 3, doneAt: null });
+  assert.equal(added.length, 4);
+  assert.equal(upsertTask(tasks, { id: 'z', title: ' ' }).length, 3);
+  assert.deepEqual(deleteTask(added, 'e').map((t) => t.id),
+    tasks.map((t) => t.id));
+  assert.deepEqual(clearDoneTasks(done).map((t) => t.done), [false]);
+  // Shared status language: Ready / Waiting / Done.
+  assert.deepEqual(taskSummary([]), { waiting: 0, done: 0, status: 'Ready' });
+  assert.deepEqual(taskSummary(tasks), { waiting: 2, done: 1, status: 'Waiting' });
+  assert.equal(taskSummary(clearDoneTasks(tasks).map(
+    (t) => ({ ...t, done: true, doneAt: 1 }))).status, 'Done');
+  // Honest labelling + wiring, same as Calendar/Notes siblings.
+  const ui = readFileSync(new URL('../src/AstraApps.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /TasksApp/);
+  assert.match(ui, /axlion-tasks-v1/);
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /case 'tasks':/);
+  const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
+  assert.match(lib, /\| 'tasks'/);
+});
+
+test('registry drift guard: every app view is typed and routed', () => {
+  // One registry means a new app must land in all three places:
+  // registry, View union, and the render switch (comms/astraos are
+  // the shell surfaces, routed outside renderAppContent).
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
+  for (const a of AXLION_APPS) {
+    assert.match(lib, new RegExp(`\\| '${a.view}'`), `View union: ${a.view}`);
+    if (a.view === 'comms' || a.view === 'astraos') continue;
+    assert.match(app, new RegExp(`case '${a.view}':`), `route: ${a.view}`);
+  }
 });

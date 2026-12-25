@@ -6,9 +6,11 @@ import {
   deleteNote, formatClockDuration, lapDeltas, noteTitle,
   normalizePaintColor, normalizePaintWidth, paintPoint,
   parseCalendarDateKey, parseTimerInput, sanitizeCalendarEvents,
-  sanitizeNotes, sanitizeStrokes, searchNotes, shiftCalendarMonth,
-  stopwatchElapsedMs, timerRemainingMs, upsertCalendarEvent, upsertNote,
-  type AstraNote, type CalendarEvent, type PaintStroke,
+  clearDoneTasks, deleteTask, sanitizeNotes, sanitizeStrokes,
+  sanitizeTasks, searchNotes, shiftCalendarMonth, stopwatchElapsedMs,
+  taskSummary, timerRemainingMs, toggleTask, upsertCalendarEvent,
+  upsertNote, upsertTask,
+  type AstraNote, type AstraTask, type CalendarEvent, type PaintStroke,
 } from '../shared/astraUtilities.mjs';
 
 // AstraOS features disassembled onto the Axlion sidebar
@@ -409,6 +411,71 @@ export function CalendarApp() {
   );
 }
 
+export function TasksApp() {
+  const [tasks, setTasks] = useState<AstraTask[]>(() =>
+    sanitizeTasks(loadJson('axlion-tasks-v1', [])));
+  const [newTitle, setNewTitle] = useState('');
+  const persist = (next: AstraTask[]) => {
+    setTasks(next); saveJson('axlion-tasks-v1', next);
+  };
+  const summary = taskSummary(tasks);
+  return (
+    <div className="panel-scroll"><section className="panel">
+      <h2>Tasks</h2>
+      <p className="muted">Local utility, saved on this device only —
+        not synced or sent anywhere. Status: {summary.status}
+        {' '}({summary.waiting} waiting · {summary.done} done).</p>
+      <form className="field-row" onSubmit={(e) => {
+        e.preventDefault();
+        const title = newTitle.trim();
+        if (!title) return;
+        persist(upsertTask(tasks, {
+          id: `task-${Date.now()}`, title, done: false,
+          createdAt: Date.now(), doneAt: null,
+        }));
+        setNewTitle('');
+      }}>
+        <input className="grow" value={newTitle} aria-label="New task"
+          onChange={(e) => setNewTitle(e.target.value)}
+          placeholder="Add a task" />
+        <button className="primary-button" type="submit"
+          style={{ minHeight: 48 }}>Add task</button>
+      </form>
+      {tasks.length === 0 && (
+        <p className="muted">No tasks yet. Add your first one above.</p>)}
+      {tasks.map((task) => (
+        <div className="field-row" key={task.id}>
+          <button className="primary-button grow" type="button"
+            aria-pressed={task.done}
+            aria-label={`${task.done ? 'Reopen' : 'Mark done'}: ${task.title}`}
+            onClick={() => persist(toggleTask(tasks, task.id))}
+            style={{
+              minHeight: 48, textAlign: 'left',
+              textDecoration: task.done ? 'line-through' : undefined,
+              opacity: task.done ? 0.6 : undefined,
+            }}>
+            {task.done ? '☑ Done · ' : '☐ Waiting · '}{task.title}
+          </button>
+          <button className="primary-button" type="button"
+            aria-label={`Delete ${task.title}`}
+            style={{ minHeight: 48 }}
+            onClick={() => persist(deleteTask(tasks, task.id))}>
+            Delete
+          </button>
+        </div>
+      ))}
+      {summary.done > 0 && (
+        <button className="primary-button" type="button"
+          style={{ minHeight: 48 }}
+          onClick={() => persist(clearDoneTasks(tasks))}>
+          Clear {summary.done} done task{summary.done === 1 ? '' : 's'}
+        </button>
+      )}
+      <p className="muted small">{tasks.length} task(s) saved on this device</p>
+    </section></div>
+  );
+}
+
 export default function AstraApps({ view }: { view: string }) {
   if (view === 'calculator') return <CalculatorApp />;
   if (view === 'editor') return <EditorApp />;
@@ -416,5 +483,6 @@ export default function AstraApps({ view }: { view: string }) {
   if (view === 'notes') return <NotesApp />;
   if (view === 'paint') return <PaintApp />;
   if (view === 'calendar') return <CalendarApp />;
+  if (view === 'tasks') return <TasksApp />;
   return <SnakeApp />;
 }

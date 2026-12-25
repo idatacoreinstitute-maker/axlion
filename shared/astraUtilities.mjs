@@ -280,3 +280,73 @@ export function calendarEventCounts(events, year, month) {
   }
   return counts;
 }
+
+// ---- Tasks (local to-do list) ----
+// Same honest scope as Clock/Notes/Paint/Calendar: a local utility
+// on the sidebar, not a faked guest app. Tasks never leave this
+// device; nothing is synced or sent anywhere. Status language is
+// the shared one: open tasks are Waiting, finished ones are Done.
+
+export const TASKS_MAX = 300;
+export const TASK_TITLE_MAX = 160;
+
+/** Validate whatever came out of localStorage; drop junk, cap sizes. */
+export function sanitizeTasks(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id ?? '').slice(0, 64);
+    const title = String(item.title ?? '').trim().slice(0, TASK_TITLE_MAX);
+    if (!id || seen.has(id) || !title) continue;
+    seen.add(id);
+    out.push({
+      id, title,
+      done: item.done === true,
+      createdAt: Number.isFinite(item.createdAt) ? item.createdAt : 0,
+      doneAt: Number.isFinite(item.doneAt) ? item.doneAt : null,
+    });
+    if (out.length >= TASKS_MAX) break;
+  }
+  // Waiting first (oldest first), then Done (most recently done first).
+  return out.sort((a, b) =>
+    (a.done === b.done
+      ? (a.done ? (b.doneAt ?? 0) - (a.doneAt ?? 0) : a.createdAt - b.createdAt)
+      : (a.done ? 1 : -1))
+    || a.title.localeCompare(b.title));
+}
+
+export function upsertTask(tasks, task) {
+  const clean = sanitizeTasks([task])[0];
+  if (!clean) return sanitizeTasks(tasks);
+  return sanitizeTasks(
+    [clean, ...sanitizeTasks(tasks).filter((t) => t.id !== clean.id)]);
+}
+
+/** Flip Waiting <-> Done, stamping doneAt when finishing. */
+export function toggleTask(tasks, id, now = Date.now()) {
+  return sanitizeTasks(tasks.map((t) => (t.id === id
+    ? { ...t, done: !t.done, doneAt: !t.done ? now : null }
+    : t)));
+}
+
+export function deleteTask(tasks, id) {
+  return sanitizeTasks(tasks).filter((t) => t.id !== id);
+}
+
+/** Remove every Done task; Waiting tasks are untouched. */
+export function clearDoneTasks(tasks) {
+  return sanitizeTasks(tasks).filter((t) => !t.done);
+}
+
+/** { waiting, done, status } in the shared status language. */
+export function taskSummary(tasks) {
+  const clean = sanitizeTasks(tasks);
+  const done = clean.filter((t) => t.done).length;
+  const waiting = clean.length - done;
+  return {
+    waiting, done,
+    status: clean.length === 0 ? 'Ready' : waiting > 0 ? 'Waiting' : 'Done',
+  };
+}

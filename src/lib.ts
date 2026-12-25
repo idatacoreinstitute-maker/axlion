@@ -53,6 +53,7 @@ export type View =
   | 'notes'
   | 'paint'
   | 'calendar'
+  | 'tasks'
   | 'grolo-director';
 
 export interface DisplayMessage {
