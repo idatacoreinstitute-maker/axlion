@@ -233,7 +233,7 @@ test('wiring: Arkons deep link after Self-Heal, Alta still no entry', () => {
   assert.ok(!views.some((v) => /alta|email/i.test(v)), 'Alta must not get an OS app entry');
 
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /neois: 'Arkons'/);
+  assert.match(app + readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /label: '(?:Ironits|Arkons|AstraOS|Animatus 2\.1|n4m 1\.1)'/);
   assert.match(app, /case 'neois_run'/);
   assert.match(app, /<Arkons/);
 

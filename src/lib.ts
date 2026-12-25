@@ -45,7 +45,10 @@ export type View =
   | 'minicad'
   | 'hearing'
   | 'n4m'
-  | 'settings';
+  | 'settings'
+  | 'calculator'
+  | 'editor'
+  | 'snake';
 
 export interface DisplayMessage {
   id: string;

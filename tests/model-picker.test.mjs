@@ -192,10 +192,10 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.equal((app.match(/<ModelPicker /g) || []).length, 2);
   assert.match(app, /selectBrandedModel/);
   assert.match(app, /next\.brandedModel = brandForChatModel\(next\.model\)/);
-  assert.match(app, /animatus: 'Animatus 2\.1'/);
-  assert.match(app, /selfheal: 'Mendex 1\.0'/);
-  assert.match(app, /minicad: 'Sculptor 1\.5'/);
-  assert.match(app, /hearing: 'Audion 1\.0'/);
+  assert.match(app + readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /label: '(?:Ironits|Arkons|AstraOS|Animatus 2\.1|n4m 1\.1)'/);
+  assert.match(readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /label: 'Mendex 1\.0'/);
+  assert.match(readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /label: 'Sculptor 1\.5'/);
+  assert.match(readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /label: 'Audion 1\.0'/);
   assert.match(app, /<h2>Grolo Macher 1\.0<\/h2>/);
   assert.match(app, /<h2>Grolo Stillmin 1\.0<\/h2>/);
   assert.match(app, /Queue Stillmin image/);

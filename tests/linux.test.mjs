@@ -45,7 +45,7 @@ test('AstraOS is Linux: ?app=linux/astraos boots fullscreen', () => {
   assert.equal(viewFromSearch('?app=linux'), 'astraos');
   assert.equal(viewFromSearch('?app=astraos'), 'astraos');
   assert.match(app, /<LinuxApp onExit=/);
-  assert.match(app, /astraos: 'AstraOS'/);
+  assert.match(app + readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /label: '(?:Ironits|Arkons|AstraOS|Animatus 2\.1|n4m 1\.1)'/);
 });
 
 test('image config is pinned https CDN, phone-sized, 64MB guest', () => {

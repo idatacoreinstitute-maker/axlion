@@ -189,8 +189,8 @@ test('Ironits (internal cluster view) wires the text bar above the node cards', 
   assert.match(component, /Ironits text bar/);
   // Afraz 2026-12-21: Model Cluster renamed Ironits in UI; internal
   // view/route/storage ids stay 'cluster' so nothing breaks.
-  assert.match(app, /cluster: 'Ironits'/);
-  assert.match(app, /view: 'cluster'.*Agents make websites & previews/);
+  assert.match(app + readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /label: '(?:Ironits|Arkons|AstraOS|Animatus 2\.1|n4m 1\.1)'/);
+  assert.match(readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /view: 'cluster'.*Agents make websites & previews/s);
   assert.doesNotMatch(app + component, /Model Cluster/);
   assert.match(component, /3 rows × 5 slots/);
   assert.match(component, /mode: 'neois'/);

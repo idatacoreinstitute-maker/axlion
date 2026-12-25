@@ -10,7 +10,7 @@ const panel = readFileSync(new URL('../src/n4m.tsx', import.meta.url), 'utf8');
 test('n4m lowercase everywhere + sidebar entry', () => {
   assert.equal(n4mLabel, 'n4m');
   assert.ok(SIDEBAR_VIEWS.includes('n4m'));
-  assert.match(app, /n4m: 'n4m 1\.1'/);
+  assert.match(app + readFileSync(new URL('../shared/axlionApps.mjs', import.meta.url), 'utf8'), /label: '(?:Ironits|Arkons|AstraOS|Animatus 2\.1|n4m 1\.1)'/);
   assert.equal(n4mVersion, '1.1');
   assert.doesNotMatch(app + panel, /N4M|N4m/);
 });

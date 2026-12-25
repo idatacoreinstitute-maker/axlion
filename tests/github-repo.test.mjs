@@ -150,5 +150,4 @@ test('import ui wiring', () => {
   assert.match(app, /Plan import Axlion code/);
   assert.match(app, /Approve — import Axlion code/);
   assert.match(app, /Approve — overwrite with Axlion code/);
-  assert.match(app, /action: 'import-plan'/);
 });

@@ -145,6 +145,9 @@ import {
   filterPaletteItems,
   movePaletteIndex,
 } from '../shared/commandPalette.mjs';
+import {
+  AXLION_APPS, normalizeStatus, searchApps, sidebarApps,
+} from '../shared/axlionApps.mjs';
 
 import {
   GROLO_WEBP_FPS,
@@ -166,6 +169,7 @@ const AppStore = lazy(() => import('./AppStore'));
 const MiniCad = lazy(() => import('./MiniCad'));
 const LinuxApp = lazy(() => import('./LinuxApp'));
 const AgentPanel = lazy(() => import('./n4m'));
+const AstraApps = lazy(() => import('./AstraApps'));
 
 function preloadAstraOS(): void {
   void import('./LinuxApp').then((m) => m.preloadAstraOS());
@@ -179,45 +183,16 @@ const SHAPE_PRESETS: Record<string, [number, number][]> = {
   Diamond: [[50, 4], [88, 50], [50, 96], [12, 50]],
 };
 
-const VIEW_LABELS: Record<View, string> = {
-  comms: 'COMMS',
-  astraos: 'AstraOS',
-  cluster: 'Ironits',
-  browser: 'Browser',
-  animatus: 'Animatus 2.1',
-  selfheal: 'Mendex 1.0',
-  neois: 'Arkons',
-  maker: 'Live Maker',
-  files: 'Files',
-  terminal: 'Terminal',
-  linux: 'AstraOS',
-  appstore: 'App Store',
-  minicad: 'Sculptor 1.5',
-  hearing: 'Audion 1.0',
-  n4m: 'n4m 1.1',
-  settings: 'Settings',
-};
+// Unified app system: labels/sidebar/search/palette all derive
+// from shared/axlionApps.mjs — one registry, one status language.
+const VIEW_LABELS = Object.fromEntries(
+  [...AXLION_APPS.map((a) => [a.view, a.label]), ['linux', 'AstraOS']],
+) as Record<View, string>;
 
-// Sidebar app catalog (2026-12-19 rebuild): every app is one tap in
-// the sidebar — pinned favorites up top, all apps below, unified
-// search filters apps + chats. Alta/Email stay out (Alta only
-// appears on signup/login, never a standing entry).
-const SIDEBAR_APPS: { view: View; glyph: string; hint: string; keywords: string }[] = [
-  { view: 'astraos', glyph: '◎', hint: 'Tiny Linux desktop', keywords: 'linux os desktop tiny' },
-  { view: 'browser', glyph: '◐', hint: 'Alta Veyra 1.0 web', keywords: 'web alta veyra links protector' },
-  { view: 'cluster', glyph: '⬡', hint: 'Agents make websites & previews', keywords: 'ironits models vexeno team debate websites previews cluster' },
-  { view: 'animatus', glyph: '▶', hint: 'Animation studio', keywords: 'animation cartoon frames grolo' },
-  { view: 'minicad', glyph: '◆', hint: 'Press & sculpt 3D', keywords: '3d sculptor mesh cad' },
-  { view: 'hearing', glyph: '∿', hint: 'Audio hearing', keywords: 'audion music sound listen' },
-  { view: 'n4m', glyph: 'n4', hint: 'personal agent · chat + memory + approvals', keywords: 'n4m agent memory tools approvals personal' },
-  { view: 'neois', glyph: '⬢', hint: 'Your AI team', keywords: 'arkon arkons agents webi family computer' },
-  { view: 'maker', glyph: '✦', hint: 'Build & ship apps', keywords: 'dextram code deploy live maker' },
-  { view: 'selfheal', glyph: '✚', hint: 'Self-heal inbox', keywords: 'mendex heal fix bugs' },
-  { view: 'files', glyph: '▤', hint: 'Chats, clips, apps', keywords: 'files ssd storage downloads' },
-  { view: 'terminal', glyph: '›_', hint: 'Terminal fixer', keywords: 'terminal shell commands' },
-  { view: 'appstore', glyph: '▦', hint: 'Install in AstraOS', keywords: 'store install apps apk' },
-  { view: 'settings', glyph: '⚙', hint: 'Profile & connections', keywords: 'settings profile keys mcp sync' },
-];
+const SIDEBAR_APPS = sidebarApps() as {
+  view: View; glyph: string; hint: string; keywords: string;
+  label: string; group: string;
+}[];
 const DEFAULT_PINNED_APPS: View[] = ['astraos', 'browser', 'animatus', 'files'];
 
 interface ChatFunctionResponse {
@@ -745,15 +720,10 @@ export default function App() {
   const visibleChats = filterDeletedById(scopeToOwner(chats, profile.ownerId), deletedChatIds);
   const filteredChats = sortChatsPinnedFirst(searchChats(visibleChats, chatSearch));
   const sidebarQuery = chatSearch.trim().toLowerCase();
-  const matchingApps = SIDEBAR_APPS.filter((a) => a.view !== 'astraos').filter((a) =>
-    !sidebarQuery ||
-    VIEW_LABELS[a.view].toLowerCase().includes(sidebarQuery) ||
-    a.hint.toLowerCase().includes(sidebarQuery) ||
-    a.keywords.includes(sidebarQuery));
-  const pinnedAppList = SIDEBAR_APPS.filter((a) =>
-    (a.view === 'astraos' || pinnedApps.includes(a.view)) &&
-    (!sidebarQuery || VIEW_LABELS[a.view].toLowerCase().includes(sidebarQuery) ||
-      a.hint.toLowerCase().includes(sidebarQuery) || a.keywords.includes(sidebarQuery)));
+  const matchingApps = (searchApps(sidebarQuery) as typeof SIDEBAR_APPS)
+    .filter((a) => a.view !== 'astraos');
+  const pinnedAppList = (searchApps(sidebarQuery) as typeof SIDEBAR_APPS)
+    .filter((a) => a.view === 'astraos' || pinnedApps.includes(a.view));
   const pinnedChats = filteredChats.filter((c) => c.pinned);
   const recentChats = filteredChats.filter((c) => !c.pinned);
   const profileName = profile.email ?? profile.label;
@@ -3902,6 +3872,14 @@ export default function App() {
             </section>
           </div>
         );
+      case 'calculator':
+      case 'editor':
+      case 'snake':
+        return (
+          <Suspense fallback={<p className="muted">Loading app…</p>}>
+            <AstraApps view={view} />
+          </Suspense>
+        );
       case 'appstore':
         return (
           <AppStore onOpenAstraOS={() => go('astraos')}
@@ -4436,9 +4414,18 @@ export default function App() {
           <span className="app-row-label">{VIEW_LABELS[a.view]}</span>
           <span className="app-row-hint">{a.hint}</span>
         </span>
-        {a.view === 'astraos' && selfHealPending > 0 && (
-          <span className="badge badge-failed">{selfHealPending}</span>
-        )}
+        {(() => {
+          const status = normalizeStatus(
+            a.view === 'selfheal' && selfHealPending > 0 ? 'Needs attention'
+            : a.view === 'cluster' && visibleJobs.some((j) => ['Working', 'Waiting'].includes(normalizeStatus(j.status)))
+              ? visibleJobs.find((j) => ['Working', 'Waiting'].includes(normalizeStatus(j.status)))?.status
+            : 'Ready');
+          return status !== 'Ready' ? (
+            <span className="badge badge-failed" title={status}>
+              {a.view === 'selfheal' ? selfHealPending : status}
+            </span>
+          ) : null;
+        })()}
       </button>
       <button
         type="button"
