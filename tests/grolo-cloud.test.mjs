@@ -177,3 +177,31 @@ test('agnes absent key / trial ended 402 / daily cap / bad duration never bill',
   const pollNoKey = await pollCloudJob({ provider: 'agnes', jobId: 'vid-1' }, {}, mockFetch([]));
   assert.equal(pollNoKey.ok, false);
 });
+
+test('agnes 503 preserves sanitized provider detail instead of swallowing it', async () => {
+  const v = validateGroloCloudRequest({ ...base, idempotencyKey: 'job-agnes-5031', confirmSpend: true,
+    confirmedLabel: '$0 (limited-time free trial)' }, chosen({ AGNES_API_KEY: 'k' })).value;
+  const r = await submitCloudJob(v, { AGNES_API_KEY: 'k' },
+    mockFetch([{ match: 'apihub.agnes-ai.com/v1/videos', status: 503,
+      body: { detail: 'Agnes Video 2.5 Flash temporarily unavailable', request_id: 'req-503' } }]));
+  assert.equal(r.ok, false);
+  assert.equal(r.httpStatus, 503);
+  assert.equal(r.upstreamStatus, 503);
+  assert.equal(r.upstreamRequestId, 'req-503');
+  assert.match(r.error, /returned an error \(503\)/);
+  assert.match(r.error, /Provider detail: cloud lane temporarily unavailable/);
+  assert.doesNotMatch(r.error, /agnes/i);
+});
+
+test('cloud network throw and accepted-but-no-job-id become honest 502s', async () => {
+  const v = validateGroloCloudRequest({ ...base, idempotencyKey: 'job-agnes-net1', confirmSpend: true,
+    confirmedLabel: '$0 (limited-time free trial)' }, chosen({ AGNES_API_KEY: 'k' })).value;
+  const thrown = await submitCloudJob(v, { AGNES_API_KEY: 'k' },
+    async () => { throw new TypeError('fetch failed'); });
+  assert.equal(thrown.ok, false); assert.equal(thrown.httpStatus, 502);
+  assert.match(thrown.error, /Provider detail: network error: TypeError fetch failed/);
+  const noId = await submitCloudJob({ ...v, idempotencyKey: 'job-agnes-noid' }, { AGNES_API_KEY: 'k' },
+    mockFetch([{ match: 'apihub.agnes-ai.com/v1/videos', status: 200, body: { status: 'pending' } }]));
+  assert.equal(noId.ok, false); assert.equal(noId.httpStatus, 502); assert.equal(noId.upstreamStatus, 200);
+  assert.match(noId.error, /returned no job id/);
+});

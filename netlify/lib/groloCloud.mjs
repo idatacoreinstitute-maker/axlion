@@ -64,12 +64,49 @@ export function cloudQuote(env, durationSeconds, engine = 'primary') {
 const MODELS = { agnes: 'agnes-video-2.5-flash', reviral: 'muse-video-2-720p', 'reviral-veo': 'veo-3.1-lite', toapis: 'muse-video-2', openrouter: 'meta/muse-video-2' };
 const ENV_KEYS = { agnes: 'AGNES_API_KEY', seedance: 'SEEDANCE_API_KEY', reviral: 'REVIRAL_API_KEY', 'reviral-veo': 'REVIRAL_API_KEY', toapis: 'TOAPIS_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
 
+function safeUpstreamDetail(value) {
+  const raw = typeof value === 'string' ? value
+    : value && typeof value === 'object'
+      ? value.detail || value.message || value.error?.message || value.error || value.code || ''
+      : '';
+  return String(raw || '')
+    .replace(/Bearer\s+[^\s"']+/gi, 'Bearer [redacted]')
+    .replace(/\b(?:sk|api)[-_][A-Za-z0-9_-]{8,}\b/g, '[redacted]')
+    .replace(/agnes(?:[-_ ]?ai|[-_ ]video[-_ ]2\.5(?:[-_ ]flash)?)?/gi, 'cloud lane')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
+
 async function call(fetchFn, url, key, opts = {}) {
-  const res = await fetchFn(url, { ...opts, headers: {
-    Authorization: `Bearer ${key}`, 'content-type': 'application/json', ...(opts.headers || {}) } });
+  let res;
+  try {
+    res = await fetchFn(url, { ...opts, headers: {
+      Authorization: `Bearer ${key}`, 'content-type': 'application/json', ...(opts.headers || {}) } });
+  } catch (err) {
+    return { httpStatus: 502, ok: false, data: null,
+      detail: safeUpstreamDetail(`network error: ${err?.name || 'Error'} ${err?.message || ''}`) };
+  }
   let data = null;
   try { data = await res.json(); } catch { /* non-JSON */ }
-  return { httpStatus: res.status, ok: res.ok, data };
+  const requestId = safeUpstreamDetail(
+    res.headers?.get?.('x-request-id') || res.headers?.get?.('request-id') || data?.request_id || data?.requestId || '');
+  return { httpStatus: res.status, ok: res.ok, data,
+    detail: safeUpstreamDetail(data), ...(requestId ? { requestId } : {}) };
+}
+
+function upstreamFailure(provider, r, operation = 'submit') {
+  const httpStatus = r.ok ? 502 : r.httpStatus;
+  const detail = r.detail || (r.ok ? 'provider accepted the request but returned no job id' : '');
+  const copy = cloudHttpErrorCopy(httpStatus);
+  // Server log only: provider/status/detail/request id. Never prompt or key.
+  console.error('[grolo-cloud]', JSON.stringify({ provider, operation,
+    upstreamStatus: r.httpStatus, detail, requestId: r.requestId || null }));
+  return { ok: false, provider, httpStatus, upstreamStatus: r.httpStatus,
+    ...(detail ? { upstreamDetail: detail } : {}),
+    ...(r.requestId ? { upstreamRequestId: r.requestId } : {}),
+    status: copy.status,
+    error: detail ? `${copy.error} Provider detail: ${detail}` : copy.error };
 }
 
 // $0 trial lane guards. Serverless has no shared store, so the daily
@@ -108,8 +145,11 @@ export async function submitCloudJob(value, env = process.env, fetchFn = fetch) 
       if (idempotencyKey) agnesSeenJobs.set(idempotencyKey, done);
       return done;
     }
-    if (r.httpStatus === 402) return { ok: false, provider, httpStatus: 402, status: 'Needs attention',
-      error: 'The $0 free trial on this lane has ended, so Grolo stopped instead of billing. Nothing was charged and your prompt is safe. Next: use the Macher alt lane (free, slower — about 72 min), or check the next cloud lane estimate. Nothing switches automatically.' };
+    if (r.httpStatus === 402) {
+      const failure = upstreamFailure(provider, r);
+      return { ...failure, httpStatus: 402, status: 'Needs attention',
+        error: `The $0 free trial on this lane has ended, so Grolo stopped instead of billing. Nothing was charged and your prompt is safe. Next: use the Macher alt lane (free, slower — about 72 min), or check the next cloud lane estimate. Nothing switches automatically.${r.detail ? ` Provider detail: ${r.detail}` : ''}` };
+    }
   } else if (provider === 'seedance') {
     const long = durationSeconds > 15;
     r = await call(fetchFn, `https://seedanceapi.org/${long ? 'v3' : 'v2'}/generate`, key, { method: 'POST',
@@ -142,7 +182,7 @@ export async function submitCloudJob(value, env = process.env, fetchFn = fetch) 
     if (r.ok && r.data?.id) return { ok: true, provider, jobId: r.data.id,
       statusUrl: r.data.polling_url || null, estimate };
   }
-  return { ok: false, provider, httpStatus: r.httpStatus, ...cloudHttpErrorCopy(r.httpStatus) };
+  return upstreamFailure(provider, r, 'submit');
 }
 
 function safePollUrl(provider, jobId, statusUrl) {
@@ -169,7 +209,7 @@ export async function pollCloudJob({ provider, jobId, statusUrl }, env = process
   const key = env[ENV_KEYS[provider]];
   if (!key) return { ok: false, httpStatus: 503, ...cloudHttpErrorCopy(401) };
   const r = await call(fetchFn, safePollUrl(provider, jobId, statusUrl), key, { method: 'GET' });
-  if (!r.ok) return { ok: false, provider, httpStatus: r.httpStatus, ...cloudHttpErrorCopy(r.httpStatus) };
+  if (!r.ok) return upstreamFailure(provider, r, 'poll');
   const d = r.data?.data && ['reviral', 'reviral-veo', 'seedance'].includes(provider) ? r.data.data : r.data;
   const raw = d?.status || '';
   const copy = cloudStatusCopy(raw === 'SUCCESS' ? 'completed' : raw === 'FAILED' ? 'failed' : raw === 'IN_PROGRESS' ? 'running' : raw, d?.error_message || d?.error?.message || d?.error || '');

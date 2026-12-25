@@ -20,7 +20,8 @@ export async function handler(event) {
     { error: checked.error, status: checked.status, quote: checked.quote || null });
   const result = await submitCloudJob(checked.value);
   if (!result.ok) return json(result.httpStatus === 402 ? 402 : 502,
-    { error: result.error, status: result.status });
+    { error: result.error, status: result.status, upstreamStatus: result.upstreamStatus || null,
+      upstreamDetail: result.upstreamDetail || null, upstreamRequestId: result.upstreamRequestId || null });
   return json(202, { jobId: result.jobId, provider: result.provider, statusUrl: result.statusUrl || null,
     status: 'Waiting', lane: GROLO_CLOUD_LABEL, estimate: result.estimate,
     creditsCharged: result.creditsCharged ?? null,

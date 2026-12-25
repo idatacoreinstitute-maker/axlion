@@ -23,7 +23,9 @@ export async function handler(event) {
   const provider = ['agnes', 'seedance', 'reviral', 'reviral-veo', 'toapis', 'openrouter'].includes(q.provider) ? q.provider : null;
   if (!provider || !q.jobId) return json(400, { error: 'provider and jobId are required.', status: 'Needs your input' });
   const result = await pollCloudJob({ provider, jobId: q.jobId, statusUrl: q.statusUrl || null });
-  if (!result.ok) return json(502, { error: result.error, status: result.status });
+  if (!result.ok) return json(502, { error: result.error, status: result.status,
+    upstreamStatus: result.upstreamStatus || null, upstreamDetail: result.upstreamDetail || null,
+    upstreamRequestId: result.upstreamRequestId || null });
   const { ok, ...rest } = result;
   if (rest.videoUrl?.startsWith('__proxy__:')) {
     rest.videoUrl = `/api/grolo-cloud-status?action=content&jobId=${encodeURIComponent(q.jobId)}`;
