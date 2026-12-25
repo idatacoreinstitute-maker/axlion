@@ -380,3 +380,59 @@ test('colors utility: hex/rgb/hsl, palette sanitize, junk rejected', () => {
   const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
   assert.match(lib, /\| 'colors'/);
 });
+
+test('focus utility: short chunks, breaks, tally, junk sanitized', async () => {
+  const {
+    BREAK_PRESETS, FOCUS_PRESETS, advanceFocus, focusRemainingMs,
+    focusStatus, pauseFocus, resetFocus, resumeFocus,
+    sanitizeFocusState, startBreak, startFocus,
+  } = await import('../shared/astraUtilities.mjs');
+  assert.ok(sidebarApps().some((a) => a.view === 'focus'));
+  assert.equal(axlionApp('focus').group, 'astraos');
+  assert.ok(searchApps('pomodoro').some((a) => a.view === 'focus'));
+  assert.ok(searchApps('memorize').some((a) => a.view === 'focus'));
+  assert.deepEqual(FOCUS_PRESETS, [5, 10, 15, 25]);
+  assert.deepEqual(BREAK_PRESETS, [2, 5, 10]);
+  // Junk state falls back to honest defaults.
+  assert.deepEqual(sanitizeFocusState(null), {
+    focusMinutes: 10, breakMinutes: 2, phase: 'idle', endAt: null,
+    pausedRemainingMs: null, completedSessions: 0,
+    totalFocusMinutes: 0 });
+  assert.equal(sanitizeFocusState(
+    { focusMinutes: 999, phase: 'focus' }).phase, 'idle');
+  assert.equal(sanitizeFocusState(
+    { completedSessions: -5 }).completedSessions, 0);
+  const t0 = 1_000_000;
+  const running = startFocus(sanitizeFocusState(null), t0);
+  assert.equal(focusStatus(running, t0).status, 'Working');
+  assert.equal(focusRemainingMs(running, t0 + 60000), 9 * 60000);
+  // Pause/resume keeps exact remaining time.
+  const paused = pauseFocus(running, t0 + 60000);
+  assert.equal(focusStatus(paused, t0 + 999999).status, 'Waiting');
+  assert.equal(focusRemainingMs(paused, t0 + 999999), 9 * 60000);
+  const resumed = resumeFocus(paused, t0 + 1000000);
+  assert.equal(focusRemainingMs(resumed, t0 + 1000000), 9 * 60000);
+  // Expiry advances to a ready break, tally +1, never auto-starts.
+  const done = advanceFocus(running, t0 + 10 * 60000);
+  assert.equal(done.phase, 'break');
+  assert.equal(done.endAt, null);
+  assert.equal(done.completedSessions, 1);
+  assert.equal(done.totalFocusMinutes, 10);
+  assert.equal(focusRemainingMs(done, t0), 2 * 60000);
+  // Break expiry returns to idle; reset keeps the tally.
+  const brk = startBreak(done, t0);
+  assert.equal(focusStatus(brk, t0).status, 'Waiting');
+  assert.equal(advanceFocus(brk, t0 + 2 * 60000).phase, 'idle');
+  assert.equal(resetFocus(running).phase, 'idle');
+  assert.equal(resetFocus(done).completedSessions, 1);
+  // Not expired yet: advance is a no-op.
+  assert.equal(advanceFocus(running, t0 + 1000).phase, 'focus');
+  const ui = readFileSync(new URL('../src/AstraApps.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /FocusApp/);
+  assert.match(ui, /axlion-focus-v1/);
+  assert.match(ui, /stand up, move, water/);
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /case 'focus':/);
+  const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
+  assert.match(lib, /\| 'focus'/);
+});

@@ -93,3 +93,25 @@ export function colorInfo(raw: unknown): ColorInfo | null;
 export function sanitizeColors(raw: unknown): string[];
 export function addColor(colors: string[], raw: unknown): string[];
 export function removeColor(colors: string[], raw: unknown): string[];
+
+export const FOCUS_PRESETS: number[];
+export const BREAK_PRESETS: number[];
+export interface FocusState {
+  focusMinutes: number; breakMinutes: number;
+  phase: 'idle' | 'focus' | 'break';
+  endAt: number | null; pausedRemainingMs: number | null;
+  completedSessions: number; totalFocusMinutes: number;
+}
+export const FOCUS_DEFAULT: FocusState;
+export function sanitizeFocusState(raw: unknown): FocusState;
+export function focusRemainingMs(state: FocusState, now: number): number;
+export function focusStatus(state: FocusState, now: number): {
+  phase: string; remainingMs: number; expired: boolean;
+  status: string; running: boolean;
+};
+export function startFocus(state: FocusState, now: number): FocusState;
+export function startBreak(state: FocusState, now: number): FocusState;
+export function pauseFocus(state: FocusState, now: number): FocusState;
+export function resumeFocus(state: FocusState, now: number): FocusState;
+export function advanceFocus(state: FocusState, now: number): FocusState;
+export function resetFocus(state: FocusState): FocusState;

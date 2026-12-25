@@ -3919,6 +3919,7 @@ export default function App() {
       case 'tasks':
       case 'converter':
       case 'colors':
+      case 'focus':
         return (
           <Suspense fallback={<p className="muted">Loading app…</p>}>
             <AstraApps view={view} />

@@ -9,12 +9,15 @@ import {
   CONVERTER_CATEGORIES, clearDoneTasks, convertUnit, converterCategory,
   deleteTask, formatConverted, sanitizeConverterState,
   addColor, colorInfo, removeColor, sanitizeColors,
+  BREAK_PRESETS, FOCUS_PRESETS, advanceFocus, focusRemainingMs,
+  focusStatus, pauseFocus, resetFocus, resumeFocus,
+  sanitizeFocusState, startBreak, startFocus,
   sanitizeNotes, sanitizeStrokes,
   sanitizeTasks, searchNotes, shiftCalendarMonth, stopwatchElapsedMs,
   taskSummary, timerRemainingMs, toggleTask, upsertCalendarEvent,
   upsertNote, upsertTask,
   type AstraNote, type AstraTask, type CalendarEvent,
-  type ConverterState, type PaintStroke,
+  type ConverterState, type FocusState, type PaintStroke,
 } from '../shared/astraUtilities.mjs';
 
 // AstraOS features disassembled onto the Axlion sidebar
@@ -609,6 +612,108 @@ export function ColorsApp() {
   );
 }
 
+export function FocusApp() {
+  const [state, setState] = useState<FocusState>(() =>
+    sanitizeFocusState(loadJson('axlion-focus-v1', null)));
+  const [now, setNow] = useState(() => Date.now());
+  const persist = (next: FocusState) => {
+    const clean = sanitizeFocusState(next);
+    setState(clean); saveJson('axlion-focus-v1', clean);
+  };
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, []);
+  const info = focusStatus(state, now);
+  useEffect(() => {
+    if (info.expired) persist(advanceFocus(state, Date.now()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info.expired]);
+  const remaining = focusRemainingMs(state, now);
+  const mmss = formatClockDuration(remaining).split('.')[0];
+  const btn = { minHeight: 48 } as const;
+  const phaseLabel = state.phase === 'focus' ? 'Focus'
+    : state.phase === 'break' ? 'Break — stand up, move, water'
+    : 'Ready when you are';
+  return (
+    <div className="panel-scroll"><section className="panel">
+      <h2>Focus</h2>
+      <p className="muted">Local utility — short sessions on this
+        device only, nothing is sent anywhere. Small chunks,
+        real movement breaks. Status: {info.status}.</p>
+      <p className="mono" role="status" style={{ fontSize: 48 }}>
+        {mmss}</p>
+      <p role="status">{phaseLabel}
+        {state.phase !== 'idle' && !info.running
+          ? ' (paused — tap Resume)' : ''}</p>
+      <div className="field-row" style={{ flexWrap: 'wrap' }}>
+        {FOCUS_PRESETS.map((m) => (
+          <button key={m} type="button" className="primary-button"
+            style={btn} aria-pressed={state.focusMinutes === m}
+            aria-label={`Focus ${m} minutes`}
+            onClick={() => persist({ ...resetFocus(state),
+              focusMinutes: m })}>
+            {m} min
+          </button>
+        ))}
+      </div>
+      <div className="field-row" style={{ flexWrap: 'wrap' }}>
+        {BREAK_PRESETS.map((m) => (
+          <button key={m} type="button" className="primary-button"
+            style={btn} aria-pressed={state.breakMinutes === m}
+            aria-label={`Break ${m} minutes`}
+            onClick={() => persist({ ...state, breakMinutes: m })}>
+            Break {m} min
+          </button>
+        ))}
+      </div>
+      <div className="field-row" style={{ flexWrap: 'wrap' }}>
+        {state.phase === 'idle' && (
+          <button type="button" className="primary-button" style={btn}
+            onClick={() => persist(startFocus(state, Date.now()))}>
+            Start focus
+          </button>
+        )}
+        {state.phase === 'break' && !info.running && (
+          <button type="button" className="primary-button" style={btn}
+            onClick={() => persist(
+              state.pausedRemainingMs !== null
+                && state.pausedRemainingMs < state.breakMinutes * 60000
+                ? resumeFocus(state, Date.now())
+                : startBreak(state, Date.now()))}>
+            {state.pausedRemainingMs !== null
+              && state.pausedRemainingMs < state.breakMinutes * 60000
+              ? 'Resume break' : 'Start break'}
+          </button>
+        )}
+        {info.running && (
+          <button type="button" className="primary-button" style={btn}
+            onClick={() => persist(pauseFocus(state, Date.now()))}>
+            Pause
+          </button>
+        )}
+        {state.phase !== 'idle' && !info.running
+          && state.phase === 'focus' && (
+          <button type="button" className="primary-button" style={btn}
+            onClick={() => persist(resumeFocus(state, Date.now()))}>
+            Resume
+          </button>
+        )}
+        {state.phase !== 'idle' && (
+          <button type="button" className="primary-button" style={btn}
+            onClick={() => persist(resetFocus(state))}>
+            Reset
+          </button>
+        )}
+      </div>
+      <p className="muted small">
+        {state.completedSessions} session(s) done ·{' '}
+        {state.totalFocusMinutes} focus minute(s) total, saved
+        on this device</p>
+    </section></div>
+  );
+}
+
 export default function AstraApps({ view }: { view: string }) {
   if (view === 'calculator') return <CalculatorApp />;
   if (view === 'editor') return <EditorApp />;
@@ -619,5 +724,6 @@ export default function AstraApps({ view }: { view: string }) {
   if (view === 'tasks') return <TasksApp />;
   if (view === 'converter') return <ConverterApp />;
   if (view === 'colors') return <ColorsApp />;
+  if (view === 'focus') return <FocusApp />;
   return <SnakeApp />;
 }

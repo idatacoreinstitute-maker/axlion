@@ -523,3 +523,96 @@ export function removeColor(colors, raw) {
   const c = parseHexColor(raw);
   return sanitizeColors(colors).filter((h) => !c || h !== c.hex);
 }
+
+// ---- Focus (local short-chunk sessions + movement breaks) ----
+// Honest local utility: focus/break timing on this device only,
+// tally in localStorage. Short chunks first (5/10/15/25), break
+// is a real break — stand up and move — not more screen.
+export const FOCUS_PRESETS = [5, 10, 15, 25];
+export const BREAK_PRESETS = [2, 5, 10];
+export const FOCUS_DEFAULT = {
+  focusMinutes: 10, breakMinutes: 2, phase: 'idle',
+  endAt: null, pausedRemainingMs: null,
+  completedSessions: 0, totalFocusMinutes: 0,
+};
+function clampInt(v, lo, hi, fallback) {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+}
+export function sanitizeFocusState(raw) {
+  if (!raw || typeof raw !== 'object') return { ...FOCUS_DEFAULT };
+  const phase = ['idle', 'focus', 'break'].includes(raw.phase)
+    ? raw.phase : 'idle';
+  const endAt = phase !== 'idle' && Number.isFinite(raw.endAt)
+    ? raw.endAt : null;
+  const paused = phase !== 'idle' && endAt === null
+    && Number.isFinite(raw.pausedRemainingMs)
+    ? Math.min(4 * 3600000, Math.max(0, Math.floor(raw.pausedRemainingMs)))
+    : null;
+  return {
+    focusMinutes: FOCUS_PRESETS.includes(raw.focusMinutes)
+      ? raw.focusMinutes : FOCUS_DEFAULT.focusMinutes,
+    breakMinutes: BREAK_PRESETS.includes(raw.breakMinutes)
+      ? raw.breakMinutes : FOCUS_DEFAULT.breakMinutes,
+    phase: phase !== 'idle' && endAt === null && paused === null
+      ? 'idle' : phase,
+    endAt, pausedRemainingMs: paused,
+    completedSessions: clampInt(raw.completedSessions, 0, 100000, 0),
+    totalFocusMinutes: clampInt(raw.totalFocusMinutes, 0, 10000000, 0),
+  };
+}
+export function focusRemainingMs(state, now) {
+  const s = sanitizeFocusState(state);
+  if (s.phase === 'idle') return s.focusMinutes * 60000;
+  if (s.endAt !== null) return Math.max(0, s.endAt - now);
+  return s.pausedRemainingMs ?? 0;
+}
+export function focusStatus(state, now) {
+  const s = sanitizeFocusState(state);
+  const remainingMs = focusRemainingMs(s, now);
+  const expired = s.phase !== 'idle' && s.endAt !== null && remainingMs === 0;
+  const status = expired ? 'Done'
+    : s.phase === 'focus' && s.endAt !== null ? 'Working'
+    : s.phase === 'idle' ? 'Ready' : 'Waiting';
+  return { phase: s.phase, remainingMs, expired, status,
+    running: s.endAt !== null && !expired };
+}
+export function startFocus(state, now) {
+  const s = sanitizeFocusState(state);
+  return { ...s, phase: 'focus', pausedRemainingMs: null,
+    endAt: now + s.focusMinutes * 60000 };
+}
+export function startBreak(state, now) {
+  const s = sanitizeFocusState(state);
+  return { ...s, phase: 'break', pausedRemainingMs: null,
+    endAt: now + s.breakMinutes * 60000 };
+}
+export function pauseFocus(state, now) {
+  const s = sanitizeFocusState(state);
+  if (s.phase === 'idle' || s.endAt === null) return s;
+  return { ...s, endAt: null,
+    pausedRemainingMs: Math.max(0, s.endAt - now) };
+}
+export function resumeFocus(state, now) {
+  const s = sanitizeFocusState(state);
+  if (s.phase === 'idle' || s.endAt !== null
+    || s.pausedRemainingMs === null) return s;
+  return { ...s, endAt: now + s.pausedRemainingMs,
+    pausedRemainingMs: null };
+}
+/** Expired phase -> next phase ready (never auto-starts), tally kept. */
+export function advanceFocus(state, now) {
+  const s = sanitizeFocusState(state);
+  if (!focusStatus(s, now).expired) return s;
+  if (s.phase === 'focus') {
+    return { ...s, phase: 'break', endAt: null,
+      pausedRemainingMs: s.breakMinutes * 60000,
+      completedSessions: s.completedSessions + 1,
+      totalFocusMinutes: s.totalFocusMinutes + s.focusMinutes };
+  }
+  return { ...s, phase: 'idle', endAt: null, pausedRemainingMs: null };
+}
+export function resetFocus(state) {
+  const s = sanitizeFocusState(state);
+  return { ...s, phase: 'idle', endAt: null, pausedRemainingMs: null };
+}
