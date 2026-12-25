@@ -127,10 +127,13 @@ import {
 } from './browserTanstack';
 import {
   NEW_TAB_URL,
-  closeBrowserTab,
+  closeBrowserTabWithStack,
   makeBrowserTab,
   openBrowserTab,
   pushBrowserHistory,
+  reopenClosedTab,
+  restoreBrowserSession,
+  serializeBrowserSession,
   stepBrowserHistory,
   updateActiveTab,
   type BrowserHistory,
@@ -429,16 +432,33 @@ export default function App() {
   );
   const [browserResult, setBrowserResult] = useState<BrowseResponse | null>(null);
   // TanStack Router + Query browser shell: tabs + history + cache.
-  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>(() => [
-    makeBrowserTab('tab-1', browserUrl),
-  ]);
-  const [activeBrowserTabId, setActiveBrowserTabId] = useState('tab-1');
-  const activeBrowserTabRef = useRef('tab-1');
+  // Persistent multi-tab session: tabs/history/closed-stack restore
+  // on this device (phone or laptop) after reload. MCP view link wins.
+  const [restoredBrowser] = useState(() =>
+    mcpViewState?.k === 'browse'
+      ? null
+      : restoreBrowserSession(load<string>('browserSession', ''), 'tab-1'),
+  );
+  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>(() =>
+    restoredBrowser?.tabs ?? [makeBrowserTab('tab-1', browserUrl)],
+  );
+  const [activeBrowserTabId, setActiveBrowserTabId] = useState(
+    restoredBrowser?.activeId ?? 'tab-1',
+  );
+  const [closedBrowserTabs, setClosedBrowserTabs] = useState(
+    restoredBrowser?.closedTabs ?? [],
+  );
+  const activeBrowserTabRef = useRef(restoredBrowser?.activeId ?? 'tab-1');
   activeBrowserTabRef.current = activeBrowserTabId;
-  const [browserHistory, setBrowserHistory] = useState<BrowserHistory>({
-    entries: [],
-    index: -1,
-  });
+  const [browserHistory, setBrowserHistory] = useState<BrowserHistory>(
+    restoredBrowser?.history ?? { entries: [], index: -1 },
+  );
+  useEffect(() => {
+    save('browserSession', serializeBrowserSession({
+      tabs: browserTabs, activeId: activeBrowserTabId,
+      history: browserHistory, closedTabs: closedBrowserTabs,
+    }));
+  }, [browserTabs, activeBrowserTabId, browserHistory, closedBrowserTabs]);
   const browserHistoryRef = useRef(browserHistory);
   browserHistoryRef.current = browserHistory;
   const suppressHistoryRef = useRef(false);
@@ -1477,13 +1497,15 @@ export default function App() {
   }
 
   function closeBrowserTabById(tabId: string) {
-    const closed = closeBrowserTab(
+    const closed = closeBrowserTabWithStack(
       browserTabs,
       activeBrowserTabRef.current,
       tabId,
       uid(),
+      closedBrowserTabs,
     );
     setBrowserTabs(closed.tabs);
+    setClosedBrowserTabs(closed.closedTabs);
     if (closed.activeId !== activeBrowserTabRef.current) {
       setActiveBrowserTabId(closed.activeId);
       activeBrowserTabRef.current = closed.activeId;
@@ -1491,6 +1513,21 @@ export default function App() {
       const tab = closed.tabs.find((t) => t.id === closed.activeId);
       if (tab) loadBrowserUrl(tab.url);
     }
+  }
+
+  function reopenLastClosedTab() {
+    const reopened = reopenClosedTab(browserTabs, closedBrowserTabs, uid());
+    if (!reopened.opened || !reopened.activeId) {
+      setAltaNotice('No closed tab to reopen (or tab limit reached).');
+      return;
+    }
+    setBrowserTabs(reopened.tabs);
+    setClosedBrowserTabs(reopened.closedTabs);
+    setActiveBrowserTabId(reopened.activeId);
+    activeBrowserTabRef.current = reopened.activeId;
+    navigateBrowserTab(reopened.activeId);
+    const tab = reopened.tabs.find((t) => t.id === reopened.activeId);
+    if (tab) loadBrowserUrl(tab.url);
   }
 
   function stepBrowserHistoryBy(delta: number) {
@@ -3539,6 +3576,8 @@ export default function App() {
                 onSelectTab={selectBrowserTab}
                 onCloseTab={closeBrowserTabById}
                 onNewTab={newBrowserTab}
+                canReopenClosed={closedBrowserTabs.length > 0}
+                onReopenClosed={reopenLastClosedTab}
                 onBack={() => stepBrowserHistoryBy(-1)}
                 onForward={() => stepBrowserHistoryBy(1)}
               />

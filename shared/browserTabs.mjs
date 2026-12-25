@@ -103,3 +103,60 @@ export function cacheableBrowseResult(data) {
   const { session: _session, ...rest } = data;
   return rest;
 }
+
+/** Persistent multi-tab session (phone+laptop restore, 2026-12-24).
+ * Serializes tabs/active/history/closed-stack; thumbnails are small
+ * data-URLs only (capped, dropped if oversized — never cookies). */
+export const MAX_CLOSED_TABS = 10;
+export const MAX_THUMBNAIL_CHARS = 60_000;
+const cleanThumbnail = (t) =>
+  typeof t === 'string' && t.startsWith('data:image/') && t.length <= MAX_THUMBNAIL_CHARS ? t : undefined;
+export function withTabThumbnail(tabs, tabId, thumbnail) {
+  const thumb = cleanThumbnail(thumbnail);
+  return (tabs ?? []).map((t) => (t.id === tabId ? { ...t, ...(thumb ? { thumbnail: thumb } : {}) } : t));
+}
+export function serializeBrowserSession({ tabs, activeId, history, closedTabs } = {}) {
+  const list = (Array.isArray(tabs) ? tabs : []).slice(0, MAX_BROWSER_TABS).map((t) => ({
+    id: String(t.id), url: cleanUrl(t.url) || NEW_TAB_URL, title: cleanTitle(t.title, t.url),
+    ...(cleanThumbnail(t.thumbnail) ? { thumbnail: cleanThumbnail(t.thumbnail) } : {}),
+  }));
+  return JSON.stringify({ v: 1, tabs: list,
+    activeId: list.some((t) => t.id === activeId) ? activeId : list[0]?.id ?? null,
+    history: { entries: (history?.entries ?? []).slice(-MAX_BROWSER_HISTORY)
+      .map((e) => ({ url: cleanUrl(e.url), title: cleanTitle(e.title, e.url) })).filter((e) => e.url),
+      index: Number.isInteger(history?.index) ? history.index : -1 },
+    closedTabs: (Array.isArray(closedTabs) ? closedTabs : []).slice(-MAX_CLOSED_TABS)
+      .map((t) => ({ url: cleanUrl(t.url), title: cleanTitle(t.title, t.url) })).filter((t) => t.url && t.url !== NEW_TAB_URL) });
+}
+export function restoreBrowserSession(json, fallbackId = 'tab-1') {
+  let data = null;
+  try { data = typeof json === 'string' ? JSON.parse(json) : json; } catch { data = null; }
+  const tabs = (Array.isArray(data?.tabs) ? data.tabs : []).slice(0, MAX_BROWSER_TABS)
+    .filter((t) => t && t.id).map((t) => ({ ...makeBrowserTab(t.id, t.url, t.title),
+      ...(cleanThumbnail(t.thumbnail) ? { thumbnail: cleanThumbnail(t.thumbnail) } : {}) }));
+  if (!tabs.length) { const tab = makeBrowserTab(fallbackId); return { tabs: [tab], activeId: tab.id,
+    history: { entries: [], index: -1 }, closedTabs: [] }; }
+  const entries = (Array.isArray(data?.history?.entries) ? data.history.entries : [])
+    .slice(-MAX_BROWSER_HISTORY).map((e) => ({ url: cleanUrl(e?.url), title: cleanTitle(e?.title, e?.url) })).filter((e) => e.url);
+  return { tabs,
+    activeId: tabs.some((t) => t.id === data?.activeId) ? data.activeId : tabs[0].id,
+    history: { entries, index: entries.length ? Math.min(Math.max(0, data?.history?.index ?? entries.length - 1), entries.length - 1) : -1 },
+    closedTabs: (Array.isArray(data?.closedTabs) ? data.closedTabs : []).slice(-MAX_CLOSED_TABS)
+      .map((t) => ({ url: cleanUrl(t?.url), title: cleanTitle(t?.title, t?.url) })).filter((t) => t.url && t.url !== NEW_TAB_URL) };
+}
+/** Close keeping a reopen stack; reopen restores last closed tab. */
+export function closeBrowserTabWithStack(tabs, activeId, closeId, fallbackId, closedTabs = []) {
+  const closing = (tabs ?? []).find((t) => t.id === closeId);
+  const closed = closeBrowserTab(tabs, activeId, closeId, fallbackId);
+  const stack = closing && closing.url !== NEW_TAB_URL
+    ? [...(closedTabs ?? []), { url: closing.url, title: closing.title }].slice(-MAX_CLOSED_TABS)
+    : (closedTabs ?? []);
+  return { ...closed, closedTabs: stack };
+}
+export function reopenClosedTab(tabs, closedTabs, newId) {
+  const stack = Array.isArray(closedTabs) ? closedTabs : [];
+  if (!stack.length) return { tabs, activeId: null, closedTabs: stack, opened: false };
+  const last = stack[stack.length - 1];
+  const opened = openBrowserTab(tabs, newId, last.url, last.title);
+  return { ...opened, closedTabs: opened.opened ? stack.slice(0, -1) : stack };
+}

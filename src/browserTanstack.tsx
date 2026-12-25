@@ -123,6 +123,8 @@ export interface BrowserTanstackShellProps {
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onNewTab: () => void;
+  canReopenClosed?: boolean;
+  onReopenClosed?: () => void;
   onBack: () => void;
   onForward: () => void;
 }
@@ -197,6 +199,9 @@ export function BrowserTanstackShell(props: BrowserTanstackShellProps) {
                 navigateBrowserTab(tab.id);
               }}
             >
+              {tab.thumbnail ? (
+                <img className="browser-tab-thumb" src={tab.thumbnail} alt="" />
+              ) : null}
               {tab.title}
             </button>
             <button
@@ -217,6 +222,16 @@ export function BrowserTanstackShell(props: BrowserTanstackShellProps) {
           title="New tab (max 8)"
         >
           +
+        </button>
+        <button
+          type="button"
+          className="ghost-button browser-nav-button"
+          disabled={!props.canReopenClosed}
+          onClick={props.onReopenClosed}
+          aria-label="Reopen closed tab"
+          title="Reopen closed tab"
+        >
+          ↩
         </button>
       </div>
     </QueryClientProvider>

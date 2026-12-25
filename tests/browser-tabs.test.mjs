@@ -78,3 +78,22 @@ test('cache snapshot strips session jar, key is stable', () => {
   ]);
   assert.equal(cacheableBrowseResult({ title: 'no url' }), null);
 });
+
+test('browser session persists tabs/history/closed stack and restores safely', async () => {
+  const { serializeBrowserSession, restoreBrowserSession, closeBrowserTabWithStack, reopenClosedTab, withTabThumbnail } =
+    await import('../shared/browserTabs.mjs');
+  let tabs = [makeBrowserTab('a', 'https://example.com', 'Example'), makeBrowserTab('b', 'https://wikipedia.org', 'Wiki')];
+  tabs = withTabThumbnail(tabs, 'a', 'data:image/png;base64,abc');
+  const closed = closeBrowserTabWithStack(tabs, 'a', 'b', 'c', []);
+  assert.equal(closed.closedTabs.length, 1);
+  const json = serializeBrowserSession({ tabs: closed.tabs, activeId: 'a',
+    history: { entries: [{ url: 'https://example.com', title: 'Example' }], index: 0 }, closedTabs: closed.closedTabs });
+  const restored = restoreBrowserSession(json);
+  assert.equal(restored.tabs[0].thumbnail, 'data:image/png;base64,abc');
+  assert.equal(restored.history.entries.length, 1);
+  const reopened = reopenClosedTab(restored.tabs, restored.closedTabs, 'd');
+  assert.equal(reopened.opened, true);
+  assert.equal(reopened.tabs.at(-1).url, 'https://wikipedia.org');
+  assert.equal(restoreBrowserSession('{corrupt').tabs.length, 1);
+  assert.equal(withTabThumbnail(tabs, 'a', 'data:image/png;base64,' + 'x'.repeat(70000))[0].thumbnail, 'data:image/png;base64,abc');
+});
