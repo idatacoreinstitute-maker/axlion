@@ -48,7 +48,12 @@ export type View =
   | 'settings'
   | 'calculator'
   | 'editor'
-  | 'snake';
+  | 'snake'
+  | 'clock'
+  | 'notes'
+  | 'paint'
+  | 'calendar'
+  | 'grolo-director';
 
 export interface DisplayMessage {
   id: string;

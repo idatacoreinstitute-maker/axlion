@@ -1,0 +1,282 @@
+// Pure logic for the Clock / Notes / Paint / Calendar sidebar
+// utilities (Afraz 2026-12-25 AstraOS disassembly). Honest scope:
+// Tiny AstraOS has a taskbar clock but no guest Clock/Notes/Paint/
+// Calendar app,
+// so these run locally in Axlion and are labelled as local
+// utilities in the UI — never faked as guest installs.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** mm:ss.t under an hour, h:mm:ss at/above it. Negatives clamp. */
+export function formatClockDuration(ms) {
+  const total = Math.max(0, Math.floor(Number(ms) || 0));
+  const tenths = Math.floor((total % 1000) / 100);
+  const seconds = Math.floor(total / 1000) % 60;
+  const minutes = Math.floor(total / 60000) % 60;
+  const hours = Math.floor(total / 3600000);
+  const ss = String(seconds).padStart(2, '0');
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${ss}`;
+  return `${String(minutes).padStart(2, '0')}:${ss}.${tenths}`;
+}
+
+/** Accept "5" (minutes), "5:30", "1:02:03", "90s", "2m", "1h".
+ * Returns ms capped at 24h, or null when unparseable/zero. */
+export function parseTimerInput(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (!s) return null;
+  let ms = null;
+  const unit = s.match(/^(\d+(?:\.\d+)?)\s*(h|m|s)$/);
+  const colon = s.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$/);
+  if (unit) {
+    const n = Number(unit[1]);
+    ms = n * (unit[2] === 'h' ? 3600000 : unit[2] === 'm' ? 60000 : 1000);
+  } else if (colon) {
+    const h = Number(colon[1] ?? 0);
+    const m = Number(colon[2]);
+    const sec = Number(colon[3]);
+    if (m > 59 || sec > 59) return null;
+    ms = ((h * 60 + m) * 60 + sec) * 1000;
+  } else if (/^\d+(?:\.\d+)?$/.test(s)) {
+    ms = Number(s) * 60000; // bare number = minutes
+  }
+  if (ms === null || !(ms > 0)) return null;
+  return Math.min(Math.round(ms), DAY_MS);
+}
+
+export function timerRemainingMs(endAt, now) {
+  if (!Number.isFinite(endAt)) return 0;
+  return Math.max(0, endAt - now);
+}
+
+/** Stopwatch: accumulated ms plus the live stretch when running. */
+export function stopwatchElapsedMs({ startedAt = null, accumulatedMs = 0 } = {}, now) {
+  const base = Math.max(0, Number(accumulatedMs) || 0);
+  if (!Number.isFinite(startedAt)) return base;
+  return base + Math.max(0, now - startedAt);
+}
+
+/** Lap split times from cumulative lap marks. */
+export function lapDeltas(laps) {
+  const marks = (Array.isArray(laps) ? laps : [])
+    .filter((n) => Number.isFinite(n) && n >= 0);
+  return marks.map((mark, i) => mark - (i === 0 ? 0 : marks[i - 1]));
+}
+
+// ---- Notes (local, multi-note; Editor stays the single scratchpad) ----
+
+export const NOTES_MAX = 100;
+export const NOTE_BODY_MAX = 20000;
+
+export function noteTitle(body) {
+  const first = String(body ?? '').split('\n').map((l) => l.trim()).find(Boolean);
+  return first ? first.slice(0, 60) : 'Untitled note';
+}
+
+/** Validate whatever came out of localStorage; drop junk, cap sizes. */
+export function sanitizeNotes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id ?? '').slice(0, 64);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      body: String(item.body ?? '').slice(0, NOTE_BODY_MAX),
+      updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : 0,
+    });
+    if (out.length >= NOTES_MAX) break;
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function upsertNote(notes, note) {
+  const clean = sanitizeNotes([note])[0];
+  if (!clean) return sanitizeNotes(notes);
+  return sanitizeNotes([clean, ...sanitizeNotes(notes).filter((n) => n.id !== clean.id)]);
+}
+
+export function deleteNote(notes, id) {
+  return sanitizeNotes(notes).filter((n) => n.id !== id);
+}
+
+export function searchNotes(notes, query) {
+  const q = String(query ?? '').trim().toLowerCase();
+  const all = sanitizeNotes(notes);
+  if (!q) return all;
+  return all.filter((n) => n.body.toLowerCase().includes(q));
+}
+
+// ---- Paint (local sketchpad; strokes are plain data) ----
+
+export const PAINT_WIDTH = 960;
+export const PAINT_HEIGHT = 540;
+export const PAINT_STROKES_MAX = 300;
+
+export function normalizePaintColor(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(s) ? s : '#111111';
+}
+
+export function normalizePaintWidth(raw) {
+  const n = Math.round(Number(raw));
+  return Number.isFinite(n) ? Math.min(40, Math.max(1, n)) : 4;
+}
+
+/** Map a pointer position into canvas coordinates, clamped inside. */
+export function paintPoint(clientX, clientY, rect) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+  const x = ((clientX - rect.left) / rect.width) * PAINT_WIDTH;
+  const y = ((clientY - rect.top) / rect.height) * PAINT_HEIGHT;
+  return {
+    x: Math.round(Math.min(PAINT_WIDTH, Math.max(0, x)) * 10) / 10,
+    y: Math.round(Math.min(PAINT_HEIGHT, Math.max(0, y)) * 10) / 10,
+  };
+}
+
+export function sanitizeStrokes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const stroke of raw) {
+    if (!stroke || typeof stroke !== 'object' || !Array.isArray(stroke.points)) continue;
+    const points = stroke.points
+      .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))
+      .map((p) => ({
+        x: Math.min(PAINT_WIDTH, Math.max(0, p.x)),
+        y: Math.min(PAINT_HEIGHT, Math.max(0, p.y)),
+      }))
+      .slice(0, 2000);
+    if (!points.length) continue;
+    out.push({
+      color: normalizePaintColor(stroke.color),
+      width: normalizePaintWidth(stroke.width),
+      points,
+    });
+    if (out.length >= PAINT_STROKES_MAX) break;
+  }
+  return out;
+}
+
+export function strokeLength(points) {
+  const pts = Array.isArray(points) ? points : [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i += 1) {
+    total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  return Math.round(total);
+}
+
+// ---- Calendar (local month view + on-device events) ----
+// Honest scope like Clock/Notes/Paint: Tiny AstraOS has no guest
+// Calendar app, so this is a local utility. Events never leave
+// this device; nothing is synced or sent anywhere.
+
+export const CALENDAR_EVENTS_MAX = 500;
+export const CALENDAR_TITLE_MAX = 120;
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/** 'YYYY-MM-DD' from parts (month is 0-based, like Date). */
+export function calendarDateKey(year, month, day) {
+  return `${String(year).padStart(4, '0')}-${pad2(month + 1)}-${pad2(day)}`;
+}
+
+export function daysInMonth(year, month) {
+  // Day 0 of next month = last day of this month (UTC, no TZ drift).
+  return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+}
+
+/** Parse + validate a date key; rejects fakes like 2026-02-30. */
+export function parseCalendarDateKey(key) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''));
+  if (!m) return null;
+  const year = Number(m[1]); const month = Number(m[2]) - 1; const day = Number(m[3]);
+  if (month < 0 || month > 11 || day < 1 || day > daysInMonth(year, month)) return null;
+  return { year, month, day };
+}
+
+export function isCalendarDateKey(key) {
+  return parseCalendarDateKey(key) !== null;
+}
+
+/** Move a {year, month} cursor by delta months (wraps years). */
+export function shiftCalendarMonth(year, month, delta) {
+  const total = year * 12 + month + (Number(delta) || 0);
+  return { year: Math.floor(total / 12), month: ((total % 12) + 12) % 12 };
+}
+
+/**
+ * 42 cells (6 weeks, Sunday-first) covering the month, with
+ * leading/trailing days from neighbours. todayKey is injected
+ * ('YYYY-MM-DD' or null) so this stays pure and testable.
+ */
+export function calendarMonthGrid(year, month, todayKey = null) {
+  const cursor = shiftCalendarMonth(year, month, 0);
+  const firstWeekday = new Date(Date.UTC(cursor.year, cursor.month, 1)).getUTCDay();
+  const cells = [];
+  for (let i = 0; i < 42; i += 1) {
+    const d = new Date(Date.UTC(cursor.year, cursor.month, 1 - firstWeekday + i));
+    const y = d.getUTCFullYear(); const mo = d.getUTCMonth(); const day = d.getUTCDate();
+    const key = calendarDateKey(y, mo, day);
+    cells.push({
+      key, year: y, month: mo, day,
+      weekday: d.getUTCDay(),
+      inMonth: y === cursor.year && mo === cursor.month,
+      isToday: todayKey !== null && key === todayKey,
+    });
+  }
+  return cells;
+}
+
+/** Validate whatever came out of localStorage; drop junk, cap sizes. */
+export function sanitizeCalendarEvents(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id ?? '').slice(0, 64);
+    const date = String(item.date ?? '');
+    const title = String(item.title ?? '').trim().slice(0, CALENDAR_TITLE_MAX);
+    if (!id || seen.has(id) || !title || !isCalendarDateKey(date)) continue;
+    seen.add(id);
+    out.push({
+      id, date, title,
+      createdAt: Number.isFinite(item.createdAt) ? item.createdAt : 0,
+    });
+    if (out.length >= CALENDAR_EVENTS_MAX) break;
+  }
+  return out.sort((a, b) =>
+    a.date.localeCompare(b.date) || a.createdAt - b.createdAt
+    || a.title.localeCompare(b.title));
+}
+
+export function upsertCalendarEvent(events, event) {
+  const clean = sanitizeCalendarEvents([event])[0];
+  if (!clean) return sanitizeCalendarEvents(events);
+  return sanitizeCalendarEvents(
+    [clean, ...sanitizeCalendarEvents(events).filter((e) => e.id !== clean.id)]);
+}
+
+export function deleteCalendarEvent(events, id) {
+  return sanitizeCalendarEvents(events).filter((e) => e.id !== id);
+}
+
+export function calendarEventsForDay(events, dateKey) {
+  if (!isCalendarDateKey(dateKey)) return [];
+  return sanitizeCalendarEvents(events).filter((e) => e.date === dateKey);
+}
+
+/** { 'YYYY-MM-DD': count } for the visible month, for grid badges. */
+export function calendarEventCounts(events, year, month) {
+  const counts = {};
+  for (const e of sanitizeCalendarEvents(events)) {
+    const p = parseCalendarDateKey(e.date);
+    if (p && p.year === year && p.month === month) {
+      counts[e.date] = (counts[e.date] ?? 0) + 1;
+    }
+  }
+  return counts;
+}

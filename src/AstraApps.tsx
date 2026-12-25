@@ -1,5 +1,15 @@
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { calculate } from '../shared/calculator.mjs';
+import {
+  PAINT_HEIGHT, PAINT_WIDTH, calendarDateKey, calendarEventCounts,
+  calendarEventsForDay, calendarMonthGrid, deleteCalendarEvent,
+  deleteNote, formatClockDuration, lapDeltas, noteTitle,
+  normalizePaintColor, normalizePaintWidth, paintPoint,
+  parseCalendarDateKey, parseTimerInput, sanitizeCalendarEvents,
+  sanitizeNotes, sanitizeStrokes, searchNotes, shiftCalendarMonth,
+  stopwatchElapsedMs, timerRemainingMs, upsertCalendarEvent, upsertNote,
+  type AstraNote, type CalendarEvent, type PaintStroke,
+} from '../shared/astraUtilities.mjs';
 
 // AstraOS features disassembled onto the Axlion sidebar
 // (Afraz 2026-12-25): Calculator, Editor, Snake as first-class
@@ -57,8 +67,354 @@ export function SnakeApp() {
   );
 }
 
+// Clock / Notes / Paint: Tiny AstraOS has a taskbar clock but no
+// guest Clock/Notes/Paint app, so these are honest local utilities
+// on the sidebar (labelled local), not faked guest installs. The
+// AstraOS desktop stays the way back; its SSD is untouched.
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch { return fallback; }
+}
+function saveJson(key: string, value: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
+}
+
+interface ClockState {
+  timerEndAt: number | null; timerDone: boolean;
+  swStartedAt: number | null; swAccumulatedMs: number; laps: number[];
+}
+
+export function ClockApp() {
+  const [now, setNow] = useState(() => Date.now());
+  const [timerInput, setTimerInput] = useState('5');
+  const [state, setState] = useState<ClockState>(() => ({
+    timerEndAt: null, timerDone: false, swStartedAt: null,
+    swAccumulatedMs: 0, laps: [],
+    ...loadJson<Partial<ClockState>>('axlion-clock-v1', {}),
+  }));
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(id);
+  }, []);
+  const update = (next: ClockState) => { setState(next); saveJson('axlion-clock-v1', next); };
+  const remaining = state.timerEndAt ? timerRemainingMs(state.timerEndAt, now) : 0;
+  const timerStatus = state.timerDone || (state.timerEndAt && remaining === 0)
+    ? 'Done' : state.timerEndAt ? 'Waiting' : 'Ready';
+  const elapsed = stopwatchElapsedMs(
+    { startedAt: state.swStartedAt, accumulatedMs: state.swAccumulatedMs }, now);
+  const date = new Date(now);
+  return (
+    <div className="panel-scroll"><section className="panel">
+      <h2>Clock</h2>
+      <p className="muted">The AstraOS taskbar clock, now a sidebar app. Timer and
+        stopwatch run locally on this device. Status: {timerStatus}.</p>
+      <p className="mono" role="status">
+        {date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
+        {' · '}{date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+      </p>
+      <h3>Timer</h3>
+      <form className="field-row" onSubmit={(e) => {
+        e.preventDefault();
+        const ms = parseTimerInput(timerInput);
+        if (ms) update({ ...state, timerEndAt: Date.now() + ms, timerDone: false });
+      }}>
+        <input className="grow mono" value={timerInput} aria-label="Timer length"
+          onChange={(e) => setTimerInput(e.target.value)}
+          placeholder="5, 5:30, 90s, 2m" />
+        <button className="primary-button" type="submit">Start</button>
+        <button className="primary-button" type="button"
+          onClick={() => update({ ...state, timerEndAt: null, timerDone: false })}>
+          Cancel
+        </button>
+      </form>
+      <p className="mono" role="status">
+        {timerStatus === 'Done' ? '⏰ Timer done' : state.timerEndAt
+          ? formatClockDuration(remaining) : 'No timer running'}
+      </p>
+      <h3>Stopwatch</h3>
+      <p className="mono" role="status">{formatClockDuration(elapsed)}</p>
+      <div className="field-row">
+        {state.swStartedAt === null ? (
+          <button className="primary-button" type="button"
+            onClick={() => update({ ...state, swStartedAt: Date.now() })}>Start</button>
+        ) : (
+          <button className="primary-button" type="button" onClick={() => update({
+            ...state, swStartedAt: null, swAccumulatedMs: elapsed,
+          })}>Pause</button>
+        )}
+        <button className="primary-button" type="button"
+          onClick={() => update({ ...state, laps: [...state.laps, elapsed] })}>Lap</button>
+        <button className="primary-button" type="button" onClick={() => update({
+          ...state, swStartedAt: null, swAccumulatedMs: 0, laps: [],
+        })}>Reset</button>
+      </div>
+      {state.laps.length > 0 && (
+        <p className="mono">{lapDeltas(state.laps)
+          .map((d, i) => `Lap ${i + 1}: ${formatClockDuration(d)}`).join(' · ')}</p>
+      )}
+    </section></div>
+  );
+}
+
+export function NotesApp() {
+  const [notes, setNotes] = useState<AstraNote[]>(() =>
+    sanitizeNotes(loadJson('axlion-notes-v1', [])));
+  const [activeId, setActiveId] = useState<string | null>(() => notes[0]?.id ?? null);
+  const [query, setQuery] = useState('');
+  const persist = (next: AstraNote[]) => { setNotes(next); saveJson('axlion-notes-v1', next); };
+  const active = notes.find((n) => n.id === activeId) ?? null;
+  const visible = searchNotes(notes, query);
+  return (
+    <div className="panel-scroll"><section className="panel">
+      <h2>Notes</h2>
+      <p className="muted">Local utility, saved on this device as you type.
+        Status: Done (saved locally).</p>
+      <div className="field-row">
+        <input className="grow" value={query} aria-label="Search notes"
+          onChange={(e) => setQuery(e.target.value)} placeholder="Search notes" />
+        <button className="primary-button" type="button" onClick={() => {
+          const note = { id: `note-${Date.now()}`, body: '', updatedAt: Date.now() };
+          persist(upsertNote(notes, note)); setActiveId(note.id);
+        }}>New note</button>
+      </div>
+      {visible.length === 0 && <p className="muted">No notes yet. Tap New note.</p>}
+      {visible.map((note) => (
+        <div className="field-row" key={note.id}>
+          <button className="primary-button grow" type="button"
+            aria-pressed={note.id === activeId}
+            onClick={() => setActiveId(note.id)}>{noteTitle(note.body)}</button>
+          <button className="primary-button" type="button" aria-label={`Delete ${noteTitle(note.body)}`}
+            onClick={() => {
+              const next = deleteNote(notes, note.id);
+              persist(next);
+              if (activeId === note.id) setActiveId(next[0]?.id ?? null);
+            }}>Delete</button>
+        </div>
+      ))}
+      {active && (
+        <textarea className="grow mono" rows={14} value={active.body}
+          aria-label="Note text" placeholder="Write your note…"
+          onChange={(e) => persist(upsertNote(notes, {
+            ...active, body: e.target.value, updatedAt: Date.now(),
+          }))} />
+      )}
+    </section></div>
+  );
+}
+
+export function PaintApp() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawingRef = useRef<PaintStroke | null>(null);
+  const [strokes, setStrokes] = useState<PaintStroke[]>(() =>
+    sanitizeStrokes(loadJson('axlion-paint-v1', [])));
+  const [color, setColor] = useState('#111111');
+  const [width, setWidth] = useState(4);
+
+  const drawAll = (all: PaintStroke[]) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const stroke of all) {
+      ctx.strokeStyle = stroke.color;
+      ctx.fillStyle = stroke.color;
+      ctx.lineWidth = stroke.width;
+      if (stroke.points.length === 1) {
+        ctx.beginPath();
+        ctx.arc(stroke.points[0].x, stroke.points[0].y, stroke.width / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      ctx.beginPath();
+      stroke.points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+    }
+  };
+  useEffect(() => { drawAll(strokes); }, [strokes]);
+  const persist = (next: PaintStroke[]) => {
+    const clean = sanitizeStrokes(next);
+    setStrokes(clean); saveJson('axlion-paint-v1', clean);
+  };
+  const pointAt = (e: React.PointerEvent) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    return rect ? paintPoint(e.clientX, e.clientY, rect) : null;
+  };
+  return (
+    <div className="panel-scroll"><section className="panel">
+      <h2>Paint</h2>
+      <p className="muted">Local sketchpad on this device. For animation,
+        Animatus is the studio. Status: Ready.</p>
+      <div className="field-row">
+        <input type="color" value={normalizePaintColor(color)} aria-label="Brush color"
+          onChange={(e) => setColor(e.target.value)} />
+        <input className="grow" type="range" min={1} max={40} value={width}
+          aria-label="Brush width"
+          onChange={(e) => setWidth(normalizePaintWidth(e.target.value))} />
+        <button className="primary-button" type="button"
+          onClick={() => persist(strokes.slice(0, -1))}>Undo</button>
+        <button className="primary-button" type="button"
+          onClick={() => persist([])}>Clear</button>
+        <button className="primary-button" type="button" onClick={() => {
+          const url = canvasRef.current?.toDataURL('image/png');
+          if (!url) return;
+          const a = document.createElement('a');
+          a.href = url; a.download = 'axlion-paint.png'; a.click();
+        }}>Download PNG</button>
+      </div>
+      <canvas ref={canvasRef} width={PAINT_WIDTH} height={PAINT_HEIGHT}
+        aria-label="Paint canvas" role="img"
+        style={{ width: '100%', height: 'auto', touchAction: 'none', background: '#ffffff' }}
+        onPointerDown={(e) => {
+          const p = pointAt(e);
+          if (!p) return;
+          (e.target as Element).setPointerCapture(e.pointerId);
+          drawingRef.current = {
+            color: normalizePaintColor(color),
+            width: normalizePaintWidth(width), points: [p],
+          };
+          drawAll([...strokes, drawingRef.current]);
+        }}
+        onPointerMove={(e) => {
+          if (!drawingRef.current) return;
+          const p = pointAt(e);
+          if (!p) return;
+          drawingRef.current.points.push(p);
+          drawAll([...strokes, drawingRef.current]);
+        }}
+        onPointerUp={() => {
+          if (drawingRef.current) persist([...strokes, drawingRef.current]);
+          drawingRef.current = null;
+        }}
+        onPointerCancel={() => { drawingRef.current = null; drawAll(strokes); }} />
+      <p className="muted">{strokes.length} strokes · saved on this device</p>
+    </section></div>
+  );
+}
+
+export function CalendarApp() {
+  const today = new Date();
+  const todayKey = calendarDateKey(
+    today.getFullYear(), today.getMonth(), today.getDate());
+  const [events, setEvents] = useState<CalendarEvent[]>(() =>
+    sanitizeCalendarEvents(loadJson('axlion-calendar-v1', [])));
+  const [cursor, setCursor] = useState(
+    { year: today.getFullYear(), month: today.getMonth() });
+  const [selectedKey, setSelectedKey] = useState(todayKey);
+  const [newTitle, setNewTitle] = useState('');
+  const persist = (next: CalendarEvent[]) => {
+    const clean = sanitizeCalendarEvents(next);
+    setEvents(clean); saveJson('axlion-calendar-v1', clean);
+  };
+  const cells = calendarMonthGrid(cursor.year, cursor.month, todayKey);
+  const counts = calendarEventCounts(events, cursor.year, cursor.month);
+  const selected = parseCalendarDateKey(selectedKey);
+  const dayEvents = calendarEventsForDay(events, selectedKey);
+  const monthLabel = new Date(cursor.year, cursor.month, 1)
+    .toLocaleDateString([], { month: 'long', year: 'numeric' });
+  const selectedLabel = selected
+    ? new Date(selected.year, selected.month, selected.day)
+      .toLocaleDateString([], {
+        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
+      })
+    : selectedKey;
+  const move = (delta: number) =>
+    setCursor(shiftCalendarMonth(cursor.year, cursor.month, delta));
+  return (
+    <div className="panel-scroll"><section className="panel">
+      <h2>Calendar</h2>
+      <p className="muted">Local utility, saved on this device only —
+        events are not synced or sent anywhere.
+        Status: Done (saved locally).</p>
+      <div className="field-row">
+        <button className="primary-button" type="button" aria-label="Previous month"
+          onClick={() => move(-1)}>‹ Prev</button>
+        <strong className="grow" role="status">{monthLabel}</strong>
+        <button className="primary-button" type="button"
+          onClick={() => {
+            const t = new Date();
+            setCursor({ year: t.getFullYear(), month: t.getMonth() });
+            setSelectedKey(calendarDateKey(
+              t.getFullYear(), t.getMonth(), t.getDate()));
+          }}>Today</button>
+        <button className="primary-button" type="button" aria-label="Next month"
+          onClick={() => move(1)}>Next ›</button>
+      </div>
+      <div aria-hidden="true" style={{
+        display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4,
+        textAlign: 'center',
+      }}>
+        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
+          <span className="muted small" key={d}>{d}</span>
+        ))}
+      </div>
+      <div role="grid" aria-label={monthLabel} style={{
+        display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4,
+      }}>
+        {cells.map((cell) => (
+          <button key={cell.key} type="button" className="primary-button"
+            aria-pressed={cell.key === selectedKey}
+            aria-label={`${cell.key}${cell.isToday ? ' (today)' : ''}`
+              + `${counts[cell.key] ? `, ${counts[cell.key]} event(s)` : ''}`}
+            onClick={() => {
+              setSelectedKey(cell.key);
+              if (!cell.inMonth) setCursor({ year: cell.year, month: cell.month });
+            }}
+            style={{
+              minHeight: 48, padding: 4,
+              opacity: cell.inMonth ? 1 : 0.45,
+              outline: cell.key === selectedKey ? '2px solid currentColor' : undefined,
+              fontWeight: cell.isToday ? 700 : undefined,
+            }}>
+            {cell.day}
+            {counts[cell.key] ? (
+              <span aria-hidden="true">{' '}{'•'.repeat(Math.min(3, counts[cell.key]))}</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+      <h3>{selectedLabel}</h3>
+      {dayEvents.length === 0 && <p className="muted">No events this day.</p>}
+      {dayEvents.map((event) => (
+        <div className="field-row" key={event.id}>
+          <span className="grow">{event.title}</span>
+          <button className="primary-button" type="button"
+            aria-label={`Delete ${event.title}`}
+            onClick={() => persist(deleteCalendarEvent(events, event.id))}>
+            Delete
+          </button>
+        </div>
+      ))}
+      <form className="field-row" onSubmit={(e) => {
+        e.preventDefault();
+        const title = newTitle.trim();
+        if (!title) return;
+        persist(upsertCalendarEvent(events, {
+          id: `event-${Date.now()}`, date: selectedKey,
+          title, createdAt: Date.now(),
+        }));
+        setNewTitle('');
+      }}>
+        <input className="grow" value={newTitle} aria-label="New event title"
+          onChange={(e) => setNewTitle(e.target.value)}
+          placeholder="Add an event for this day" />
+        <button className="primary-button" type="submit">Add event</button>
+      </form>
+      <p className="muted small">{events.length} event(s) saved on this device</p>
+    </section></div>
+  );
+}
+
 export default function AstraApps({ view }: { view: string }) {
   if (view === 'calculator') return <CalculatorApp />;
   if (view === 'editor') return <EditorApp />;
+  if (view === 'clock') return <ClockApp />;
+  if (view === 'notes') return <NotesApp />;
+  if (view === 'paint') return <PaintApp />;
+  if (view === 'calendar') return <CalendarApp />;
   return <SnakeApp />;
 }

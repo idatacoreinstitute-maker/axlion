@@ -12,7 +12,7 @@
 // The AstraOS desktop Browser icon opens ?app=browser, i.e. this
 // panel; Epiphany inside the guest is unchanged.
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Outlet,
   RouterProvider,
@@ -27,6 +27,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   browseCacheKey,
   cacheableBrowseResult,
+  searchBrowserTabs,
   type BrowserTab,
 } from '../shared/browserTabs.mjs';
 import type { BrowseResponse } from './lib';
@@ -127,6 +128,10 @@ export interface BrowserTanstackShellProps {
   onReopenClosed?: () => void;
   onBack: () => void;
   onForward: () => void;
+  onDuplicateTab?: (tabId: string) => void;
+  onTogglePinTab?: (tabId: string) => void;
+  onMoveTab?: (tabId: string, delta: number) => void;
+  onCloseOtherTabs?: (tabId: string) => void;
 }
 
 /**
@@ -147,6 +152,9 @@ export function BrowserTanstackShell(props: BrowserTanstackShellProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  const [tabQuery, setTabQuery] = useState('');
+  const visibleTabs = searchBrowserTabs(props.tabs, tabQuery);
+  const activeTab = props.tabs.find((tab) => tab.id === props.activeTabId);
   const selectRef = useRef(props.onSelectTab);
   selectRef.current = props.onSelectTab;
   const activeRef = useRef(props.activeTabId);
@@ -182,7 +190,7 @@ export function BrowserTanstackShell(props: BrowserTanstackShellProps) {
         >
           →
         </button>
-        {props.tabs.map((tab) => (
+        {visibleTabs.map((tab) => (
           <span
             key={tab.id}
             className={`browser-tab${tab.id === props.activeTabId ? ' browser-tab-active' : ''}`}
@@ -202,16 +210,18 @@ export function BrowserTanstackShell(props: BrowserTanstackShellProps) {
               {tab.thumbnail ? (
                 <img className="browser-tab-thumb" src={tab.thumbnail} alt="" />
               ) : null}
-              {tab.title}
+              {tab.pinned ? '📌 ' : ''}{tab.title}
             </button>
-            <button
-              type="button"
-              className="browser-tab-close"
-              aria-label={`Close tab ${tab.title}`}
-              onClick={() => props.onCloseTab(tab.id)}
-            >
-              ×
-            </button>
+            {!tab.pinned && (
+              <button
+                type="button"
+                className="browser-tab-close"
+                aria-label={`Close tab ${tab.title}`}
+                onClick={() => props.onCloseTab(tab.id)}
+              >
+                ×
+              </button>
+            )}
           </span>
         ))}
         <button
@@ -234,6 +244,40 @@ export function BrowserTanstackShell(props: BrowserTanstackShellProps) {
           ↩
         </button>
       </div>
+      <div className="field-row" aria-label="Tab tools">
+        <input
+          className="grow"
+          value={tabQuery}
+          onChange={(e) => setTabQuery(e.target.value)}
+          placeholder="Search tabs"
+          aria-label="Search tabs"
+        />
+        {activeTab && props.onDuplicateTab && (
+          <button type="button" className="ghost-button"
+            onClick={() => props.onDuplicateTab?.(activeTab.id)}>Duplicate</button>
+        )}
+        {activeTab && props.onTogglePinTab && (
+          <button type="button" className="ghost-button" aria-pressed={!!activeTab.pinned}
+            onClick={() => props.onTogglePinTab?.(activeTab.id)}>
+            {activeTab.pinned ? 'Unpin' : 'Pin'}
+          </button>
+        )}
+        {activeTab && props.onMoveTab && (
+          <>
+            <button type="button" className="ghost-button" aria-label="Move tab left"
+              onClick={() => props.onMoveTab?.(activeTab.id, -1)}>← Move</button>
+            <button type="button" className="ghost-button" aria-label="Move tab right"
+              onClick={() => props.onMoveTab?.(activeTab.id, 1)}>Move →</button>
+          </>
+        )}
+        {activeTab && props.onCloseOtherTabs && props.tabs.length > 1 && (
+          <button type="button" className="ghost-button"
+            onClick={() => props.onCloseOtherTabs?.(activeTab.id)}>Close others</button>
+        )}
+      </div>
+      {tabQuery && visibleTabs.length === 0 && (
+        <p className="muted small" role="status">No tabs match “{tabQuery}”.</p>
+      )}
     </QueryClientProvider>
   );
 }

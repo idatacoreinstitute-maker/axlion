@@ -3,6 +3,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { calculate } from '../shared/calculator.mjs';
 import {
+  CALENDAR_EVENTS_MAX, calendarDateKey, calendarEventCounts,
+  calendarEventsForDay, calendarMonthGrid, daysInMonth,
+  deleteCalendarEvent, deleteNote, formatClockDuration,
+  isCalendarDateKey, lapDeltas, noteTitle, parseCalendarDateKey,
+  sanitizeCalendarEvents, shiftCalendarMonth, upsertCalendarEvent,
+  normalizePaintColor, normalizePaintWidth, paintPoint,
+  parseTimerInput, sanitizeNotes, sanitizeStrokes, searchNotes,
+  stopwatchElapsedMs, strokeLength, timerRemainingMs, upsertNote,
+} from '../shared/astraUtilities.mjs';
+import {
   APP_STATUSES, AXLION_APPS, appLabel, axlionApp, handoffsFor,
   normalizeStatus, searchApps, sidebarApps,
 } from '../shared/axlionApps.mjs';
@@ -55,4 +65,152 @@ test('disassembled AstraOS features are sidebar apps', () => {
   assert.equal(calculate('12 * (3 + 4)').value, 84);
   assert.equal(calculate('1/0').ok, false);
   assert.equal(calculate('alert(1)').ok, false);
+});
+
+test('clock utility: timer parsing, stopwatch, laps (local, honest)', () => {
+  for (const v of ['clock', 'notes', 'paint']) {
+    assert.ok(sidebarApps().some((a) => a.view === v), v);
+  }
+  assert.ok(searchApps('timer').some((a) => a.view === 'clock'));
+  assert.ok(searchApps('sketch').some((a) => a.view === 'paint'));
+  assert.equal(parseTimerInput('5'), 300000);
+  assert.equal(parseTimerInput('5:30'), 330000);
+  assert.equal(parseTimerInput('1:02:03'), 3723000);
+  assert.equal(parseTimerInput('90s'), 90000);
+  assert.equal(parseTimerInput('2m'), 120000);
+  assert.equal(parseTimerInput('0'), null);
+  assert.equal(parseTimerInput('5:99'), null);
+  assert.equal(parseTimerInput('soon'), null);
+  assert.equal(parseTimerInput('999h'), 24 * 60 * 60 * 1000);
+  assert.equal(timerRemainingMs(10000, 4000), 6000);
+  assert.equal(timerRemainingMs(10000, 20000), 0);
+  assert.equal(stopwatchElapsedMs({ startedAt: 1000, accumulatedMs: 500 }, 3000), 2500);
+  assert.equal(stopwatchElapsedMs({ startedAt: null, accumulatedMs: 500 }, 3000), 500);
+  assert.deepEqual(lapDeltas([1000, 2500, 6000]), [1000, 1500, 3500]);
+  assert.equal(formatClockDuration(75400), '01:15.4');
+  assert.equal(formatClockDuration(3723000), '1:02:03');
+  assert.equal(formatClockDuration(-5), '00:00.0');
+});
+
+test('notes utility: sanitize, upsert, delete, search', () => {
+  const notes = sanitizeNotes([
+    { id: 'a', body: 'Buy pencils\nred ones', updatedAt: 2 },
+    { id: 'a', body: 'dupe', updatedAt: 9 },
+    { id: '', body: 'junk' }, 'junk', null,
+    { id: 'b', body: 'Surah practice', updatedAt: 5 },
+  ]);
+  assert.deepEqual(notes.map((n) => n.id), ['b', 'a']);
+  assert.equal(noteTitle('Buy pencils\nred'), 'Buy pencils');
+  assert.equal(noteTitle('  \n '), 'Untitled note');
+  const edited = upsertNote(notes, { id: 'a', body: 'Buy pens', updatedAt: 10 });
+  assert.equal(edited[0].body, 'Buy pens');
+  assert.equal(edited.length, 2);
+  assert.deepEqual(deleteNote(edited, 'a').map((n) => n.id), ['b']);
+  assert.deepEqual(searchNotes(edited, 'surah').map((n) => n.id), ['b']);
+  assert.equal(searchNotes(edited, '').length, 2);
+  assert.deepEqual(sanitizeNotes('nope'), []);
+});
+
+test('paint utility: points clamp, strokes sanitize, no fake guest app', () => {
+  const rect = { left: 0, top: 0, width: 480, height: 270 };
+  assert.deepEqual(paintPoint(240, 135, rect), { x: 480, y: 270 });
+  assert.deepEqual(paintPoint(-50, 9999, rect), { x: 0, y: 540 });
+  assert.equal(paintPoint(0, 0, { left: 0, top: 0, width: 0, height: 0 }), null);
+  assert.equal(normalizePaintColor('#FF0000'), '#ff0000');
+  assert.equal(normalizePaintColor('red'), '#111111');
+  assert.equal(normalizePaintWidth(999), 40);
+  assert.equal(normalizePaintWidth('x'), 4);
+  const strokes = sanitizeStrokes([
+    { color: '#00ff00', width: 3, points: [{ x: 0, y: 0 }, { x: 3, y: 4 }, { x: 'a', y: 1 }] },
+    { color: 'bad', width: 0, points: [] },
+    'junk',
+  ]);
+  assert.equal(strokes.length, 1);
+  assert.equal(strokeLength(strokes[0].points), 5);
+  // Honest labelling: local utilities, AstraOS desktop kept.
+  const ui = readFileSync(new URL('../src/AstraApps.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /Local utility/);
+  assert.match(ui, /Local sketchpad/);
+  assert.ok(axlionApp('astraos'));
+  assert.equal(axlionApp('clock').group, 'astraos');
+});
+
+test('calendar utility: grid offset, leap Feb, today flag (local, honest)', () => {
+  assert.ok(sidebarApps().some((a) => a.view === 'calendar'));
+  assert.equal(axlionApp('calendar').group, 'astraos');
+  assert.ok(searchApps('calendar').some((a) => a.view === 'calendar'));
+  assert.ok(searchApps('schedule').some((a) => a.view === 'calendar'));
+  // Dec 2026: the 1st is a Tuesday, so 2 leading Nov cells (Sun-first).
+  const dec = calendarMonthGrid(2026, 11, '2026-12-25');
+  assert.equal(dec.length, 42);
+  assert.equal(dec[0].key, '2026-11-29');
+  assert.equal(dec[0].weekday, 0);
+  assert.equal(dec[2].key, '2026-12-01');
+  assert.equal(dec[2].weekday, 2);
+  assert.equal(dec.filter((c) => c.inMonth).length, 31);
+  assert.equal(dec[41].key, '2027-01-09');
+  assert.deepEqual(dec.filter((c) => c.isToday).map((c) => c.key), ['2026-12-25']);
+  assert.equal(calendarMonthGrid(2026, 11).some((c) => c.isToday), false);
+  // Leap Feb 2024 has 29 days; Feb 2026 has 28 and starts Sunday.
+  assert.equal(daysInMonth(2024, 1), 29);
+  assert.equal(daysInMonth(2026, 1), 28);
+  const leap = calendarMonthGrid(2024, 1, '2024-02-29');
+  assert.equal(leap.filter((c) => c.inMonth).length, 29);
+  assert.ok(leap.some((c) => c.key === '2024-02-29' && c.isToday));
+  const feb26 = calendarMonthGrid(2026, 1);
+  assert.equal(feb26[0].key, '2026-02-01');
+  assert.equal(feb26[0].weekday, 0);
+  // Date keys + month shifting across year edges.
+  assert.equal(calendarDateKey(2027, 0, 5), '2027-01-05');
+  assert.deepEqual(parseCalendarDateKey('2024-02-29'), { year: 2024, month: 1, day: 29 });
+  assert.equal(parseCalendarDateKey('2026-02-29'), null);
+  assert.equal(parseCalendarDateKey('2026-13-01'), null);
+  assert.equal(isCalendarDateKey('garbage'), false);
+  assert.deepEqual(shiftCalendarMonth(2026, 11, 1), { year: 2027, month: 0 });
+  assert.deepEqual(shiftCalendarMonth(2027, 0, -1), { year: 2026, month: 11 });
+  assert.deepEqual(shiftCalendarMonth(2026, 0, 25), { year: 2028, month: 1 });
+});
+
+test('calendar utility: event sanitize caps, upsert, delete, day filter', () => {
+  const events = sanitizeCalendarEvents([
+    { id: 'a', date: '2026-12-25', title: '  Family day  ', createdAt: 2 },
+    { id: 'a', date: '2026-12-25', title: 'dupe', createdAt: 9 },
+    { id: 'b', date: '2026-02-30', title: 'fake date' },
+    { id: 'c', date: '2026-12-25', title: '   ' },
+    { id: '', date: '2026-12-25', title: 'junk' }, 'junk', null,
+    { id: 'd', date: '2026-12-26', title: 'x'.repeat(500), createdAt: 'no' },
+  ]);
+  assert.deepEqual(events.map((e) => e.id), ['a', 'd']);
+  assert.equal(events[0].title, 'Family day');
+  assert.equal(events[1].title.length, 120);
+  assert.equal(events[1].createdAt, 0);
+  assert.deepEqual(sanitizeCalendarEvents('nope'), []);
+  // Cap: never more than CALENDAR_EVENTS_MAX survive.
+  const many = Array.from({ length: CALENDAR_EVENTS_MAX + 50 }, (_, i) => ({
+    id: `e${i}`, date: '2026-12-25', title: `t${i}`, createdAt: i,
+  }));
+  assert.equal(sanitizeCalendarEvents(many).length, CALENDAR_EVENTS_MAX);
+  const edited = upsertCalendarEvent(events,
+    { id: 'a', date: '2026-12-27', title: 'Moved', createdAt: 3 });
+  assert.equal(edited.length, 2);
+  assert.deepEqual(calendarEventsForDay(edited, '2026-12-27').map((e) => e.title),
+    ['Moved']);
+  assert.deepEqual(calendarEventsForDay(edited, '2026-12-25'), []);
+  assert.deepEqual(calendarEventsForDay(edited, 'not-a-date'), []);
+  // Invalid upsert is a no-op, not a crash or a junk row.
+  assert.equal(upsertCalendarEvent(events,
+    { id: 'z', date: '2026-99-99', title: 'bad' }).length, 2);
+  assert.deepEqual(deleteCalendarEvent(edited, 'a').map((e) => e.id), ['d']);
+  assert.deepEqual(calendarEventCounts(edited, 2026, 11),
+    { '2026-12-26': 1, '2026-12-27': 1 });
+  assert.deepEqual(calendarEventCounts(edited, 2027, 0), {});
+  // Honest labelling + wiring, same as Notes/Clock siblings.
+  const ui = readFileSync(new URL('../src/AstraApps.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /CalendarApp/);
+  assert.match(ui, /not synced or sent anywhere/);
+  assert.match(ui, /axlion-calendar-v1/);
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /case 'calendar':/);
+  const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
+  assert.match(lib, /\| 'calendar'/);
 });

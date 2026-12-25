@@ -128,6 +128,10 @@ import {
 import {
   NEW_TAB_URL,
   closeBrowserTabWithStack,
+  closeOtherBrowserTabs,
+  duplicateBrowserTab,
+  moveBrowserTabBy,
+  togglePinBrowserTab,
   makeBrowserTab,
   openBrowserTab,
   pushBrowserHistory,
@@ -170,6 +174,7 @@ const MiniCad = lazy(() => import('./MiniCad'));
 const LinuxApp = lazy(() => import('./LinuxApp'));
 const AgentPanel = lazy(() => import('./n4m'));
 const AstraApps = lazy(() => import('./AstraApps'));
+const GroloDirector = lazy(() => import('./GroloDirector'));
 
 function preloadAstraOS(): void {
   void import('./LinuxApp').then((m) => m.preloadAstraOS());
@@ -1498,6 +1503,34 @@ export default function App() {
     navigateBrowserTab(reopened.activeId);
     const tab = reopened.tabs.find((t) => t.id === reopened.activeId);
     if (tab) loadBrowserUrl(tab.url);
+  }
+
+  function duplicateBrowserTabById(tabId: string) {
+    const dup = duplicateBrowserTab(browserTabs, tabId, uid());
+    if (!dup.opened || !dup.activeId) {
+      setAltaNotice('Tab limit reached (8). Close a tab first.');
+      return;
+    }
+    setBrowserTabs(dup.tabs);
+    setActiveBrowserTabId(dup.activeId);
+    activeBrowserTabRef.current = dup.activeId;
+    navigateBrowserTab(dup.activeId);
+    const tab = dup.tabs.find((t) => t.id === dup.activeId);
+    if (tab) loadBrowserUrl(tab.url);
+  }
+
+  function closeOtherBrowserTabsById(tabId: string) {
+    const closed = closeOtherBrowserTabs(browserTabs, tabId, closedBrowserTabs);
+    setBrowserTabs(closed.tabs);
+    setClosedBrowserTabs(closed.closedTabs);
+    setActiveBrowserTabId(tabId);
+    activeBrowserTabRef.current = tabId;
+    navigateBrowserTab(tabId);
+    const tab = closed.tabs.find((t) => t.id === tabId);
+    if (tab) loadBrowserUrl(tab.url);
+    if (closed.closedCount > 0) {
+      setAltaNotice(`Closed ${closed.closedCount} other tab(s). Pinned tabs stayed.`);
+    }
   }
 
   function stepBrowserHistoryBy(delta: number) {
@@ -3548,6 +3581,10 @@ export default function App() {
                 onNewTab={newBrowserTab}
                 canReopenClosed={closedBrowserTabs.length > 0}
                 onReopenClosed={reopenLastClosedTab}
+                onDuplicateTab={duplicateBrowserTabById}
+                onTogglePinTab={(id) => setBrowserTabs(togglePinBrowserTab(browserTabs, id))}
+                onMoveTab={(id, delta) => setBrowserTabs(moveBrowserTabBy(browserTabs, id, delta))}
+                onCloseOtherTabs={closeOtherBrowserTabsById}
                 onBack={() => stepBrowserHistoryBy(-1)}
                 onForward={() => stepBrowserHistoryBy(1)}
               />
@@ -3875,9 +3912,19 @@ export default function App() {
       case 'calculator':
       case 'editor':
       case 'snake':
+      case 'clock':
+      case 'notes':
+      case 'paint':
+      case 'calendar':
         return (
           <Suspense fallback={<p className="muted">Loading app…</p>}>
             <AstraApps view={view} />
+          </Suspense>
+        );
+      case 'grolo-director':
+        return (
+          <Suspense fallback={<p className="muted">Loading Grolo Director…</p>}>
+            <GroloDirector />
           </Suspense>
         );
       case 'appstore':

@@ -1,0 +1,53 @@
+export function formatClockDuration(ms: number): string;
+export function parseTimerInput(raw: unknown): number | null;
+export function timerRemainingMs(endAt: number, now: number): number;
+export function stopwatchElapsedMs(
+  state: { startedAt?: number | null; accumulatedMs?: number }, now: number): number;
+export function lapDeltas(laps: number[]): number[];
+export const NOTES_MAX: number;
+export const NOTE_BODY_MAX: number;
+export interface AstraNote { id: string; body: string; updatedAt: number }
+export function noteTitle(body: unknown): string;
+export function sanitizeNotes(raw: unknown): AstraNote[];
+export function upsertNote(notes: AstraNote[], note: AstraNote): AstraNote[];
+export function deleteNote(notes: AstraNote[], id: string): AstraNote[];
+export function searchNotes(notes: AstraNote[], query: unknown): AstraNote[];
+export const PAINT_WIDTH: number;
+export const PAINT_HEIGHT: number;
+export const PAINT_STROKES_MAX: number;
+export interface PaintPoint { x: number; y: number }
+export interface PaintStroke { color: string; width: number; points: PaintPoint[] }
+export function normalizePaintColor(raw: unknown): string;
+export function normalizePaintWidth(raw: unknown): number;
+export function paintPoint(
+  clientX: number, clientY: number,
+  rect: { left: number; top: number; width: number; height: number }): PaintPoint | null;
+export function sanitizeStrokes(raw: unknown): PaintStroke[];
+export function strokeLength(points: PaintPoint[]): number;
+export const CALENDAR_EVENTS_MAX: number;
+export const CALENDAR_TITLE_MAX: number;
+export interface CalendarCell {
+  key: string; year: number; month: number; day: number;
+  weekday: number; inMonth: boolean; isToday: boolean;
+}
+export interface CalendarEvent {
+  id: string; date: string; title: string; createdAt: number;
+}
+export function calendarDateKey(year: number, month: number, day: number): string;
+export function daysInMonth(year: number, month: number): number;
+export function parseCalendarDateKey(
+  key: unknown): { year: number; month: number; day: number } | null;
+export function isCalendarDateKey(key: unknown): boolean;
+export function shiftCalendarMonth(
+  year: number, month: number, delta: number): { year: number; month: number };
+export function calendarMonthGrid(
+  year: number, month: number, todayKey?: string | null): CalendarCell[];
+export function sanitizeCalendarEvents(raw: unknown): CalendarEvent[];
+export function upsertCalendarEvent(
+  events: CalendarEvent[], event: CalendarEvent): CalendarEvent[];
+export function deleteCalendarEvent(
+  events: CalendarEvent[], id: string): CalendarEvent[];
+export function calendarEventsForDay(
+  events: CalendarEvent[], dateKey: string): CalendarEvent[];
+export function calendarEventCounts(
+  events: CalendarEvent[], year: number, month: number): Record<string, number>;
