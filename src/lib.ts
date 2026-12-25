@@ -127,6 +127,13 @@ export interface GroloJob {
   previewError?: string;
   /** Honest A/B verdict after refine; quality is unproven until judged. */
   abVerdict?: 'refined-good' | 'direct-needed' | 'preview-better';
+  /** 'cloud' = Grolo Cloud provider chain (primary); 'free' = Kaggle GPU lane. */
+  lane?: 'cloud' | 'free';
+  cloudProvider?: string;
+  cloudStatusUrl?: string;
+  /** Exact confirmed cost label, e.g. '24 credits' or '$0.80'. */
+  costLabel?: string;
+  cloudNote?: string;
 }
 
 export interface Preferences {
@@ -432,6 +439,13 @@ function abortError(): Error {
 }
 
 /** POST/GET a backend function (/api/* on Vercel or Netlify) and return parsed JSON, or throw an exact error. */
+export async function fetchGateBlob(path: string): Promise<string> {
+  const code = gateSession.code();
+  const res = await fetch(path, { headers: code ? { 'x-axlion-access-code': code } : {} });
+  if (!res.ok) throw new Error('Could not download the finished clip. Your job is safe — try again.');
+  return URL.createObjectURL(await res.blob());
+}
+
 export async function callFunction<T>(
   name: string,
   options: {

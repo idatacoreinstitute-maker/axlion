@@ -8,6 +8,8 @@ import { handler as chat } from '../netlify/functions/chat.mjs';
 import { handler as voice } from '../netlify/functions/voice.mjs';
 import { handler as groloSubmit } from '../netlify/functions/grolo-submit.mjs';
 import { handler as groloStatus } from '../netlify/functions/grolo-status.mjs';
+import { handler as groloCloudSubmit } from '../netlify/functions/grolo-cloud-submit.mjs';
+import { handler as groloCloudStatus } from '../netlify/functions/grolo-cloud-status.mjs';
 import { handler as browse } from '../netlify/functions/browse.mjs';
 import { handler as aliases } from '../netlify/functions/aliases.mjs';
 import { handler as appstore } from '../netlify/functions/appstore.mjs';
@@ -41,6 +43,8 @@ const HANDLERS = {
   'hearing-url': hearingUrl,
   'grolo-submit': groloSubmit,
   'grolo-status': groloStatus,
+  'grolo-cloud-submit': groloCloudSubmit,
+  'grolo-cloud-status': groloCloudStatus,
   'stillmin-submit': stillminSubmit,
   'stillmin-status': stillminStatus,
   'cloudflare-pages': cloudflarePages,

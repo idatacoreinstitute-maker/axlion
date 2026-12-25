@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cloudEstimate, allCloudEstimates, validateGroloCloudRequest, cloudStatusCopy, GROLO_CLOUD_RATES } from '../shared/groloCloud.mjs';
+import { submitCloudJob, pollCloudJob, pickCloudProvider } from '../netlify/lib/groloCloud.mjs';
+import { handler as submitHandler } from '../netlify/functions/grolo-cloud-submit.mjs';
+import { handler as statusHandler } from '../netlify/functions/grolo-cloud-status.mjs';
+
+const mockFetch = (routes) => async (url, opts = {}) => {
+  const r = routes.find((x) => url.includes(x.match));
+  assert.ok(r, `unexpected fetch ${url}`);
+  r.seen = { url, opts };
+  return { ok: r.status < 300, status: r.status, json: async () => r.body };
+};
+const base = { prompt: 'a cat in a sunny garden', durationSeconds: 10, idempotencyKey: 'job-12345678' };
+const chosen = (env, d = 10) => { const p = pickCloudProvider(env); return p ? { provider: p.provider, estimate: p.estimateFor(d) } : null; };
+
+test('cost math exact', () => {
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 5).credits, 12);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 20).credits, 48); // 50 free credits cover one 20s clip
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 10).credits, 24);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 4).usd, 0.32);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 10).label, '$0.80');
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 20).label, '$1.60');
+  assert.equal(allCloudEstimates(10).length, 3);
+});
+test('chain order free-credit first', () => {
+  assert.equal(pickCloudProvider({ OPENROUTER_API_KEY: 'x', TOAPIS_API_KEY: 'y' }).provider, 'toapis');
+  assert.equal(pickCloudProvider({ OPENROUTER_API_KEY: 'x', REVIRAL_API_KEY: 'y' }).provider, 'reviral');
+  assert.equal(pickCloudProvider({}), null);
+});
+test('spend safety: no confirm / wrong label / no key / over cap duration', () => {
+  const env = { REVIRAL_API_KEY: 'k' };
+  assert.match(validateGroloCloudRequest(base, chosen(env)).error, /Confirm the exact cost first: this 10s clip costs 24 credits/);
+  assert.match(validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '12 credits' }, chosen(env)).error, /Confirm the exact cost/);
+  assert.match(validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '24 credits' }, null).error, /No cloud video key/);
+  assert.match(validateGroloCloudRequest({ ...base, durationSeconds: 30, confirmSpend: true, confirmedLabel: '72 credits' }, chosen(env, 30)).error, /20 seconds/);
+  const ok = validateGroloCloudRequest({ ...base, dialogue: 'Cat: meow. Man: Come here.', confirmSpend: true, confirmedLabel: '24 credits' }, chosen(env));
+  assert.equal(ok.value.provider, 'reviral');
+  assert.match(ok.value.prompt, /speaks in character.*Come here.*No narrator/);
+  assert.equal(ok.value.watermark, true);
+});
+test('reviral submit uses maxCredits lock + idempotency, poll ready', async () => {
+  const routes = [
+    { match: 'generate-media', status: 202, body: { data: { jobId: 'j1', creditsCharged: 24, status: 'queued', statusUrl: '/api/v1/jobs/j1' } } },
+    { match: '/api/v1/jobs/j1', status: 200, body: { data: { jobId: 'j1', status: 'ready', outputUrl: 'https://reviral.ai/signed-output' } } },
+  ];
+  const v = validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '24 credits' }, chosen({ REVIRAL_API_KEY: 'k' })).value;
+  const sub = await submitCloudJob(v, { REVIRAL_API_KEY: 'k' }, mockFetch(routes));
+  assert.equal(sub.ok, true); assert.equal(sub.creditsCharged, 24);
+  const sent = JSON.parse(routes[0].seen.opts.body);
+  assert.equal(sent.model, 'muse-video-2-720p'); assert.equal(sent.maxCredits, 24);
+  assert.equal(routes[0].seen.opts.headers['Idempotency-Key'], 'job-12345678');
+  const poll = await pollCloudJob(sub, { REVIRAL_API_KEY: 'k' }, mockFetch(routes));
+  assert.equal(poll.status, 'Done'); assert.match(poll.videoUrl, /signed-output/);
+});
+test('402 credits exhausted + 409 price changed are honest, no charge copy', async () => {
+  const v = validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '24 credits' }, chosen({ REVIRAL_API_KEY: 'k' })).value;
+  for (const [code, re] of [[402, /credits are used up.*free GPU lane/], [409, /live price changed.*nothing was submitted/]]) {
+    const r = await submitCloudJob(v, { REVIRAL_API_KEY: 'k' }, mockFetch([{ match: 'generate-media', status: code, body: {} }]));
+    assert.equal(r.ok, false); assert.equal(r.status, 'Needs attention'); assert.match(r.error, re);
+  }
+});
+test('openrouter submit/poll/download-url + toapis submit/poll', async () => {
+  const env = { OPENROUTER_API_KEY: 'k' };
+  const v = validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '$0.80' }, chosen(env)).value;
+  const routes = [
+    { match: 'eu.openrouter.ai', status: 200, body: { id: 'gen-vid-1', status: 'completed', urls: ['https://signed.example/v.mp4'] } },
+    { match: 'openrouter.ai/api/v1/videos', status: 202, body: { id: 'gen-vid-1', polling_url: 'https://eu.openrouter.ai/api/v1/videos/gen-vid-1', status: 'pending' } },
+  ];
+  const sub = await submitCloudJob(v, env, mockFetch(routes));
+  assert.equal(JSON.parse(routes[1].seen.opts.body).model, 'meta/muse-video-2');
+  const poll = await pollCloudJob(sub, env, mockFetch(routes));
+  assert.equal(poll.status, 'Done'); assert.equal(poll.videoUrl, 'https://signed.example/v.mp4');
+
+  const v2 = validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '24 credits' }, chosen({ TOAPIS_API_KEY: 'k' })).value;
+  const routes2 = [
+    { match: 'generations/vid_1', status: 200, body: { status: 'completed', result: { data: [{ url: 'https://cdn.example/v.mp4' }] } } },
+    { match: 'api.toapis.com/v1/videos/generations', status: 202, body: { id: 'vid_1', status: 'queued' } },
+  ];
+  const sub2 = await submitCloudJob(v2, { TOAPIS_API_KEY: 'k' }, mockFetch(routes2));
+  const poll2 = await pollCloudJob(sub2, { TOAPIS_API_KEY: 'k' }, mockFetch(routes2));
+  assert.equal(poll2.videoUrl, 'https://cdn.example/v.mp4');
+});
+test('status language mapping', () => {
+  assert.equal(cloudStatusCopy('queued').status, 'Waiting');
+  assert.equal(cloudStatusCopy('in_progress').status, 'Working');
+  assert.equal(cloudStatusCopy('failed').status, 'Needs attention');
+});
+test('gate: 401 unauthenticated on submit + status/quote', async () => {
+  process.env.AXLION_ACCESS_CODE = 'test-code';
+  const a = await submitHandler({ httpMethod: 'POST', headers: {}, body: '{}' });
+  const b = await statusHandler({ httpMethod: 'GET', headers: {}, queryStringParameters: { action: 'quote' } });
+  assert.equal(a.statusCode, 401); assert.equal(b.statusCode, 401);
+  const c = await statusHandler({ httpMethod: 'GET', headers: { 'x-axlion-access-code': 'test-code' }, queryStringParameters: { action: 'quote', durationSeconds: '10' } });
+  assert.equal(c.statusCode, 200);
+  delete process.env.AXLION_ACCESS_CODE;
+});

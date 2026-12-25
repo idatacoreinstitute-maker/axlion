@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { extractWebsiteHtml, planDextramPublish, websiteNameFromHtml } from '../shared/dextramPublish.mjs';
+import { GROLO_CLOUD_LABEL, allCloudEstimates } from '../shared/groloCloud.mjs';
 import { sanitizeChats, sanitizeProviderLabel } from '../shared/providerLabel.mjs';
 import {
   ALTA_EMAIL_SELECTOR,
@@ -48,6 +49,7 @@ import {
   screenshotSwap,
   altaSubmitSafe,
   callFunction,
+  fetchGateBlob,
   canConfirmAlta,
   extrudePolygon,
   looksLikeSignupPage,
@@ -363,6 +365,18 @@ export default function App() {
   );
   const [groloError, setGroloError] = useState<string | null>(null);
   const [groloPreview240, setGroloPreview240] = useState(true);
+  // Grolo Cloud is the primary lane; free GPU lane stays selectable.
+  const [groloLane, setGroloLane] = useState<'cloud' | 'free'>('cloud');
+  const [cloudQuote, setCloudQuote] = useState<{ configured: boolean; status: string; error?: string; estimate?: { label: string; kind: string } } | null>(null);
+  const [cloudConfirm, setCloudConfirm] = useState(false);
+  useEffect(() => {
+    if (groloLane !== 'cloud' || gate !== 'unlocked') return;
+    let live = true;
+    callFunction<typeof cloudQuote>('grolo-cloud-status', { query: `?action=quote&durationSeconds=${groloLength}` })
+      .then((q) => { if (live) setCloudQuote(q); })
+      .catch(() => { if (live) setCloudQuote(null); });
+    return () => { live = false; };
+  }, [groloLane, groloLength, gate]);
   // Grolo Stillmin image composer
   const [stillminPrompt, setStillminPrompt] = useState('');
   const [vonoText, setVonoText] = useState('');
@@ -965,6 +979,37 @@ export default function App() {
         updateGroloJob(next.id, { status: 'running' });
         await new Promise((r) => setTimeout(r, 30));
         try {
+          if (next.lane === 'cloud') {
+            const data = await callFunction<{ jobId: string; provider: string; statusUrl?: string; watermarkNote?: string }>('grolo-cloud-submit', {
+              body: { prompt: next.prompt, durationSeconds: next.durationSeconds, dialogue: next.dialogue,
+                watermark: next.watermark !== false, confirmSpend: true,
+                confirmedLabel: next.costLabel, idempotencyKey: next.id },
+            });
+            updateGroloJob(next.id, { backendJobId: data.jobId, cloudProvider: data.provider,
+              cloudStatusUrl: data.statusUrl || undefined, cloudNote: data.watermarkNote });
+            let done = false;
+            for (let attempt = 0; attempt < 80 && !done; attempt++) {
+              await new Promise((r) => setTimeout(r, 15_000));
+              const st = await callFunction<{ status: string; note?: string; error?: string; videoUrl?: string; videoUrlNeedsGateHeader?: boolean }>(
+                'grolo-cloud-status', { query: `?provider=${data.provider}&jobId=${encodeURIComponent(data.jobId)}${data.statusUrl ? `&statusUrl=${encodeURIComponent(data.statusUrl)}` : ''}` });
+              if (st.status === 'Done' && st.videoUrl) {
+                const url = st.videoUrlNeedsGateHeader ? await fetchGateBlob(st.videoUrl) : st.videoUrl;
+                updateGroloJob(next.id, { status: 'done', videoUrl: url, stage: 'final' });
+                setFiles((prev) => [{ id: uid(), ownerId: next.ownerId ?? profileRef.current.ownerId,
+                  name: `Grolo — ${next.prompt.slice(0, 48)}`, kind: 'video' as const,
+                  content: next.prompt, createdAt: Date.now(), videoUrl: url }, ...prev]);
+                done = true;
+              } else if (st.status === 'Needs attention') {
+                updateGroloJob(next.id, { status: 'failed', error: st.error || st.note || 'Grolo Cloud needs attention.' });
+                done = true;
+              } else {
+                updateGroloJob(next.id, { cloudNote: st.note });
+              }
+            }
+            if (!done) updateGroloJob(next.id, { status: 'failed',
+              error: 'Stopped checking after 20 minutes. Your prompt is safe — the cloud job may still finish; queue again only if it never lands, so you are not charged twice.' });
+            continue;
+          }
           // Stage 1: Macher 240p grainy preview, then STOP for approval.
           // Refine never starts from here — only approveGroloRefine
           // re-queues the job with stage 'refine'.
@@ -1051,7 +1096,7 @@ export default function App() {
   }, [updateGroloJob]);
 
   const enqueueGrolo = useCallback(
-    (prompt: string, durationSeconds: number, steps: number, dialogue: string, preview240 = true) => {
+    (prompt: string, durationSeconds: number, steps: number, dialogue: string, preview240 = true, lane: 'cloud' | 'free' = 'free', costLabel?: string) => {
       if (durationSeconds > GROLO_MAX_DURATION_SECONDS) {
         throw new Error(GROLO_OVER_LIMIT_MESSAGE);
       }
@@ -1065,7 +1110,8 @@ export default function App() {
           j.durationSeconds === durationSeconds &&
           j.dialogue === dialogue &&
           (j.preview240 !== false) === preview240 &&
-          (j.watermark !== false) === (prefsRef.current.groloWatermark !== false),
+          (j.watermark !== false) === (prefsRef.current.groloWatermark !== false) &&
+          (j.lane || 'free') === lane,
       );
       if (duplicate) return { job: duplicate, deduped: true };
       const job: GroloJob = {
@@ -1076,7 +1122,8 @@ export default function App() {
         steps,
         dialogue,
         watermark: prefsRef.current.groloWatermark !== false,
-        preview240,
+        lane, costLabel,
+        preview240: lane === 'cloud' ? false : preview240,
         stage: preview240 ? 'preview240' : 'final',
         status: 'queued',
         createdAt: Date.now(),
@@ -1095,6 +1142,7 @@ export default function App() {
       setGroloError('Describe the clip first — one sentence is enough to start.');
       return;
     }
+    if (groloLane === 'cloud' && !cloudConfirm) { setCloudConfirm(true); return; }
     try {
       const { deduped } = enqueueGrolo(
         groloPrompt.trim(),
@@ -1102,7 +1150,10 @@ export default function App() {
         groloSteps,
         groloDialogue.trim(),
         groloPreview240,
+        groloLane,
+        groloLane === 'cloud' ? cloudQuote?.estimate?.label : undefined,
       );
+      setCloudConfirm(false);
       if (deduped) {
         setGroloError('That exact clip is already in the queue — duplicates are merged into one job.');
       }
@@ -2995,6 +3046,30 @@ export default function App() {
                 synthesized. Final mix is mono AAC 24kHz, channels=1, ambience ducked under speech.
               </p>
               <label className="field">
+                <span>Video lane</span>
+                <select value={groloLane} onChange={(e) => { setGroloLane(e.target.value as 'cloud' | 'free'); setCloudConfirm(false); }}>
+                  <option value="cloud">{GROLO_CLOUD_LABEL} — fast cloud, about a minute, synced audio (primary)</option>
+                  <option value="free">Grolo Macher free GPU lane — $0, slow queue (~80 min for 10s)</option>
+                </select>
+              </label>
+              {groloLane === 'cloud' && (
+                <p className="muted">
+                  {cloudQuote?.configured && cloudQuote.estimate
+                    ? <>Exact cost for {groloLength}s: <strong>{cloudQuote.estimate.label}</strong>
+                        {cloudQuote.estimate.kind === 'free-credits' ? ' from free signup credits — $0 while they last.' : ' paid — no free allowance on this lane.'}
+                        {' '}Nothing is submitted until you confirm that exact cost. Failed jobs are not charged.</>
+                    : <>Cloud cost for {groloLength}s: {allCloudEstimates(groloLength).map((e) => e.label).join(' / ')} depending on which key is set (free credits first).
+                        {cloudQuote && !cloudQuote.configured ? <> {cloudQuote.error}</> : ' Checking the server quote…'}</>}
+                  {' '}Watermark toggle stays on by default; cloud clips show the Grolo label over the player (not burned into the file yet).
+                </p>
+              )}
+              {groloLane === 'cloud' && cloudConfirm && cloudQuote?.estimate && (
+                <p className="error-note">
+                  Confirm: spend exactly {cloudQuote.estimate.label} for this {groloLength}s clip?
+                  Tap “Yes, spend {cloudQuote.estimate.label}” below to submit, or change lane/length to cancel.
+                </p>
+              )}
+              <label className="field">
                 <span>Prompt</span>
                 <textarea
                   value={groloPrompt}
@@ -3025,7 +3100,7 @@ export default function App() {
                     ))}
                   </select>
                 </label>
-                <label className="field">
+                {groloLane === 'free' && (<label className="field">
                   <span>Steps</span>
                   <input
                     type="number"
@@ -3034,12 +3109,14 @@ export default function App() {
                     value={groloSteps}
                     onChange={(e) => setGroloSteps(Number(e.target.value))}
                   />
-                </label>
+                </label>)}
                 <button className="primary-button" onClick={submitGroloComposer}>
-                  Queue Grolo clip
+                  {groloLane === 'cloud'
+                    ? cloudConfirm && cloudQuote?.estimate ? `Yes, spend ${cloudQuote.estimate.label}` : `Queue Grolo Cloud clip${cloudQuote?.estimate ? ` — ${cloudQuote.estimate.label}` : ''}`
+                    : 'Queue Grolo clip (free)'}
                 </button>
               </div>
-              <label className="field">
+              {groloLane === 'free' && (<label className="field">
                 <span>
                   <input
                     type="checkbox"
@@ -3049,7 +3126,7 @@ export default function App() {
                   Macher 240p grainy preview first, my approval, then upscale + refine
                   (off = direct exact final, no preview)
                 </span>
-              </label>
+              </label>)}
               {groloError && <p className="error-note">{groloError}</p>}
 
               <h3 className="queue-title">Queue</h3>
@@ -3060,7 +3137,9 @@ export default function App() {
                   {visibleJobs.map((job) => (
                     <li key={job.id} className="job-card">
                       <div className="job-head">
-                        <span className={`badge badge-${job.status}`}>{job.status}</span>
+                        <span className={`badge badge-${job.status}`}>{job.lane === 'cloud'
+                          ? ({ queued: 'Waiting', running: 'Working', done: 'Done', failed: 'Needs attention', 'awaiting-approval': 'Needs your input', rejected: 'Needs attention' } as Record<string, string>)[job.status]
+                          : job.status}</span>
                         <span className="muted small">
                           {job.durationSeconds}s · {job.steps} steps ·{' '}
                           {new Date(job.createdAt).toLocaleString()}
@@ -3068,6 +3147,8 @@ export default function App() {
                       </div>
                       <p className="job-prompt">{job.prompt}</p>
                       {job.dialogue && <p className="muted small">Dialogue: “{job.dialogue}”</p>}
+                      {job.lane === 'cloud' && <p className="muted small">{GROLO_CLOUD_LABEL}{job.costLabel ? ` · confirmed cost ${job.costLabel}` : ''}{job.watermark !== false ? ' · Grolo label shown over player (not burned into file)' : ''}</p>}
+                      {job.lane === 'cloud' && job.cloudNote && job.status !== 'done' && <p className="muted small">{job.cloudNote}</p>}
                       {job.preview240 !== false && (
                         <p className="muted small">
                           Stage: {job.stage === 'preview240' && 'Macher 240p grainy preview — NOT final quality'}
