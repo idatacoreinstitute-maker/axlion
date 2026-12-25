@@ -1,10 +1,11 @@
 // Grolo Cloud lane: provider abstraction for the cloud video model
 // (Afraz 2026-12-24: cloud replaces Grolo's primary backend, free lane
 // first). Pure validation + cost math shared by UI and server.
-// Provider chain (server-side, env-keyed, free-credit first):
-//   1. Reviral   REVIRAL_API_KEY    50 free signup credits, 2.4 cr/s
-//   2. ToAPIs    TOAPIS_API_KEY     starter credits claimed, 2.4 cr/s
-//   3. OpenRouter OPENROUTER_API_KEY paid, $0.08/s, no free allowance
+// Provider chain (server-side, env-keyed, free first):
+//   0. $0 trial lane (<=12s, 720p, limited-time free; hard-stops rather
+//      than billing when the trial ends — Flash model only, no paid
+//      fallback on that lane)
+//   1. Daily free credits, then signup-credit lanes, paid last.
 // HeyGen is deliberately NOT wired: its free plan has no API credits.
 // UI shows branded names only; provider ids live in server code/config.
 import { GROLO_LENGTHS, GROLO_MAX_DURATION_SECONDS, GROLO_MAX_PROMPT_CHARS, GROLO_MAX_DIALOGUE_CHARS, cleanGroloDialogue } from './groloValidation.mjs';
@@ -14,7 +15,11 @@ export const GROLO_FREE_LABEL = 'Grolo Macher (free GPU lane)';
 // Rates in chain order, deliberately unnamed: provider ids/env keys are
 // server-only (netlify/lib/groloCloud.mjs) and must not ship to client.
 export const GROLO_CLOUD_RATES = [
-  // Primary: daily free credits (amount unpublished by provider docs);
+  // $0 trial lane: limited-time free, 720p, max 12s. Estimate is
+  // always $0 with trial wording; if the trial ends the lane errors
+  // honestly instead of ever billing (list price is $0.025/s).
+  { kind: 'free-trial', creditsPerSecond: null, usdPerSecond: 0, maxSeconds: 12 },
+  // Daily free credits (amount unpublished by provider docs);
   // cheapest model 480p, longer clips use the flash tier rate.
   { kind: 'free-credits', creditsPerSecond: 14.25, longCreditsPerSecond: 18.5, usdPerSecond: 0.1425, maxCredits: 400 },
   { kind: 'free-credits', creditsPerSecond: 2.4, usdPerSecond: 0.03 },
@@ -31,7 +36,8 @@ export function cloudEstimate(rate, durationSeconds) {
   const credits = rate.flatCredits ?? (perSec ? Math.ceil(perSec * durationSeconds) : null);
   const usd = Math.round(rate.usdPerSecond * durationSeconds * 100) / 100;
   return { kind: rate.kind, durationSeconds, credits, usd,
-    label: credits != null ? `${credits} credits` : `$${usd.toFixed(2)}` };
+    label: rate.kind === 'free-trial' ? '$0 (limited-time free trial)'
+      : credits != null ? `${credits} credits` : `$${usd.toFixed(2)}` };
 }
 export function allCloudEstimates(durationSeconds) {
   return GROLO_CLOUD_RATES.map((r) => cloudEstimate(r, durationSeconds));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloudEstimate, allCloudEstimates, validateGroloCloudRequest, cloudStatusCopy, GROLO_CLOUD_RATES } from '../shared/groloCloud.mjs';
-import { submitCloudJob, pollCloudJob, pickCloudProvider } from '../netlify/lib/groloCloud.mjs';
+import { submitCloudJob, pollCloudJob, pickCloudProvider, cloudQuote } from '../netlify/lib/groloCloud.mjs';
 import { handler as submitHandler } from '../netlify/functions/grolo-cloud-submit.mjs';
 import { handler as statusHandler } from '../netlify/functions/grolo-cloud-status.mjs';
 
@@ -15,20 +15,25 @@ const base = { prompt: 'a cat in a sunny garden', durationSeconds: 10, idempoten
 const chosen = (env, d = 10) => { const p = pickCloudProvider(env); return p ? { provider: p.provider, estimate: p.estimateFor(d) } : null; };
 
 test('cost math exact', () => {
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 5).credits, 12);
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 20).credits, 48); // 50 free credits cover one 20s clip
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 10).credits, 24);
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[3], 4).usd, 0.32);
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[3], 10).label, '$0.80');
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[3], 20).label, '$1.60');
-  assert.equal(allCloudEstimates(10).length, 4);
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 10).credits, 143); // Seedance Mini 480p ceil(14.25x10)
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 20).credits, 370); // Flash 480p 18.5x20
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 10).label, '$0 (limited-time free trial)');
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 10).usd, 0);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 5).credits, 12);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 20).credits, 48); // 50 free credits cover one 20s clip
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[3], 10).credits, 24);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[4], 4).usd, 0.32);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[4], 10).label, '$0.80');
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[4], 20).label, '$1.60');
+  assert.equal(allCloudEstimates(10).length, 5);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 10).credits, 143); // Seedance Mini 480p ceil(14.25x10)
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 20).credits, 370); // Flash 480p 18.5x20
 });
 test('chain order free-credit first', () => {
   assert.equal(pickCloudProvider({ OPENROUTER_API_KEY: 'x', TOAPIS_API_KEY: 'y' }).provider, 'toapis');
   assert.equal(pickCloudProvider({ OPENROUTER_API_KEY: 'x', REVIRAL_API_KEY: 'y' }).provider, 'reviral');
   assert.equal(pickCloudProvider({ REVIRAL_API_KEY: 'y', SEEDANCE_API_KEY: 'z' }).provider, 'seedance');
+  assert.equal(pickCloudProvider({ AGNES_API_KEY: 'a', SEEDANCE_API_KEY: 'z' }).provider, 'agnes');
+  assert.equal(pickCloudProvider({ AGNES_API_KEY: 'a', SEEDANCE_API_KEY: 'z' }, 'primary', 15).provider, 'seedance'); // trial lane caps at 12s
+  assert.equal(pickCloudProvider({ AGNES_API_KEY: 'a' }, 'primary', 20), null);
   assert.equal(pickCloudProvider({ REVIRAL_API_KEY: 'y' }, 'lite').provider, 'reviral-veo');
   assert.equal(pickCloudProvider({}, 'lite'), null);
   assert.equal(pickCloudProvider({}), null);
@@ -125,4 +130,50 @@ test('seedance primary submit/poll + veo lite flat 12', async () => {
   assert.equal(sent2.model, 'veo-3.1-lite'); assert.equal(sent2.durationSec, 8);
   assert.equal(sent2.maxCredits, 12); assert.equal(sent2.generateAudio, false);
   assert.equal(sub2.creditsCharged, 12);
+});
+
+test('agnes $0 trial lane: quote, submit exact contract, poll, dedupe', async () => {
+  const env = { AGNES_API_KEY: 'k', SEEDANCE_API_KEY: 'z' };
+  const q = cloudQuote(env, 10);
+  assert.equal(q.configured, true);
+  assert.equal(q.estimate.label, '$0 (limited-time free trial)');
+  assert.match(q.note, /never bills silently/);
+  assert.match(cloudQuote(env, 15).note, /caps at 12s/);
+  assert.equal(cloudQuote({}, 10).configured, false);
+  const v = validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '$0 (limited-time free trial)' }, chosen(env)).value;
+  assert.equal(v.provider, 'agnes');
+  const routes = [
+    { match: 'agnesapi?video_id=vid-1', status: 200, body: { status: 'completed', progress: 100, url: 'https://cdn.example/a.mp4', internal_status: 'pending' } },
+    { match: 'apihub.agnes-ai.com/v1/videos', status: 200, body: { video_id: 'vid-1', task_id: 't1', status: 'pending' } },
+  ];
+  const fetchFn = mockFetch(routes);
+  const sub = await submitCloudJob(v, env, fetchFn);
+  assert.equal(sub.ok, true); assert.equal(sub.jobId, 'vid-1'); assert.equal(sub.creditsCharged, 0);
+  const sent = JSON.parse(routes[1].seen.opts.body);
+  assert.deepEqual(sent, { model: 'agnes-video-2.5-flash', prompt: base.prompt, mode: 'text',
+    seconds: '10', size: '720P', aspect_ratio: '16:9', n: 1 });
+  assert.equal(routes[1].seen.opts.headers.Authorization, 'Bearer k');
+  // Same idempotency key: cached, no second provider call.
+  const again = await submitCloudJob(v, env, async () => { throw new Error('must not fetch'); });
+  assert.equal(again.jobId, 'vid-1');
+  const poll = await pollCloudJob(sub, env, fetchFn);
+  assert.equal(poll.status, 'Done'); assert.equal(poll.videoUrl, 'https://cdn.example/a.mp4');
+  assert.match(routes[0].seen.url, /model_name=agnes-video-2\.5-flash/);
+});
+test('agnes absent key / trial ended 402 / daily cap / bad duration never bill', async () => {
+  const v = validateGroloCloudRequest({ ...base, idempotencyKey: 'job-agnes-err1', confirmSpend: true,
+    confirmedLabel: '$0 (limited-time free trial)' }, chosen({ AGNES_API_KEY: 'k' })).value;
+  const noKey = await submitCloudJob(v, {}, mockFetch([]));
+  assert.equal(noKey.ok, false); assert.equal(noKey.httpStatus, 503);
+  const ended = await submitCloudJob(v, { AGNES_API_KEY: 'k' },
+    mockFetch([{ match: 'apihub.agnes-ai.com/v1/videos', status: 402, body: {} }]));
+  assert.equal(ended.ok, false); assert.match(ended.error, /trial.*has ended.*stopped instead of billing.*Nothing was charged/);
+  const capped = await submitCloudJob({ ...v, idempotencyKey: 'job-agnes-cap1' },
+    { AGNES_API_KEY: 'k', AGNES_DAILY_CLIP_CAP: '0' }, mockFetch([]));
+  assert.equal(capped.ok, false); assert.match(capped.error, /daily safety cap.*Nothing switches automatically/);
+  const bad = await submitCloudJob({ ...v, durationSeconds: 15, idempotencyKey: 'job-agnes-bad1' },
+    { AGNES_API_KEY: 'k' }, mockFetch([]));
+  assert.equal(bad.ok, false); assert.match(bad.error, /4-12s clips/);
+  const pollNoKey = await pollCloudJob({ provider: 'agnes', jobId: 'vid-1' }, {}, mockFetch([]));
+  assert.equal(pollNoKey.ok, false);
 });

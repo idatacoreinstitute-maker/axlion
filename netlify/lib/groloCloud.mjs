@@ -17,40 +17,52 @@
 //    -> {id,polling_url,status}; poll -> completed + urls[]/unsigned_urls[].
 import { cloudHttpErrorCopy, cloudStatusCopy, cloudEstimate, allCloudEstimates, GROLO_CLOUD_RATES } from '../../shared/groloCloud.mjs';
 
-// Chain: Seedance daily-free primary (SEEDANCE_API_KEY, Mini 480p
+// Agnes (parent-owned account, AGNES_API_KEY): agnes-video-2.5-flash
+//   ONLY, 720P, seconds "4"-"12", $0/s limited-time trial (list
+//   $0.025/s). Create POST https://apihub.agnes-ai.com/v1/videos
+//   {model,prompt,mode:'text',seconds,size:'720P',aspect_ratio,n:1}
+//   -> video_id; poll GET https://apihub.agnes-ai.com/agnesapi
+//   ?video_id=..&model_name=agnes-video-2.5-flash -> status + url.
+//   Never fall back to a paid Agnes model: trial end = honest error.
+// Chain: Agnes $0 trial first (<=12s), Seedance daily-free (Mini 480p
 // 14.25cr/s <=15s, Flash 480p 18.5cr/s for 20s; daily amount
 // unpublished, docs note some video models need purchased credits),
 // then Muse Video 2 lanes. Engine 'lite' = Veo 3.1 Lite via Reviral
 // (veo-3.1-lite, flat 12 credits, 8s only, no sound).
 export const CLOUD_PROVIDERS = [
-  { id: 'seedance', envKey: 'SEEDANCE_API_KEY', rate: GROLO_CLOUD_RATES[0] },
-  { id: 'reviral', envKey: 'REVIRAL_API_KEY', rate: GROLO_CLOUD_RATES[1] },
-  { id: 'toapis', envKey: 'TOAPIS_API_KEY', rate: GROLO_CLOUD_RATES[2] },
-  { id: 'openrouter', envKey: 'OPENROUTER_API_KEY', rate: GROLO_CLOUD_RATES[3] },
+  { id: 'agnes', envKey: 'AGNES_API_KEY', rate: GROLO_CLOUD_RATES[0] },
+  { id: 'seedance', envKey: 'SEEDANCE_API_KEY', rate: GROLO_CLOUD_RATES[1] },
+  { id: 'reviral', envKey: 'REVIRAL_API_KEY', rate: GROLO_CLOUD_RATES[2] },
+  { id: 'toapis', envKey: 'TOAPIS_API_KEY', rate: GROLO_CLOUD_RATES[3] },
+  { id: 'openrouter', envKey: 'OPENROUTER_API_KEY', rate: GROLO_CLOUD_RATES[4] },
 ];
 export const VEO_LITE_RATE = { kind: 'free-credits', flatCredits: 12, creditsPerSecond: 1.5, usdPerSecond: 0.01875 };
-export function pickCloudProvider(env = process.env, engine = 'primary') {
+export function pickCloudProvider(env = process.env, engine = 'primary', durationSeconds = 10) {
   if (engine === 'lite') {
     return env.REVIRAL_API_KEY
       ? { provider: 'reviral-veo', estimateFor: () => cloudEstimate(VEO_LITE_RATE, 8) } : null;
   }
-  const p = CLOUD_PROVIDERS.find((x) => env[x.envKey]);
+  // $0 trial lane caps at 12s; longer clips route to the next lane.
+  const p = CLOUD_PROVIDERS.find((x) => env[x.envKey]
+    && (!x.rate.maxSeconds || durationSeconds <= x.rate.maxSeconds));
   return p ? { provider: p.id, maxCredits: p.rate.maxCredits, estimateFor: (d) => cloudEstimate(p.rate, d) } : null;
 }
 export function cloudQuote(env, durationSeconds, engine = 'primary') {
-  const chosen = pickCloudProvider(env, engine);
+  const chosen = pickCloudProvider(env, engine, durationSeconds);
   if (!chosen) return { configured: false, status: 'Needs attention',
     error: engine === 'lite'
       ? 'Grolo Cloud Lite needs REVIRAL_API_KEY set on the server. Your prompt is safe — add it in Vercel env vars, or use the primary cloud lane / free GPU lane.'
-      : 'No cloud video key is set on the server yet. Your prompt is safe — add SEEDANCE_API_KEY (free daily credits, no card) in Vercel env vars, or use the free GPU lane.',
+      : 'No cloud video key is set on the server yet. Your prompt is safe — add a free-lane key in Vercel env vars, or use the free GPU lane.',
     estimates: allCloudEstimates(durationSeconds) };
   return { configured: true, status: 'Ready', estimate: chosen.estimateFor(durationSeconds),
-    ...(engine === 'lite' ? { note: 'Grolo Cloud Lite makes one fixed 8s clip, no sound, flat 12 credits.' } : {}),
+    ...(engine === 'lite' ? { note: 'Grolo Cloud Lite makes one fixed 8s clip, no sound, flat 12 credits.' }
+      : chosen.provider === 'agnes' ? { note: 'Grolo Cloud $0 trial lane: 720p, up to 12s, limited-time free. If the trial ends this lane stops — it never bills silently.' }
+      : env.AGNES_API_KEY && durationSeconds > 12 ? { note: 'The $0 trial lane caps at 12s, so this longer clip uses the next cloud lane.' } : {}),
     estimates: allCloudEstimates(durationSeconds) };
 }
 
-const MODELS = { reviral: 'muse-video-2-720p', 'reviral-veo': 'veo-3.1-lite', toapis: 'muse-video-2', openrouter: 'meta/muse-video-2' };
-const ENV_KEYS = { seedance: 'SEEDANCE_API_KEY', reviral: 'REVIRAL_API_KEY', 'reviral-veo': 'REVIRAL_API_KEY', toapis: 'TOAPIS_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
+const MODELS = { agnes: 'agnes-video-2.5-flash', reviral: 'muse-video-2-720p', 'reviral-veo': 'veo-3.1-lite', toapis: 'muse-video-2', openrouter: 'meta/muse-video-2' };
+const ENV_KEYS = { agnes: 'AGNES_API_KEY', seedance: 'SEEDANCE_API_KEY', reviral: 'REVIRAL_API_KEY', 'reviral-veo': 'REVIRAL_API_KEY', toapis: 'TOAPIS_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
 
 async function call(fetchFn, url, key, opts = {}) {
   const res = await fetchFn(url, { ...opts, headers: {
@@ -60,13 +72,45 @@ async function call(fetchFn, url, key, opts = {}) {
   return { httpStatus: res.status, ok: res.ok, data };
 }
 
+// $0 trial lane guards. Serverless has no shared store, so the daily
+// cap + idempotency dedupe are per-instance best-effort (reset on cold
+// start); the hard protection is the Flash-only $0 model lock above.
+export const AGNES_DAILY_CLIP_CAP_DEFAULT = 20;
+const agnesDay = { date: '', count: 0 };
+const agnesSeenJobs = new Map();
+export function agnesDailyCap(env = process.env) {
+  const n = Number(env.AGNES_DAILY_CLIP_CAP);
+  return Number.isInteger(n) && n >= 0 ? n : AGNES_DAILY_CLIP_CAP_DEFAULT;
+}
+function agnesToday() { return new Date().toISOString().slice(0, 10); }
+
 export async function submitCloudJob(value, env = process.env, fetchFn = fetch) {
   const { provider, prompt, durationSeconds, estimate, idempotencyKey } = value;
   const key = env[ENV_KEYS[provider]];
   if (!key) return { ok: false, httpStatus: 503, ...cloudHttpErrorCopy(401),
     error: 'No cloud video key is set on the server yet. Nothing was charged and your prompt is safe. Next: add REVIRAL_API_KEY in Vercel env vars, or use the free GPU lane.' };
   let r;
-  if (provider === 'seedance') {
+  if (provider === 'agnes') {
+    if (durationSeconds < 4 || durationSeconds > 12) return { ok: false, provider, httpStatus: 400,
+      status: 'Needs your input',
+      error: 'The $0 trial lane makes 4-12s clips. Nothing was submitted or charged. Pick 5s or 10s, or use the next cloud lane for longer clips.' };
+    if (idempotencyKey && agnesSeenJobs.has(idempotencyKey)) return agnesSeenJobs.get(idempotencyKey);
+    if (agnesDay.date !== agnesToday()) { agnesDay.date = agnesToday(); agnesDay.count = 0; }
+    if (agnesDay.count >= agnesDailyCap(env)) return { ok: false, provider, httpStatus: 429,
+      status: 'Needs attention',
+      error: 'The $0 trial lane hit its daily safety cap. Nothing was submitted or charged and your prompt is safe. Next: try again tomorrow, or use the Macher alt lane (free, slower — about 72 min). Nothing switches automatically.' };
+    r = await call(fetchFn, 'https://apihub.agnes-ai.com/v1/videos', key, { method: 'POST',
+      body: JSON.stringify({ model: MODELS.agnes, prompt, mode: 'text',
+        seconds: String(durationSeconds), size: '720P', aspect_ratio: '16:9', n: 1 }) });
+    if (r.ok && r.data?.video_id) {
+      agnesDay.count += 1;
+      const done = { ok: true, provider, jobId: r.data.video_id, creditsCharged: 0, estimate };
+      if (idempotencyKey) agnesSeenJobs.set(idempotencyKey, done);
+      return done;
+    }
+    if (r.httpStatus === 402) return { ok: false, provider, httpStatus: 402, status: 'Needs attention',
+      error: 'The $0 free trial on this lane has ended, so Grolo stopped instead of billing. Nothing was charged and your prompt is safe. Next: use the Macher alt lane (free, slower — about 72 min), or check the next cloud lane estimate. Nothing switches automatically.' };
+  } else if (provider === 'seedance') {
     const long = durationSeconds > 15;
     r = await call(fetchFn, `https://seedanceapi.org/${long ? 'v3' : 'v2'}/generate`, key, { method: 'POST',
       body: JSON.stringify({ model: long ? 'seedance-2.5-flash' : 'seedance-2-mini', prompt,
@@ -102,6 +146,9 @@ export async function submitCloudJob(value, env = process.env, fetchFn = fetch) 
 }
 
 function safePollUrl(provider, jobId, statusUrl) {
+  if (provider === 'agnes') {
+    return `https://apihub.agnes-ai.com/agnesapi?video_id=${encodeURIComponent(jobId)}&model_name=agnes-video-2.5-flash`;
+  }
   if (provider === 'seedance') {
     if (statusUrl && /^\/v[23]\/status\?task_id=[A-Za-z0-9_-]+$/.test(statusUrl)) return `https://seedanceapi.org${statusUrl}`;
     return `https://seedanceapi.org/v2/status?task_id=${encodeURIComponent(jobId)}`;
@@ -128,7 +175,7 @@ export async function pollCloudJob({ provider, jobId, statusUrl }, env = process
   const copy = cloudStatusCopy(raw === 'SUCCESS' ? 'completed' : raw === 'FAILED' ? 'failed' : raw === 'IN_PROGRESS' ? 'running' : raw, d?.error_message || d?.error?.message || d?.error || '');
   let videoUrl = null;
   if (copy.status === 'Done') {
-    videoUrl = d.outputUrl || d.output_url || (Array.isArray(d.response) ? d.response[0] : null) || d.result?.data?.[0]?.url || d.urls?.[0] || null;
+    videoUrl = d.outputUrl || d.output_url || d.url || (Array.isArray(d.response) ? d.response[0] : null) || d.result?.data?.[0]?.url || d.urls?.[0] || null;
     // OpenRouter unsigned_urls need the key: proxy through our status fn.
     if (!videoUrl && d.unsigned_urls?.[0]) videoUrl = `__proxy__:${jobId}`;
     if (!videoUrl) return { ok: true, provider, jobId, status: 'Needs attention', rawStatus: raw,

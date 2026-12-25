@@ -3058,7 +3058,7 @@ export default function App() {
                 <label className="field">
                   <span>Cloud engine</span>
                   <select value={cloudEngine} onChange={(e) => { setCloudEngine(e.target.value as 'primary' | 'lite'); setCloudConfirm(false); }}>
-                    <option value="primary">Grolo Cloud — daily free credits first, synced audio, 480p to stretch credits</option>
+                    <option value="primary">Grolo Cloud — $0 trial lane first (up to 12s, 720p), then daily free credits, synced audio</option>
                     <option value="lite">Grolo Cloud Lite — one fixed 8s clip, no sound, flat 12 credits</option>
                   </select>
                 </label>
@@ -3067,7 +3067,8 @@ export default function App() {
                 <p className="muted">
                   {cloudQuote?.configured && cloudQuote.estimate
                     ? <>Exact cost for {groloLength}s: <strong>{cloudQuote.estimate.label}</strong>
-                        {cloudQuote.estimate.kind === 'free-credits' ? ' from free signup credits — $0 while they last.' : ' paid — no free allowance on this lane.'}
+                        {cloudQuote.estimate.kind === 'free-trial' ? ' — limited-time free trial; this lane stops rather than ever billing if the trial ends.'
+                          : cloudQuote.estimate.kind === 'free-credits' ? ' from free credits — $0 while they last.' : ' paid — no free allowance on this lane.'}
                         {' '}Nothing is submitted until you confirm that exact cost. Failed jobs are not charged.</>
                     : <>Cloud cost for {groloLength}s: {allCloudEstimates(groloLength).map((e) => e.label).join(' / ')} depending on which key is set (free credits first).
                         {cloudQuote && !cloudQuote.configured ? <> {cloudQuote.error}</> : ' Checking the server quote…'}</>}
