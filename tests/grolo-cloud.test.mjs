@@ -15,17 +15,22 @@ const base = { prompt: 'a cat in a sunny garden', durationSeconds: 10, idempoten
 const chosen = (env, d = 10) => { const p = pickCloudProvider(env); return p ? { provider: p.provider, estimate: p.estimateFor(d) } : null; };
 
 test('cost math exact', () => {
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 5).credits, 12);
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 20).credits, 48); // 50 free credits cover one 20s clip
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 10).credits, 24);
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 4).usd, 0.32);
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 10).label, '$0.80');
-  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 20).label, '$1.60');
-  assert.equal(allCloudEstimates(10).length, 3);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 5).credits, 12);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 20).credits, 48); // 50 free credits cover one 20s clip
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[2], 10).credits, 24);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[3], 4).usd, 0.32);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[3], 10).label, '$0.80');
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[3], 20).label, '$1.60');
+  assert.equal(allCloudEstimates(10).length, 4);
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 10).credits, 143); // Seedance Mini 480p ceil(14.25x10)
+  assert.equal(cloudEstimate(GROLO_CLOUD_RATES[0], 20).credits, 370); // Flash 480p 18.5x20
 });
 test('chain order free-credit first', () => {
   assert.equal(pickCloudProvider({ OPENROUTER_API_KEY: 'x', TOAPIS_API_KEY: 'y' }).provider, 'toapis');
   assert.equal(pickCloudProvider({ OPENROUTER_API_KEY: 'x', REVIRAL_API_KEY: 'y' }).provider, 'reviral');
+  assert.equal(pickCloudProvider({ REVIRAL_API_KEY: 'y', SEEDANCE_API_KEY: 'z' }).provider, 'seedance');
+  assert.equal(pickCloudProvider({ REVIRAL_API_KEY: 'y' }, 'lite').provider, 'reviral-veo');
+  assert.equal(pickCloudProvider({}, 'lite'), null);
   assert.equal(pickCloudProvider({}), null);
 });
 test('spend safety: no confirm / wrong label / no key / over cap duration', () => {
@@ -94,4 +99,30 @@ test('gate: 401 unauthenticated on submit + status/quote', async () => {
   const c = await statusHandler({ httpMethod: 'GET', headers: { 'x-axlion-access-code': 'test-code' }, queryStringParameters: { action: 'quote', durationSeconds: '10' } });
   assert.equal(c.statusCode, 200);
   delete process.env.AXLION_ACCESS_CODE;
+});
+
+test('seedance primary submit/poll + veo lite flat 12', async () => {
+  const env = { SEEDANCE_API_KEY: 'k', REVIRAL_API_KEY: 'k' };
+  const v = validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '143 credits' },
+    (() => { const p = pickCloudProvider(env); return { provider: p.provider, maxCredits: p.maxCredits, estimate: p.estimateFor(10) }; })()).value;
+  assert.equal(v.provider, 'seedance');
+  const routes = [
+    { match: 'seedanceapi.org/v2/status', status: 200, body: { code: 200, data: { task_id: 'n90x', status: 'SUCCESS', consumed_credits: 143, response: ['https://cdn.example/s.mp4'], error_message: null } } },
+    { match: 'seedanceapi.org/v2/generate', status: 200, body: { code: 200, data: { task_id: 'n90x', status: 'IN_PROGRESS', consumed_credits: 143 } } },
+  ];
+  const sub = await submitCloudJob(v, env, mockFetch(routes));
+  const sent = JSON.parse(routes[1].seen.opts.body);
+  assert.equal(sent.model, 'seedance-2-mini'); assert.equal(sent.resolution, '480p');
+  const poll = await pollCloudJob(sub, env, mockFetch(routes));
+  assert.equal(poll.status, 'Done'); assert.equal(poll.videoUrl, 'https://cdn.example/s.mp4');
+
+  const p2 = pickCloudProvider(env, 'lite');
+  const v2 = validateGroloCloudRequest({ ...base, confirmSpend: true, confirmedLabel: '12 credits' },
+    { provider: p2.provider, estimate: p2.estimateFor(10) }).value;
+  const routes2 = [{ match: 'generate-media', status: 202, body: { data: { jobId: 'j9', creditsCharged: 12, status: 'queued', statusUrl: '/api/v1/jobs/j9' } } }];
+  const sub2 = await submitCloudJob(v2, env, mockFetch(routes2));
+  const sent2 = JSON.parse(routes2[0].seen.opts.body);
+  assert.equal(sent2.model, 'veo-3.1-lite'); assert.equal(sent2.durationSec, 8);
+  assert.equal(sent2.maxCredits, 12); assert.equal(sent2.generateAudio, false);
+  assert.equal(sub2.creditsCharged, 12);
 });

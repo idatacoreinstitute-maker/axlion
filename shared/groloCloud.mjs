@@ -14,6 +14,9 @@ export const GROLO_FREE_LABEL = 'Grolo Macher (free GPU lane)';
 // Rates in chain order, deliberately unnamed: provider ids/env keys are
 // server-only (netlify/lib/groloCloud.mjs) and must not ship to client.
 export const GROLO_CLOUD_RATES = [
+  // Primary: daily free credits (amount unpublished by provider docs);
+  // cheapest model 480p, longer clips use the flash tier rate.
+  { kind: 'free-credits', creditsPerSecond: 14.25, longCreditsPerSecond: 18.5, usdPerSecond: 0.1425, maxCredits: 400 },
   { kind: 'free-credits', creditsPerSecond: 2.4, usdPerSecond: 0.03 },
   { kind: 'free-credits', creditsPerSecond: 2.4, usdPerSecond: 0.012 },
   { kind: 'paid', creditsPerSecond: null, usdPerSecond: 0.08 },
@@ -21,10 +24,11 @@ export const GROLO_CLOUD_RATES = [
 // Server hard cap: never submit a clip estimated above this, whatever
 // the client confirmed. 20s paid worst case is $1.60.
 export const GROLO_CLOUD_MAX_USD = 1.6;
-export const GROLO_CLOUD_MAX_CREDITS = 48; // 20s x 2.4 cr/s
+export const GROLO_CLOUD_MAX_CREDITS = 48; // default cap; primary lane carries its own
 
 export function cloudEstimate(rate, durationSeconds) {
-  const credits = rate.creditsPerSecond ? Math.ceil(rate.creditsPerSecond * durationSeconds) : null;
+  const perSec = durationSeconds > 15 && rate.longCreditsPerSecond ? rate.longCreditsPerSecond : rate.creditsPerSecond;
+  const credits = rate.flatCredits ?? (perSec ? Math.ceil(perSec * durationSeconds) : null);
   const usd = Math.round(rate.usdPerSecond * durationSeconds * 100) / 100;
   return { kind: rate.kind, durationSeconds, credits, usd,
     label: credits != null ? `${credits} credits` : `$${usd.toFixed(2)}` };
@@ -55,7 +59,7 @@ export function validateGroloCloudRequest(body, chosen = null) {
     error: 'No cloud video key is set on the server yet. Your prompt is safe — add a free-credit key in Vercel env vars, or use the free GPU lane.' };
   const quote = { configured: true, status: 'Ready', estimate: chosen.estimate };
   const est = chosen.estimate;
-  if (est.usd > GROLO_CLOUD_MAX_USD || (est.credits != null && est.credits > GROLO_CLOUD_MAX_CREDITS)) {
+  if ((est.kind === 'paid' && est.usd > GROLO_CLOUD_MAX_USD) || (est.credits != null && est.credits > (chosen.maxCredits ?? GROLO_CLOUD_MAX_CREDITS))) {
     return { error: `That clip is over the Grolo Cloud safety cap. Nothing was submitted or charged. Pick a shorter length.`, status: 'Needs attention', quote };
   }
   if (input.confirmSpend !== true || input.confirmedLabel !== est.label) {
@@ -80,7 +84,7 @@ export function cloudStatusCopy(rawStatus, detail = '') {
   return { status: 'Working', note: 'Checking on your clip…' };
 }
 export function cloudHttpErrorCopy(httpStatus) {
-  if (httpStatus === 402) return { status: 'Needs attention', error: 'Cloud credits are used up. Nothing was charged for this clip and your prompt is safe. Next: use the free GPU lane, or add credits with a parent.' };
+  if (httpStatus === 402) return { status: 'Needs attention', error: 'Cloud credits are used up for now. Nothing was charged for this clip and your prompt is safe. Free daily credits refresh daily (exact amount is not published, and some video models may need purchased credits). Next: use the free GPU lane, or try again tomorrow.' };
   if (httpStatus === 401 || httpStatus === 403) return { status: 'Needs attention', error: 'The cloud video key on the server was rejected. Nothing was charged and your prompt is safe. Next: check the key in Vercel env vars, or use the free GPU lane.' };
   if (httpStatus === 409) return { status: 'Needs attention', error: 'The live price changed from the confirmed estimate, so nothing was submitted or charged. Your prompt is safe. Next: check the new estimate and confirm again.' };
   if (httpStatus === 429) return { status: 'Waiting', error: 'The cloud lane is rate-limited right now. Nothing was charged. Next: wait a minute and try again, or use the free GPU lane.' };

@@ -17,25 +17,40 @@
 //    -> {id,polling_url,status}; poll -> completed + urls[]/unsigned_urls[].
 import { cloudHttpErrorCopy, cloudStatusCopy, cloudEstimate, allCloudEstimates, GROLO_CLOUD_RATES } from '../../shared/groloCloud.mjs';
 
+// Chain: Seedance daily-free primary (SEEDANCE_API_KEY, Mini 480p
+// 14.25cr/s <=15s, Flash 480p 18.5cr/s for 20s; daily amount
+// unpublished, docs note some video models need purchased credits),
+// then Muse Video 2 lanes. Engine 'lite' = Veo 3.1 Lite via Reviral
+// (veo-3.1-lite, flat 12 credits, 8s only, no sound).
 export const CLOUD_PROVIDERS = [
-  { id: 'reviral', envKey: 'REVIRAL_API_KEY', rate: GROLO_CLOUD_RATES[0] },
-  { id: 'toapis', envKey: 'TOAPIS_API_KEY', rate: GROLO_CLOUD_RATES[1] },
-  { id: 'openrouter', envKey: 'OPENROUTER_API_KEY', rate: GROLO_CLOUD_RATES[2] },
+  { id: 'seedance', envKey: 'SEEDANCE_API_KEY', rate: GROLO_CLOUD_RATES[0] },
+  { id: 'reviral', envKey: 'REVIRAL_API_KEY', rate: GROLO_CLOUD_RATES[1] },
+  { id: 'toapis', envKey: 'TOAPIS_API_KEY', rate: GROLO_CLOUD_RATES[2] },
+  { id: 'openrouter', envKey: 'OPENROUTER_API_KEY', rate: GROLO_CLOUD_RATES[3] },
 ];
-export function pickCloudProvider(env = process.env) {
+export const VEO_LITE_RATE = { kind: 'free-credits', flatCredits: 12, creditsPerSecond: 1.5, usdPerSecond: 0.01875 };
+export function pickCloudProvider(env = process.env, engine = 'primary') {
+  if (engine === 'lite') {
+    return env.REVIRAL_API_KEY
+      ? { provider: 'reviral-veo', estimateFor: () => cloudEstimate(VEO_LITE_RATE, 8) } : null;
+  }
   const p = CLOUD_PROVIDERS.find((x) => env[x.envKey]);
-  return p ? { provider: p.id, estimateFor: (d) => cloudEstimate(p.rate, d) } : null;
+  return p ? { provider: p.id, maxCredits: p.rate.maxCredits, estimateFor: (d) => cloudEstimate(p.rate, d) } : null;
 }
-export function cloudQuote(env, durationSeconds) {
-  const chosen = pickCloudProvider(env);
+export function cloudQuote(env, durationSeconds, engine = 'primary') {
+  const chosen = pickCloudProvider(env, engine);
   if (!chosen) return { configured: false, status: 'Needs attention',
-    error: 'No cloud video key is set on the server yet. Your prompt is safe — add a free-credit key (REVIRAL_API_KEY) in Vercel env vars, or use the free GPU lane.',
+    error: engine === 'lite'
+      ? 'Grolo Cloud Lite needs REVIRAL_API_KEY set on the server. Your prompt is safe — add it in Vercel env vars, or use the primary cloud lane / free GPU lane.'
+      : 'No cloud video key is set on the server yet. Your prompt is safe — add SEEDANCE_API_KEY (free daily credits, no card) in Vercel env vars, or use the free GPU lane.',
     estimates: allCloudEstimates(durationSeconds) };
   return { configured: true, status: 'Ready', estimate: chosen.estimateFor(durationSeconds),
+    ...(engine === 'lite' ? { note: 'Grolo Cloud Lite makes one fixed 8s clip, no sound, flat 12 credits.' } : {}),
     estimates: allCloudEstimates(durationSeconds) };
 }
 
-const MODELS = { reviral: 'muse-video-2-720p', toapis: 'muse-video-2', openrouter: 'meta/muse-video-2' };
+const MODELS = { reviral: 'muse-video-2-720p', 'reviral-veo': 'veo-3.1-lite', toapis: 'muse-video-2', openrouter: 'meta/muse-video-2' };
+const ENV_KEYS = { seedance: 'SEEDANCE_API_KEY', reviral: 'REVIRAL_API_KEY', 'reviral-veo': 'REVIRAL_API_KEY', toapis: 'TOAPIS_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
 
 async function call(fetchFn, url, key, opts = {}) {
   const res = await fetchFn(url, { ...opts, headers: {
@@ -47,15 +62,25 @@ async function call(fetchFn, url, key, opts = {}) {
 
 export async function submitCloudJob(value, env = process.env, fetchFn = fetch) {
   const { provider, prompt, durationSeconds, estimate, idempotencyKey } = value;
-  const key = env[{ reviral: 'REVIRAL_API_KEY', toapis: 'TOAPIS_API_KEY', openrouter: 'OPENROUTER_API_KEY' }[provider]];
+  const key = env[ENV_KEYS[provider]];
   if (!key) return { ok: false, httpStatus: 503, ...cloudHttpErrorCopy(401),
     error: 'No cloud video key is set on the server yet. Nothing was charged and your prompt is safe. Next: add REVIRAL_API_KEY in Vercel env vars, or use the free GPU lane.' };
   let r;
-  if (provider === 'reviral') {
+  if (provider === 'seedance') {
+    const long = durationSeconds > 15;
+    r = await call(fetchFn, `https://seedanceapi.org/${long ? 'v3' : 'v2'}/generate`, key, { method: 'POST',
+      body: JSON.stringify({ model: long ? 'seedance-2.5-flash' : 'seedance-2-mini', prompt,
+        duration: durationSeconds, resolution: '480p', aspect_ratio: '16:9', generate_audio: true }) });
+    if (r.ok && r.data?.data?.task_id) return { ok: true, provider, jobId: r.data.data.task_id,
+      statusUrl: `/${long ? 'v3' : 'v2'}/status?task_id=${encodeURIComponent(r.data.data.task_id)}`,
+      creditsCharged: r.data.data.consumed_credits ?? estimate.credits, estimate };
+  } else if (provider === 'reviral' || provider === 'reviral-veo') {
     r = await call(fetchFn, 'https://reviral.ai/api/v1/generate-media', key, { method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
-      body: JSON.stringify({ model: MODELS.reviral, prompt, durationSec: durationSeconds,
-        resolution: '720p', aspectRatio: '16:9', generateAudio: true, maxCredits: estimate.credits }) });
+      body: JSON.stringify({ model: MODELS[provider], prompt,
+        durationSec: provider === 'reviral-veo' ? 8 : durationSeconds,
+        resolution: '720p', aspectRatio: '16:9',
+        generateAudio: provider !== 'reviral-veo', maxCredits: estimate.credits }) });
     if (r.ok && r.data?.data?.jobId) return { ok: true, provider, jobId: r.data.data.jobId,
       statusUrl: r.data.data.statusUrl || `/api/v1/jobs/${r.data.data.jobId}`,
       creditsCharged: r.data.data.creditsCharged ?? estimate.credits, estimate };
@@ -77,7 +102,11 @@ export async function submitCloudJob(value, env = process.env, fetchFn = fetch) 
 }
 
 function safePollUrl(provider, jobId, statusUrl) {
-  if (provider === 'reviral') {
+  if (provider === 'seedance') {
+    if (statusUrl && /^\/v[23]\/status\?task_id=[A-Za-z0-9_-]+$/.test(statusUrl)) return `https://seedanceapi.org${statusUrl}`;
+    return `https://seedanceapi.org/v2/status?task_id=${encodeURIComponent(jobId)}`;
+  }
+  if (provider === 'reviral' || provider === 'reviral-veo') {
     if (statusUrl && /^\/api\/v1\/jobs\/[A-Za-z0-9-]+$/.test(statusUrl)) return `https://reviral.ai${statusUrl}`;
     return `https://reviral.ai/api/v1/jobs/${encodeURIComponent(jobId)}`;
   }
@@ -90,16 +119,16 @@ function safePollUrl(provider, jobId, statusUrl) {
 }
 
 export async function pollCloudJob({ provider, jobId, statusUrl }, env = process.env, fetchFn = fetch) {
-  const key = env[{ reviral: 'REVIRAL_API_KEY', toapis: 'TOAPIS_API_KEY', openrouter: 'OPENROUTER_API_KEY' }[provider]];
+  const key = env[ENV_KEYS[provider]];
   if (!key) return { ok: false, httpStatus: 503, ...cloudHttpErrorCopy(401) };
   const r = await call(fetchFn, safePollUrl(provider, jobId, statusUrl), key, { method: 'GET' });
   if (!r.ok) return { ok: false, provider, httpStatus: r.httpStatus, ...cloudHttpErrorCopy(r.httpStatus) };
-  const d = r.data?.data && provider === 'reviral' ? r.data.data : r.data;
+  const d = r.data?.data && ['reviral', 'reviral-veo', 'seedance'].includes(provider) ? r.data.data : r.data;
   const raw = d?.status || '';
-  const copy = cloudStatusCopy(raw, d?.error?.message || d?.error || '');
+  const copy = cloudStatusCopy(raw === 'SUCCESS' ? 'completed' : raw === 'FAILED' ? 'failed' : raw === 'IN_PROGRESS' ? 'running' : raw, d?.error_message || d?.error?.message || d?.error || '');
   let videoUrl = null;
   if (copy.status === 'Done') {
-    videoUrl = d.outputUrl || d.output_url || d.result?.data?.[0]?.url || d.urls?.[0] || null;
+    videoUrl = d.outputUrl || d.output_url || (Array.isArray(d.response) ? d.response[0] : null) || d.result?.data?.[0]?.url || d.urls?.[0] || null;
     // OpenRouter unsigned_urls need the key: proxy through our status fn.
     if (!videoUrl && d.unsigned_urls?.[0]) videoUrl = `__proxy__:${jobId}`;
     if (!videoUrl) return { ok: true, provider, jobId, status: 'Needs attention', rawStatus: raw,

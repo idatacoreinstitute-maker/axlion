@@ -11,10 +11,10 @@ export async function handler(event) {
   if (blocked) return blocked;
   const body = parseBody(event);
   if (!body) return json(400, { error: 'Request body must be valid JSON.', status: 'Needs your input' });
-  const picked = pickCloudProvider(process.env);
+  const picked = pickCloudProvider(process.env, body.engine === 'lite' ? 'lite' : 'primary');
   const d = Number(body.durationSeconds ?? 10);
   const checked = validateGroloCloudRequest(body,
-    picked ? { provider: picked.provider, estimate: picked.estimateFor([5,10,15,20].includes(d) ? d : 10) } : null);
+    picked ? { provider: picked.provider, maxCredits: picked.maxCredits, estimate: picked.estimateFor([5,10,15,20].includes(d) ? d : 10) } : null);
   if (checked.error) return json(checked.needsConfirmation ? 409 : 400,
     { error: checked.error, status: checked.status, quote: checked.quote || null });
   const result = await submitCloudJob(checked.value);

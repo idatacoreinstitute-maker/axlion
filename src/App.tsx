@@ -369,14 +369,15 @@ export default function App() {
   const [groloLane, setGroloLane] = useState<'cloud' | 'free'>('cloud');
   const [cloudQuote, setCloudQuote] = useState<{ configured: boolean; status: string; error?: string; estimate?: { label: string; kind: string } } | null>(null);
   const [cloudConfirm, setCloudConfirm] = useState(false);
+  const [cloudEngine, setCloudEngine] = useState<'primary' | 'lite'>('primary');
   useEffect(() => {
     if (groloLane !== 'cloud' || gate !== 'unlocked') return;
     let live = true;
-    callFunction<typeof cloudQuote>('grolo-cloud-status', { query: `?action=quote&durationSeconds=${groloLength}` })
+    callFunction<typeof cloudQuote>('grolo-cloud-status', { query: `?action=quote&durationSeconds=${groloLength}&engine=${cloudEngine}` })
       .then((q) => { if (live) setCloudQuote(q); })
       .catch(() => { if (live) setCloudQuote(null); });
     return () => { live = false; };
-  }, [groloLane, groloLength, gate]);
+  }, [groloLane, groloLength, gate, cloudEngine]);
   // Grolo Stillmin image composer
   const [stillminPrompt, setStillminPrompt] = useState('');
   const [vonoText, setVonoText] = useState('');
@@ -983,7 +984,7 @@ export default function App() {
             const data = await callFunction<{ jobId: string; provider: string; statusUrl?: string; watermarkNote?: string }>('grolo-cloud-submit', {
               body: { prompt: next.prompt, durationSeconds: next.durationSeconds, dialogue: next.dialogue,
                 watermark: next.watermark !== false, confirmSpend: true,
-                confirmedLabel: next.costLabel, idempotencyKey: next.id },
+                confirmedLabel: next.costLabel, idempotencyKey: next.id, engine: next.cloudEngine || 'primary' },
             });
             updateGroloJob(next.id, { backendJobId: data.jobId, cloudProvider: data.provider,
               cloudStatusUrl: data.statusUrl || undefined, cloudNote: data.watermarkNote });
@@ -1096,7 +1097,7 @@ export default function App() {
   }, [updateGroloJob]);
 
   const enqueueGrolo = useCallback(
-    (prompt: string, durationSeconds: number, steps: number, dialogue: string, preview240 = true, lane: 'cloud' | 'free' = 'free', costLabel?: string) => {
+    (prompt: string, durationSeconds: number, steps: number, dialogue: string, preview240 = true, lane: 'cloud' | 'free' = 'free', costLabel?: string, cloudEngine?: 'primary' | 'lite') => {
       if (durationSeconds > GROLO_MAX_DURATION_SECONDS) {
         throw new Error(GROLO_OVER_LIMIT_MESSAGE);
       }
@@ -1122,7 +1123,7 @@ export default function App() {
         steps,
         dialogue,
         watermark: prefsRef.current.groloWatermark !== false,
-        lane, costLabel,
+        lane, costLabel, cloudEngine,
         preview240: lane === 'cloud' ? false : preview240,
         stage: preview240 ? 'preview240' : 'final',
         status: 'queued',
@@ -1152,6 +1153,7 @@ export default function App() {
         groloPreview240,
         groloLane,
         groloLane === 'cloud' ? cloudQuote?.estimate?.label : undefined,
+        groloLane === 'cloud' ? cloudEngine : undefined,
       );
       setCloudConfirm(false);
       if (deduped) {
@@ -3052,6 +3054,15 @@ export default function App() {
                   <option value="free">Grolo Macher free GPU lane — $0, slow queue (~80 min for 10s)</option>
                 </select>
               </label>
+              {groloLane === 'cloud' && (
+                <label className="field">
+                  <span>Cloud engine</span>
+                  <select value={cloudEngine} onChange={(e) => { setCloudEngine(e.target.value as 'primary' | 'lite'); setCloudConfirm(false); }}>
+                    <option value="primary">Grolo Cloud — daily free credits first, synced audio, 480p to stretch credits</option>
+                    <option value="lite">Grolo Cloud Lite — one fixed 8s clip, no sound, flat 12 credits</option>
+                  </select>
+                </label>
+              )}
               {groloLane === 'cloud' && (
                 <p className="muted">
                   {cloudQuote?.configured && cloudQuote.estimate

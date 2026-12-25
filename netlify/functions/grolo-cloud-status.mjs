@@ -12,7 +12,7 @@ export async function handler(event) {
   const q = event.queryStringParameters || {};
   if (q.action === 'quote') {
     const d = Number(q.durationSeconds ?? 10);
-    return json(200, cloudQuote(process.env, [5, 10, 15, 20].includes(d) ? d : 10));
+    return json(200, cloudQuote(process.env, [5, 10, 15, 20].includes(d) ? d : 10, q.engine === 'lite' ? 'lite' : 'primary'));
   }
   if (q.action === 'content') {
     const bytes = await downloadCloudContent(q.jobId || '');
@@ -20,7 +20,7 @@ export async function handler(event) {
     return { statusCode: 200, headers: { 'content-type': 'video/mp4' },
       body: bytes.toString('base64'), isBase64Encoded: true };
   }
-  const provider = ['reviral', 'toapis', 'openrouter'].includes(q.provider) ? q.provider : null;
+  const provider = ['seedance', 'reviral', 'reviral-veo', 'toapis', 'openrouter'].includes(q.provider) ? q.provider : null;
   if (!provider || !q.jobId) return json(400, { error: 'provider and jobId are required.', status: 'Needs your input' });
   const result = await pollCloudJob({ provider, jobId: q.jobId, statusUrl: q.statusUrl || null });
   if (!result.ok) return json(502, { error: result.error, status: result.status });
