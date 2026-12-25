@@ -78,3 +78,18 @@ export interface ConverterState {
   category: string; from: string; to: string; value: string;
 }
 export function sanitizeConverterState(raw: unknown): ConverterState;
+
+export const COLORS_MAX: number;
+export interface ColorInfo {
+  hex: string; r: number; g: number; b: number;
+  hsl: { h: number; s: number; l: number };
+  luminance: number; textOn: string;
+}
+export function parseHexColor(raw: unknown):
+  { hex: string; r: number; g: number; b: number } | null;
+export function rgbToHsl(r: number, g: number, b: number):
+  { h: number; s: number; l: number } | null;
+export function colorInfo(raw: unknown): ColorInfo | null;
+export function sanitizeColors(raw: unknown): string[];
+export function addColor(colors: string[], raw: unknown): string[];
+export function removeColor(colors: string[], raw: unknown): string[];

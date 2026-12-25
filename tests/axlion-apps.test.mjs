@@ -15,6 +15,8 @@ import {
   toggleTask, upsertTask,
   CONVERTER_CATEGORIES, convertUnit, converterCategory,
   formatConverted, sanitizeConverterState,
+  COLORS_MAX, addColor, colorInfo, parseHexColor, removeColor,
+  rgbToHsl, sanitizeColors,
 } from '../shared/astraUtilities.mjs';
 import {
   APP_STATUSES, AXLION_APPS, appLabel, axlionApp, handoffsFor,
@@ -342,4 +344,39 @@ test('converter utility: exact factors, temperature, junk rejected', () => {
   assert.match(app, /case 'converter':/);
   const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
   assert.match(lib, /\| 'converter'/);
+});
+
+test('colors utility: hex/rgb/hsl, palette sanitize, junk rejected', () => {
+  assert.ok(sidebarApps().some((a) => a.view === 'colors'));
+  assert.equal(axlionApp('colors').group, 'astraos');
+  assert.ok(searchApps('palette').some((a) => a.view === 'colors'));
+  assert.ok(searchApps('hex').some((a) => a.view === 'colors'));
+  assert.deepEqual(parseHexColor('#F00'), { hex: '#ff0000', r: 255, g: 0, b: 0 });
+  assert.deepEqual(parseHexColor('00ff80'), { hex: '#00ff80', r: 0, g: 255, b: 128 });
+  assert.equal(parseHexColor('#12345'), null);
+  assert.equal(parseHexColor('red'), null);
+  assert.equal(parseHexColor(null), null);
+  assert.deepEqual(rgbToHsl(255, 0, 0), { h: 0, s: 100, l: 50 });
+  assert.deepEqual(rgbToHsl(128, 128, 128), { h: 0, s: 0, l: 50 });
+  assert.equal(rgbToHsl(999, 0, 0), null);
+  const white = colorInfo('#ffffff');
+  assert.equal(white.textOn, '#000000');
+  assert.ok(Math.abs(white.luminance - 1) < 1e-9);
+  assert.equal(colorInfo('#000000').textOn, '#ffffff');
+  assert.equal(colorInfo('junk'), null);
+  assert.deepEqual(sanitizeColors(['#F00', '#ff0000', 'junk', '#00f']),
+    ['#ff0000', '#0000ff']);
+  assert.deepEqual(sanitizeColors('nope'), []);
+  assert.equal(sanitizeColors(Array.from({ length: 99 },
+    (_, i) => '#' + i.toString(16).padStart(6, '0'))).length, COLORS_MAX);
+  assert.deepEqual(addColor(['#0000ff'], '#f00'), ['#ff0000', '#0000ff']);
+  assert.deepEqual(addColor(['#ff0000'], 'junk'), ['#ff0000']);
+  assert.deepEqual(removeColor(['#ff0000', '#0000ff'], '#F00'), ['#0000ff']);
+  const ui = readFileSync(new URL('../src/AstraApps.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /ColorsApp/);
+  assert.match(ui, /axlion-colors-v1/);
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /case 'colors':/);
+  const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
+  assert.match(lib, /\| 'colors'/);
 });

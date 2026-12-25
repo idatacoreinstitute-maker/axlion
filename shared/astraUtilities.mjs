@@ -459,3 +459,67 @@ export function sanitizeConverterState(raw) {
     value: String(raw.value ?? '1').slice(0, 32),
   };
 }
+
+// ---- Colors (local color picker / palette) ----
+// Honest local utility: hex/RGB/HSL math on this device only,
+// saved palette in localStorage. No guest app is faked.
+export const COLORS_MAX = 48;
+export function parseHexColor(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  const m = s.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/);
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  return { hex: '#' + h, r: parseInt(h.slice(0,2),16),
+    g: parseInt(h.slice(2,4),16), b: parseInt(h.slice(4,6),16) };
+}
+export function rgbToHsl(r, g, b) {
+  const vals = [r,g,b].map((v) => Number(v) / 255);
+  if (vals.some((v) => !Number.isFinite(v) || v < 0 || v > 1)) return null;
+  const [rn, gn, bn] = vals;
+  const max = Math.max(rn,gn,bn), min = Math.min(rn,gn,bn);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l: Math.round(l * 100) };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+  else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+  else h = ((rn - gn) / d + 4) * 60;
+  return { h: Math.round(h) % 360, s: Math.round(s * 100),
+    l: Math.round(l * 100) };
+}
+export function colorInfo(raw) {
+  const c = parseHexColor(raw);
+  if (!c) return null;
+  const hsl = rgbToHsl(c.r, c.g, c.b);
+  // WCAG relative luminance, for honest black/white text choice.
+  const lin = [c.r,c.g,c.b].map((v) => {
+    const x = v / 255;
+    return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+  });
+  const luminance = 0.2126*lin[0] + 0.7152*lin[1] + 0.0722*lin[2];
+  return { ...c, hsl, luminance,
+    textOn: luminance > 0.179 ? '#000000' : '#ffffff' };
+}
+export function sanitizeColors(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [], seen = new Set();
+  for (const item of raw) {
+    const c = parseHexColor(item);
+    if (!c || seen.has(c.hex)) continue;
+    seen.add(c.hex); out.push(c.hex);
+    if (out.length >= COLORS_MAX) break;
+  }
+  return out;
+}
+export function addColor(colors, raw) {
+  const c = parseHexColor(raw);
+  const clean = sanitizeColors(colors);
+  if (!c) return clean;
+  return sanitizeColors([c.hex, ...clean]);
+}
+export function removeColor(colors, raw) {
+  const c = parseHexColor(raw);
+  return sanitizeColors(colors).filter((h) => !c || h !== c.hex);
+}

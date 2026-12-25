@@ -8,6 +8,7 @@ import {
   parseCalendarDateKey, parseTimerInput, sanitizeCalendarEvents,
   CONVERTER_CATEGORIES, clearDoneTasks, convertUnit, converterCategory,
   deleteTask, formatConverted, sanitizeConverterState,
+  addColor, colorInfo, removeColor, sanitizeColors,
   sanitizeNotes, sanitizeStrokes,
   sanitizeTasks, searchNotes, shiftCalendarMonth, stopwatchElapsedMs,
   taskSummary, timerRemainingMs, toggleTask, upsertCalendarEvent,
@@ -546,6 +547,68 @@ export function ConverterApp() {
   );
 }
 
+export function ColorsApp() {
+  const [hex, setHex] = useState('#e63946');
+  const [palette, setPalette] = useState<string[]>(() =>
+    sanitizeColors(loadJson('axlion-colors-v1', null)));
+  const info = colorInfo(hex);
+  const persist = (next: string[]) => {
+    const clean = sanitizeColors(next);
+    setPalette(clean); saveJson('axlion-colors-v1', clean);
+  };
+  const btn = { minHeight: 48 } as const;
+  return (
+    <div className="panel-scroll"><section className="panel">
+      <h2>Colors</h2>
+      <p className="muted">Local utility — picks and saves colors on
+        this device only, nothing is sent anywhere.
+        Status: {info ? 'Done' : 'Needs input'}.</p>
+      <div className="field-row">
+        <input type="color" aria-label="Pick a color" style={{ ...btn, width: 72 }}
+          value={info?.hex ?? '#000000'}
+          onChange={(e) => setHex(e.target.value)} />
+        <input className="grow mono" aria-label="Hex color" style={btn}
+          value={hex} onChange={(e) => setHex(e.target.value)}
+          placeholder="#e63946" />
+        <button className="primary-button" type="button" style={btn}
+          disabled={!info}
+          onClick={() => info && persist(addColor(palette, info.hex))}>
+          Save
+        </button>
+      </div>
+      {info
+        ? <div role="status" className="mono"
+            style={{ background: info.hex, color: info.textOn,
+              borderRadius: 12, padding: 16, minHeight: 48 }}>
+            {info.hex} · rgb({info.r}, {info.g}, {info.b}) ·{' '}
+            hsl({info.hsl.h}, {info.hsl.s}%, {info.hsl.l}%)
+          </div>
+        : <p className="muted" role="status">
+            Type a hex color like #e63946 or #f00.</p>}
+      {palette.length > 0 && (
+        <div className="field-row" style={{ flexWrap: 'wrap' }}>
+          {palette.map((h) => {
+            const c = colorInfo(h);
+            return (
+              <span key={h} style={{ display: 'inline-flex', gap: 4 }}>
+                <button type="button" className="mono" style={{
+                    ...btn, background: h, color: c?.textOn ?? '#000',
+                    borderRadius: 10, padding: '0 12px' }}
+                  aria-label={`Use color ${h}`}
+                  onClick={() => setHex(h)}>{h}</button>
+                <button type="button" style={btn}
+                  aria-label={`Remove color ${h}`}
+                  onClick={() => persist(removeColor(palette, h))}>×</button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <p className="muted small">{palette.length} saved color(s) on this device</p>
+    </section></div>
+  );
+}
+
 export default function AstraApps({ view }: { view: string }) {
   if (view === 'calculator') return <CalculatorApp />;
   if (view === 'editor') return <EditorApp />;
@@ -555,5 +618,6 @@ export default function AstraApps({ view }: { view: string }) {
   if (view === 'calendar') return <CalendarApp />;
   if (view === 'tasks') return <TasksApp />;
   if (view === 'converter') return <ConverterApp />;
+  if (view === 'colors') return <ColorsApp />;
   return <SnakeApp />;
 }
