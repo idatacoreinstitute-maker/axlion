@@ -350,3 +350,112 @@ export function taskSummary(tasks) {
     status: clean.length === 0 ? 'Ready' : waiting > 0 ? 'Waiting' : 'Done',
   };
 }
+
+// ---- Converter (local unit converter) ----
+// Same honest scope: a local sidebar utility, not a faked guest
+// app. Exact defined factors only (inch = 25.4mm, lb = 0.45359237kg,
+// US gallon = 3.785411784L); temperature is affine via Celsius.
+// Data uses decimal SI (1 KB = 1000 B) and says so in the UI.
+
+export const CONVERTER_CATEGORIES = [
+  { id: 'length', label: 'Length', base: 'm', units: [
+    { id: 'mm', label: 'Millimeters (mm)', factor: 0.001 },
+    { id: 'cm', label: 'Centimeters (cm)', factor: 0.01 },
+    { id: 'm', label: 'Meters (m)', factor: 1 },
+    { id: 'km', label: 'Kilometers (km)', factor: 1000 },
+    { id: 'in', label: 'Inches (in)', factor: 0.0254 },
+    { id: 'ft', label: 'Feet (ft)', factor: 0.3048 },
+    { id: 'yd', label: 'Yards (yd)', factor: 0.9144 },
+    { id: 'mi', label: 'Miles (mi)', factor: 1609.344 },
+  ] },
+  { id: 'mass', label: 'Mass', base: 'kg', units: [
+    { id: 'g', label: 'Grams (g)', factor: 0.001 },
+    { id: 'kg', label: 'Kilograms (kg)', factor: 1 },
+    { id: 't', label: 'Tonnes (t)', factor: 1000 },
+    { id: 'oz', label: 'Ounces (oz)', factor: 0.028349523125 },
+    { id: 'lb', label: 'Pounds (lb)', factor: 0.45359237 },
+  ] },
+  { id: 'temperature', label: 'Temperature', base: 'c', units: [
+    { id: 'c', label: 'Celsius (°C)' },
+    { id: 'f', label: 'Fahrenheit (°F)' },
+    { id: 'k', label: 'Kelvin (K)' },
+  ] },
+  { id: 'volume', label: 'Volume', base: 'l', units: [
+    { id: 'ml', label: 'Milliliters (mL)', factor: 0.001 },
+    { id: 'l', label: 'Liters (L)', factor: 1 },
+    { id: 'gal', label: 'US gallons (gal)', factor: 3.785411784 },
+    { id: 'cup', label: 'US cups', factor: 0.2365882365 },
+    { id: 'floz', label: 'US fluid ounces (fl oz)', factor: 0.0295735295625 },
+  ] },
+  { id: 'data', label: 'Data (decimal)', base: 'b', units: [
+    { id: 'b', label: 'Bytes (B)', factor: 1 },
+    { id: 'kb', label: 'Kilobytes (KB)', factor: 1e3 },
+    { id: 'mb', label: 'Megabytes (MB)', factor: 1e6 },
+    { id: 'gb', label: 'Gigabytes (GB)', factor: 1e9 },
+    { id: 'tb', label: 'Terabytes (TB)', factor: 1e12 },
+  ] },
+  { id: 'speed', label: 'Speed', base: 'mps', units: [
+    { id: 'mps', label: 'Meters/second (m/s)', factor: 1 },
+    { id: 'kmh', label: 'Kilometers/hour (km/h)', factor: 1000 / 3600 },
+    { id: 'mph', label: 'Miles/hour (mph)', factor: 1609.344 / 3600 },
+    { id: 'kn', label: 'Knots (kn)', factor: 1852 / 3600 },
+  ] },
+];
+
+export function converterCategory(id) {
+  return CONVERTER_CATEGORIES.find((c) => c.id === id) ?? null;
+}
+
+function toCelsius(value, unit) {
+  if (unit === 'c') return value;
+  if (unit === 'f') return (value - 32) * 5 / 9;
+  if (unit === 'k') return value - 273.15;
+  return null;
+}
+function fromCelsius(value, unit) {
+  if (unit === 'c') return value;
+  if (unit === 'f') return value * 9 / 5 + 32;
+  if (unit === 'k') return value + 273.15;
+  return null;
+}
+
+/** Convert within one category; null for junk/cross-category. */
+export function convertUnit(value, categoryId, fromId, toId) {
+  const n = Number(value);
+  const cat = converterCategory(categoryId);
+  if (!cat || !Number.isFinite(n)) return null;
+  const from = cat.units.find((u) => u.id === fromId);
+  const to = cat.units.find((u) => u.id === toId);
+  if (!from || !to) return null;
+  if (cat.id === 'temperature') {
+    const c = toCelsius(n, from.id);
+    return c === null ? null : fromCelsius(c, to.id);
+  }
+  return n * from.factor / to.factor;
+}
+
+/** Trim float noise: up to 10 significant digits, no trailing zeros. */
+export function formatConverted(value) {
+  if (!Number.isFinite(value)) return '';
+  if (value === 0) return '0';
+  const rounded = Number(value.toPrecision(10));
+  if (Math.abs(rounded) >= 1e15 || Math.abs(rounded) < 1e-9) {
+    return rounded.toExponential(6).replace(/\.?0+e/, 'e');
+  }
+  return String(rounded);
+}
+
+/** Validate a persisted converter selection; fall back to defaults. */
+export function sanitizeConverterState(raw) {
+  const fallback = { category: 'length', from: 'm', to: 'ft', value: '1' };
+  if (!raw || typeof raw !== 'object') return fallback;
+  const cat = converterCategory(raw.category);
+  if (!cat) return fallback;
+  const ids = new Set(cat.units.map((u) => u.id));
+  return {
+    category: cat.id,
+    from: ids.has(raw.from) ? raw.from : cat.units[0].id,
+    to: ids.has(raw.to) ? raw.to : cat.units[1].id,
+    value: String(raw.value ?? '1').slice(0, 32),
+  };
+}

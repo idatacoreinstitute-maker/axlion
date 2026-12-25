@@ -6,11 +6,14 @@ import {
   deleteNote, formatClockDuration, lapDeltas, noteTitle,
   normalizePaintColor, normalizePaintWidth, paintPoint,
   parseCalendarDateKey, parseTimerInput, sanitizeCalendarEvents,
-  clearDoneTasks, deleteTask, sanitizeNotes, sanitizeStrokes,
+  CONVERTER_CATEGORIES, clearDoneTasks, convertUnit, converterCategory,
+  deleteTask, formatConverted, sanitizeConverterState,
+  sanitizeNotes, sanitizeStrokes,
   sanitizeTasks, searchNotes, shiftCalendarMonth, stopwatchElapsedMs,
   taskSummary, timerRemainingMs, toggleTask, upsertCalendarEvent,
   upsertNote, upsertTask,
-  type AstraNote, type AstraTask, type CalendarEvent, type PaintStroke,
+  type AstraNote, type AstraTask, type CalendarEvent,
+  type ConverterState, type PaintStroke,
 } from '../shared/astraUtilities.mjs';
 
 // AstraOS features disassembled onto the Axlion sidebar
@@ -476,6 +479,73 @@ export function TasksApp() {
   );
 }
 
+export function ConverterApp() {
+  const [state, setState] = useState<ConverterState>(() =>
+    sanitizeConverterState(loadJson('axlion-converter-v1', null)));
+  const persist = (next: ConverterState) => {
+    const clean = sanitizeConverterState(next);
+    setState(clean); saveJson('axlion-converter-v1', clean);
+  };
+  const cat = converterCategory(state.category) ?? CONVERTER_CATEGORIES[0];
+  const parsed = state.value.trim() === '' ? NaN : Number(state.value);
+  const result = convertUnit(parsed, state.category, state.from, state.to);
+  const fromLabel = cat.units.find((u) => u.id === state.from)?.label ?? state.from;
+  const toLabel = cat.units.find((u) => u.id === state.to)?.label ?? state.to;
+  const selectStyle = { minHeight: 48 } as const;
+  return (
+    <div className="panel-scroll"><section className="panel">
+      <h2>Converter</h2>
+      <p className="muted">Local utility — converts on this device only,
+        nothing is sent anywhere. Data uses decimal SI (1 KB = 1000 B).
+        Status: {result === null ? 'Needs input' : 'Done'}.</p>
+      <div className="field-row">
+        <select className="grow" aria-label="Converter category"
+          style={selectStyle} value={state.category}
+          onChange={(e) => {
+            const next = converterCategory(e.target.value);
+            if (!next) return;
+            persist({ category: next.id, from: next.units[0].id,
+              to: next.units[1].id, value: state.value });
+          }}>
+          {CONVERTER_CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>{c.label}</option>))}
+        </select>
+      </div>
+      <div className="field-row">
+        <input className="grow mono" inputMode="decimal" aria-label="Value to convert"
+          style={selectStyle} value={state.value}
+          onChange={(e) => persist({ ...state, value: e.target.value })}
+          placeholder="1" />
+        <select className="grow" aria-label="Convert from" style={selectStyle}
+          value={state.from}
+          onChange={(e) => persist({ ...state, from: e.target.value })}>
+          {cat.units.map((u) => (
+            <option key={u.id} value={u.id}>{u.label}</option>))}
+        </select>
+      </div>
+      <div className="field-row">
+        <button className="primary-button" type="button" style={selectStyle}
+          aria-label="Swap units"
+          onClick={() => persist({ ...state, from: state.to, to: state.from })}>
+          ⇄ Swap
+        </button>
+        <select className="grow" aria-label="Convert to" style={selectStyle}
+          value={state.to}
+          onChange={(e) => persist({ ...state, to: e.target.value })}>
+          {cat.units.map((u) => (
+            <option key={u.id} value={u.id}>{u.label}</option>))}
+        </select>
+      </div>
+      {result === null
+        ? <p className="muted" role="status">Type a number to convert.</p>
+        : <p className="mono" role="status">
+            {formatConverted(parsed)} {fromLabel} ={' '}
+            <strong>{formatConverted(result)} {toLabel}</strong>
+          </p>}
+    </section></div>
+  );
+}
+
 export default function AstraApps({ view }: { view: string }) {
   if (view === 'calculator') return <CalculatorApp />;
   if (view === 'editor') return <EditorApp />;
@@ -484,5 +554,6 @@ export default function AstraApps({ view }: { view: string }) {
   if (view === 'paint') return <PaintApp />;
   if (view === 'calendar') return <CalendarApp />;
   if (view === 'tasks') return <TasksApp />;
+  if (view === 'converter') return <ConverterApp />;
   return <SnakeApp />;
 }

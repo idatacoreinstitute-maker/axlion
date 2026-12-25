@@ -65,3 +65,16 @@ export function deleteTask(tasks: AstraTask[], id: string): AstraTask[];
 export function clearDoneTasks(tasks: AstraTask[]): AstraTask[];
 export function taskSummary(tasks: AstraTask[]):
   { waiting: number; done: number; status: string };
+export interface ConverterUnit { id: string; label: string; factor?: number }
+export interface ConverterCategory {
+  id: string; label: string; base: string; units: ConverterUnit[];
+}
+export const CONVERTER_CATEGORIES: ConverterCategory[];
+export function converterCategory(id: string): ConverterCategory | null;
+export function convertUnit(value: number, categoryId: string,
+  fromId: string, toId: string): number | null;
+export function formatConverted(value: number): string;
+export interface ConverterState {
+  category: string; from: string; to: string; value: string;
+}
+export function sanitizeConverterState(raw: unknown): ConverterState;

@@ -13,6 +13,8 @@ import {
   stopwatchElapsedMs, strokeLength, timerRemainingMs, upsertNote,
   TASKS_MAX, clearDoneTasks, deleteTask, sanitizeTasks, taskSummary,
   toggleTask, upsertTask,
+  CONVERTER_CATEGORIES, convertUnit, converterCategory,
+  formatConverted, sanitizeConverterState,
 } from '../shared/astraUtilities.mjs';
 import {
   APP_STATUSES, AXLION_APPS, appLabel, axlionApp, handoffsFor,
@@ -284,4 +286,60 @@ test('registry drift guard: every app view is typed and routed', () => {
     if (a.view === 'comms' || a.view === 'astraos') continue;
     assert.match(app, new RegExp(`case '${a.view}':`), `route: ${a.view}`);
   }
+});
+
+test('converter utility: exact factors, temperature, junk rejected', () => {
+  assert.ok(sidebarApps().some((a) => a.view === 'converter'));
+  assert.equal(axlionApp('converter').group, 'astraos');
+  assert.ok(searchApps('units').some((a) => a.view === 'converter'));
+  assert.ok(searchApps('temperature').some((a) => a.view === 'converter'));
+  // Exact defined factors.
+  assert.equal(convertUnit(1, 'length', 'in', 'mm'), 25.4);
+  assert.equal(convertUnit(1, 'length', 'mi', 'km'), 1.609344);
+  assert.equal(convertUnit(1, 'mass', 'lb', 'kg'), 0.45359237);
+  assert.equal(convertUnit(1, 'volume', 'gal', 'l'), 3.785411784);
+  assert.equal(convertUnit(1, 'data', 'gb', 'mb'), 1000); // decimal SI
+  assert.ok(Math.abs(convertUnit(60, 'speed', 'mph', 'kmh') - 96.56064) < 1e-9);
+  // Temperature is affine, not a factor.
+  assert.equal(convertUnit(32, 'temperature', 'f', 'c'), 0);
+  assert.equal(convertUnit(100, 'temperature', 'c', 'f'), 212);
+  assert.equal(convertUnit(0, 'temperature', 'c', 'k'), 273.15);
+  assert.equal(convertUnit(-40, 'temperature', 'c', 'f'), -40);
+  // Round trip + junk/cross-category rejection.
+  const there = convertUnit(3.5, 'length', 'ft', 'm');
+  assert.ok(Math.abs(convertUnit(there, 'length', 'm', 'ft') - 3.5) < 1e-12);
+  assert.equal(convertUnit(1, 'length', 'm', 'kg'), null);
+  assert.equal(convertUnit('x', 'length', 'm', 'ft'), null);
+  assert.equal(convertUnit(1, 'nope', 'm', 'ft'), null);
+  assert.equal(convertUnit(Infinity, 'length', 'm', 'ft'), null);
+  // Formatting trims float noise.
+  assert.equal(formatConverted(0), '0');
+  assert.equal(formatConverted(1.609344), '1.609344');
+  assert.equal(formatConverted(0.30000000000000004), '0.3');
+  assert.equal(formatConverted(NaN), '');
+  // Every category has unique units and a real base unit.
+  for (const c of CONVERTER_CATEGORIES) {
+    const ids = c.units.map((u) => u.id);
+    assert.equal(new Set(ids).size, ids.length, c.id);
+    assert.ok(ids.includes(c.base), c.id);
+    assert.equal(converterCategory(c.id), c);
+  }
+  assert.equal(converterCategory('nope'), null);
+  // Persisted state sanitizes to valid units only.
+  assert.deepEqual(sanitizeConverterState(null),
+    { category: 'length', from: 'm', to: 'ft', value: '1' });
+  assert.deepEqual(sanitizeConverterState(
+    { category: 'mass', from: 'zzz', to: 'lb', value: '2' }),
+    { category: 'mass', from: 'g', to: 'lb', value: '2' });
+  assert.equal(sanitizeConverterState(
+    { category: 'nope', from: 'm', to: 'ft', value: '1' }).category, 'length');
+  // Honest labelling + wiring, same as Tasks/Calendar siblings.
+  const ui = readFileSync(new URL('../src/AstraApps.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /ConverterApp/);
+  assert.match(ui, /axlion-converter-v1/);
+  assert.match(ui, /decimal SI/);
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /case 'converter':/);
+  const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
+  assert.match(lib, /\| 'converter'/);
 });

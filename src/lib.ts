@@ -54,6 +54,7 @@ export type View =
   | 'paint'
   | 'calendar'
   | 'tasks'
+  | 'converter'
   | 'grolo-director';
 
 export interface DisplayMessage {
