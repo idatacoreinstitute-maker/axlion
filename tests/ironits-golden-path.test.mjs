@@ -5,7 +5,7 @@ import {
   GOLDEN_COPY, GOLDEN_STATUSES, PUBLISH_STAGES, SITE_EXAMPLES,
   liveVsPreview, makeReceipt, normalizeReceipts, normalizeSiteDraft,
   publishFailureCopy, publishFingerprint, publishGuard, receiptLine,
-  recoveryDecision, refreshRecovery, unfinishedSections, upsertReceipt,
+  recoveryDecision, refreshRecovery, siteSlug, unfinishedSections, upsertReceipt,
   vaguePromptHelp,
 } from '../shared/ironitsGoldenPath.mjs';
 import { checkPagesLive } from '../netlify/lib/cloudflarePages.mjs';
@@ -82,8 +82,11 @@ test('failure copy matrix: taken name, missing keys, placeholder, generic', () =
   assert.equal(publishFailureCopy('name already exists').status, 'Needs your input');
   assert.match(publishFailureCopy('Missing CLOUDFLARE_API_TOKEN (token needs Cloudflare Pages: Edit)').next, /host settings/);
   assert.equal(publishFailureCopy('That is the Axlion placeholder page', 'preparing').action, 'edit');
+  // Unknown failure mid-publish: the deployment may already exist,
+  // so check-live first — a blind "retry, will not duplicate" was
+  // a guess dressed as a promise.
   const generic = publishFailureCopy(new Error('Cloudflare Pages POST deployments: boom'));
-  assert.equal(generic.action, 'retry');
+  assert.equal(generic.action, 'check-live');
   assert.match(generic.detail, /boom/);
   for (const c of [generic, GOLDEN_COPY.changedOnAnotherDevice, GOLDEN_COPY.sectionFailed]) {
     assert.ok(c.what && c.workSafe && c.next, 'what + safe + one next action');
@@ -124,4 +127,92 @@ test('UI wiring: stages, guard, attempt persistence, receipts, preview, examples
   const fn = read('../netlify/functions/cloudflare-pages.mjs');
   assert.ok(fn.includes("body.action === 'check-live'"));
   assert.ok(fn.indexOf('accessGate') < fn.indexOf('check-live'), 'check-live stays behind gate');
+});
+
+test('unverified receipt never blocks republish or earns plain Live label', () => {
+  // 2026-12-21 placeholder shape: deployment created, content not verified.
+  const unv = makeReceipt({ name: 'Lemonade', url: 'https://lemonade.pages.dev', fingerprint: fp, verified: false, at: 1766600000000 });
+  const guard = publishGuard({ receipts: [unv], fingerprint: fp });
+  assert.equal(guard.allowed, true);
+  assert.match(guard.reason, /never verified/);
+  const label = liveVsPreview({ receipts: [unv], siteName: 'Lemonade', siteHtml: html });
+  assert.equal(label.state, 'live-unverified');
+  assert.match(label.label, /not verified/);
+  assert.match(receiptLine(unv), /not verified yet/);
+  // Verified receipt still blocks the exact same site.
+  assert.equal(publishGuard({ receipts: [receipt], fingerprint: fp }).allowed, false);
+  // Refresh recovery is not cleared by an unverified receipt either.
+  const attempt = { fingerprint: fp, name: 'Lemonade', stage: 'publishing', at: 1 };
+  assert.equal(refreshRecovery({ attempt, receipts: [unv] }).action, 'check-live');
+  assert.equal(refreshRecovery({ attempt, receipts: [receipt] }), null);
+});
+
+test('checking-stage and unknown-outcome failures check live, never blind retry or regenerate', () => {
+  const placeholder = publishFailureCopy('placeholder still serving', 'checking');
+  assert.equal(placeholder.action, 'check-live');
+  assert.doesNotMatch(placeholder.next, /generate the real site/);
+  assert.equal(publishFailureCopy(new Error('HTTP 500'), 'checking').action, 'check-live');
+  assert.equal(publishFailureCopy(new Error('HTTP 500'), 'publishing').action, 'check-live');
+  // Empty server response mid-publish is not an empty site.
+  assert.equal(publishFailureCopy(new Error('empty response from server'), 'publishing').action, 'check-live');
+  // Connection drop before anything was sent: safe plain retry.
+  assert.equal(publishFailureCopy(new Error('Failed to fetch'), 'preparing').action, 'retry');
+  // Rejected keys / rate limit get their real next action, not retry-unchanged.
+  const auth = publishFailureCopy(new Error('HTTP 401 Unauthorized: invalid API token'), 'publishing');
+  assert.equal(auth.action, 'edit');
+  assert.match(auth.next, /host settings/);
+  const limited = publishFailureCopy(new Error('HTTP 429 too many requests'), 'publishing');
+  assert.equal(limited.action, 'check-live');
+  assert.match(limited.next, /Wait a minute/);
+  assert.equal(publishFailureCopy('Nothing was published. Refused.', 'publishing').action, 'retry');
+});
+
+test('recovery: failed live check is unknown, placeholder is not not-live', () => {
+  assert.equal(recoveryDecision({ live: false, matches: false, status: null }).outcome, 'unknown');
+  assert.equal(recoveryDecision({ error: 'probe failed' }).action, 'check-live');
+  assert.equal(recoveryDecision({}).outcome, 'unknown');
+  assert.equal(recoveryDecision(null).outcome, 'unknown');
+  const ph = recoveryDecision({ live: false, matches: false, placeholder: true });
+  assert.equal(ph.outcome, 'placeholder-live');
+  assert.equal(ph.action, 'check-live');
+  // Confirmed answers keep their old meaning.
+  assert.equal(recoveryDecision({ live: false, matches: false, status: 404 }).action, 'retry');
+  assert.equal(recoveryDecision({ live: true, matches: true, status: 200 }).action, 'receipt');
+});
+
+test('fingerprint keys on the real slug; CRLF-only change is not a new version', () => {
+  assert.equal(siteSlug('Lemonade Stand!'), 'lemonade-stand');
+  assert.equal(
+    publishFingerprint('Lemonade Stand', html),
+    publishFingerprint('lemonade-stand', html));
+  assert.equal(
+    publishFingerprint('Lemonade', '<h1>a</h1>\n<p>b</p>'),
+    publishFingerprint('Lemonade', '<h1>a</h1>\r\n<p>b</p>'));
+  assert.notEqual(
+    publishFingerprint('Lemonade', html),
+    publishFingerprint('Lemonade', html + '<p>real change</p>'));
+});
+
+test('corrupt receipts degrade safely: no crash, no fake-live, no wipe', () => {
+  assert.equal(makeReceipt({ name: 'x', url: 'javascript:alert(1)' }), null);
+  assert.equal(makeReceipt({ name: 'x', url: 'http://lemonade.pages.dev' }), null);
+  assert.equal(makeReceipt({ name: 'x', url: ' https://lemonade.pages.dev ' }).url, 'https://lemonade.pages.dev');
+  assert.doesNotMatch(receiptLine({ name: 'x', url: 'https://x.pages.dev', version: '1', at: NaN }), /Invalid Date/);
+  // Missing name used to crash liveVsPreview (r.name.trim).
+  const corrupt = [{ url: 'https://x.pages.dev', fingerprint: 'zzz', version: '2', at: 5 }, null, 'junk'];
+  assert.equal(liveVsPreview({ receipts: corrupt, siteName: 'Lemonade', siteHtml: html }).state, 'unpublished');
+  // NaN cap used to slice the receipt list to empty.
+  assert.equal(upsertReceipt([receipt], receipt, NaN).length, 1);
+  // Stored duplicates collapse on normalize.
+  assert.equal(normalizeReceipts([receipt, receipt, { ...receipt }]).length, 1);
+  // Live site + cleared preview still says the live site exists.
+  const cleared = liveVsPreview({ receipts: [receipt], siteName: 'Lemonade', siteHtml: '' });
+  assert.equal(cleared.state, 'live-preview-empty');
+  assert.match(cleared.label, /Live v1/);
+});
+
+test('fill-in placeholders flagged; repeated filler is still a vague prompt', () => {
+  assert.ok(unfinishedSections('<h1>Your headline here</h1>').length);
+  assert.ok(unfinishedSections('<p>[insert gallery]</p>').length);
+  assert.ok(vaguePromptHelp('make a website please please please please please'));
 });

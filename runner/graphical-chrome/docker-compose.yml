@@ -1,0 +1,25 @@
+# Arkon graphical Chrome lane — self-hosted prototype (overnight 2026-12-24).
+# Browser-streamed XFCE desktop + Chromium via Webtop (KasmVNC).
+# Run ONLY on a free lane whose terms allow it (e.g. a Codespace you
+# started manually). No auto-restart bots. Bind localhost; expose only
+# through the host platform's authenticated port forwarding.
+services:
+  graphical-chrome:
+    image: lscr.io/linuxserver/webtop:ubuntu-xfce
+    container_name: axlion-graphical-chrome
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+      # Basic-auth for the desktop stream. Set real values in the host
+      # platform's secret store only — never commit them.
+      - CUSTOM_USER=${GRAPHICAL_CHROME_USER:?set in host secrets}
+      - PASSWORD=${GRAPHICAL_CHROME_PASSWORD:?set in host secrets}
+    volumes:
+      - ./config:/config
+    ports:
+      - "127.0.0.1:3000:3000"
+    shm_size: "2gb"
+    mem_limit: 4g
+    cpus: 2.0
+    restart: "no"

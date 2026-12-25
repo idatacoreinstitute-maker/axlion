@@ -4,7 +4,7 @@ import {
   n4mHonestNote, n4mLabel, n4mTools, n4mVersion,
   appendChatMessage, buildn4mPrompt, createApproval, createChatMessage,
   createMemory, decideApproval, executeApprovedLocal, forgetMemory,
-  pendingApprovals, runn4mLocalCommand, searchMemories,
+  pendingApprovals, resolven4mReply, runn4mLocalCommand, searchMemories,
   type n4mApproval, type n4mChatMessage, type n4mMemory,
 } from '../shared/n4m.mjs';
 
@@ -102,8 +102,9 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
           prompt: buildn4mPrompt({ messages: chat, memories, approvals, text }),
         },
       });
-      const content = data.message?.content?.trim();
-      if (!content) throw new Error('n4m backend returned an empty reply. No reply was faked.');
+      const resolved = resolven4mReply(data);
+      if (!resolved.ok) throw new Error(`${resolved.error} No reply was faked.`);
+      const content = resolved.text;
       const reply = createChatMessage({ id: uid(), role: 'assistant', text: content }).message!;
       setChat((c) => appendChatMessage(c, reply));
     } catch (err) {

@@ -188,7 +188,8 @@ test('agnes 503 preserves sanitized provider detail instead of swallowing it', a
   assert.equal(r.httpStatus, 503);
   assert.equal(r.upstreamStatus, 503);
   assert.equal(r.upstreamRequestId, 'req-503');
-  assert.match(r.error, /returned an error \(503\)/);
+  assert.match(r.error, /temporarily unavailable \(503\)/);
+  assert.match(r.error, /Nothing switches automatically/);
   assert.match(r.error, /Provider detail: cloud lane temporarily unavailable/);
   assert.doesNotMatch(r.error, /agnes/i);
 });

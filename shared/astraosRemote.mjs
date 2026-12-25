@@ -6,14 +6,20 @@
 //
 // Host roles, honestly:
 // - Lightning AI Studio (free CPU ~4 vCPU/16GB, restart every 4h) is the
-//   only free lane with enough RAM/CPU to hold a booted Xfce desktop
-//   (QEMU Alpine slim or native Xvfb+Xfce). It can expose a public port
+//   only free lane with enough RAM/CPU to hold a booted Tiny AstraOS
+//   desktop (the ONLY AstraOS; no Alpine lane). It can expose a public port
 //   (Port viewer / API builder), so frames go Studio -> client directly.
 // - Render free (0.1 CPU, 512MB, sleeps after 15min idle, ~5GB/mo
 //   outbound) CANNOT host the desktop and must not relay frames: at
 //   500kbps the bandwidth cap is ~22h/month, at 2Mbps ~5.5h. Render's
 //   job is wake/signaling only (it already runs the Arkon runner).
 // - Local v86 stays as the offline/no-account fallback.
+
+// True Tiny AstraOS guest geometry. Remote input/frames must use the
+// same 1280x720 box as the local v86 guest (TINY_IMAGE.cmdline), or
+// clicks land scaled into the wrong place.
+export const ASTRAOS_REMOTE_WIDTH = 1280;
+export const ASTRAOS_REMOTE_HEIGHT = 720;
 
 export const REMOTE_HOSTS = {
   lightning: {
@@ -68,8 +74,8 @@ export function latencyBudget({ rttMs = 60, encodeMs = 33, decodeMs = 16, jitter
   };
 }
 
-// Bandwidth: dirty-tile streaming of a mostly-static Xfce desktop.
-// Full-frame 1024x768 JPEG ~60-120KB; idle desktop changes ~0 tiles.
+// Bandwidth: dirty-tile streaming of a mostly-static Tiny desktop.
+// Full-frame 1280x720 JPEG ~80-150KB; idle desktop changes ~0 tiles.
 export function bandwidthEstimate({ kbps = 500, hoursPerDay = 2 } = {}) {
   const gbPerMonth = (kbps * 1000 / 8) * 3600 * hoursPerDay * 30 / 1e9;
   return {
@@ -82,8 +88,13 @@ export function bandwidthEstimate({ kbps = 500, hoursPerDay = 2 } = {}) {
 // Dirty-tile diff over raw RGBA frames. Tile = 64x64. Returns tile
 // indices that changed; encoder sends only those (PNG/WebP per tile
 // or one cropped rect). Pure + testable; capture/encode live host-side.
-export function dirtyTiles(prev, next, width, height, tile = 64) {
-  if (!prev || prev.length !== next.length) {
+export function dirtyTiles(prev, next, width = ASTRAOS_REMOTE_WIDTH, height = ASTRAOS_REMOTE_HEIGHT, tile = 64) {
+  if (!(width > 0) || !(height > 0) || !(tile > 0)) return { cols: 0, rows: 0, tiles: [], full: true };
+  // A frame that does not match the declared geometry cannot be
+  // diffed safely: repaint everything instead of silently keeping
+  // stale tiles (repaint-only-what-moves needs an honest diff).
+  const expected = width * height * 4;
+  if (!prev || !next || prev.length !== expected || next.length !== expected) {
     const cols = Math.ceil(width / tile), rows = Math.ceil(height / tile);
     return { cols, rows, tiles: Array.from({ length: cols * rows }, (_, i) => i), full: true };
   }
@@ -97,7 +108,7 @@ export function dirtyTiles(prev, next, width, height, tile = 64) {
         let i = (y * width + tx * tile) * 4;
         const end = (y * width + x1) * 4;
         for (; i < end; i += 4) {
-          if (prev[i] !== next[i] || prev[i + 1] !== next[i + 1] || prev[i + 2] !== next[i + 2]) { changed = true; break outer; }
+          if (prev[i] !== next[i] || prev[i + 1] !== next[i + 1] || prev[i + 2] !== next[i + 2] || prev[i + 3] !== next[i + 3]) { changed = true; break outer; }
         }
       }
       if (changed) tiles.push(ty * cols + tx);
@@ -109,7 +120,7 @@ export function dirtyTiles(prev, next, width, height, tile = 64) {
 // Input events from client -> host. Clamp everything; the host feeds
 // these to xdotool/QEMU monitor, so nothing free-form crosses.
 const KEYS = new Set(['Return','Escape','Tab','BackSpace','Delete','space','Up','Down','Left','Right','Home','End','Prior','Next','shift','ctrl','alt','super']);
-export function sanitizeInput(ev, { width = 1024, height = 768 } = {}) {
+export function sanitizeInput(ev, { width = ASTRAOS_REMOTE_WIDTH, height = ASTRAOS_REMOTE_HEIGHT } = {}) {
   if (!ev || typeof ev !== 'object') return null;
   const clamp = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
   switch (ev.type) {
@@ -129,6 +140,7 @@ export function sanitizeInput(ev, { width = 1024, height = 768 } = {}) {
 // snapshot) before the deadline, restore after, session resumes.
 // Never auto-click/UI-bypass; SDK restart or manual, per heavy lane.
 export function restartPlan({ sessionStartedAt, now = Date.now(), restartHours = 4, warnMinutes = 10 } = {}) {
+  if (!Number.isFinite(sessionStartedAt)) return { deadline: null, msLeft: null, action: 'none' };
   const deadline = sessionStartedAt + restartHours * 3600_000;
   const msLeft = deadline - now;
   return {

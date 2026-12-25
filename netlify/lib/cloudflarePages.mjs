@@ -76,8 +76,8 @@ export async function checkPagesLive({ slug, html = '', fetchImpl = fetch }) {
       /<h1>\s*Hello from Axlion\s*<\/h1>/i.test(body);
     const live = r.status === 200 && body.trim().length > 0 && !placeholder;
     const matches = live && (!title || body.includes(title));
-    return { live, matches, url, status: r.status };
+    return { live, matches, placeholder, url, status: r.status };
   } catch {
-    return { live: false, matches: false, url, status: null };
+    return { live: false, matches: false, placeholder: false, url, status: null };
   }
 }

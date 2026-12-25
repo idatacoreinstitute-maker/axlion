@@ -17,5 +17,7 @@ export interface n4mChatMessage { id: string; role: 'user' | 'assistant' | 'syst
 export function createChatMessage(input?: { id?: string; role?: string; text?: string; now?: number }): { message?: n4mChatMessage; error?: string };
 export function appendChatMessage(messages: n4mChatMessage[], message: n4mChatMessage): n4mChatMessage[];
 export function buildn4mPrompt(input?: { messages?: n4mChatMessage[]; memories?: n4mMemory[]; approvals?: n4mApproval[]; text?: string }): string;
+export function extractn4mReply(data?: unknown): string;
+export function resolven4mReply(data?: unknown): { ok: boolean; text: string; error: string };
 export function runn4mLocalCommand(input?: { text?: string; memories?: n4mMemory[]; approvals?: n4mApproval[]; makeId?: () => string; now?: number }): { handled: boolean; reply: string; memories: n4mMemory[]; approvals: n4mApproval[]; action: string | null };
 export function executeApprovedLocal(input?: { approvals?: n4mApproval[]; memories?: n4mMemory[]; id?: string; now?: number }): { approvals?: n4mApproval[]; memories?: n4mMemory[]; executed?: boolean; note?: string; error?: string };

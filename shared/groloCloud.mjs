@@ -94,5 +94,6 @@ export function cloudHttpErrorCopy(httpStatus) {
   if (httpStatus === 401 || httpStatus === 403) return { status: 'Needs attention', error: 'The cloud video key on the server was rejected. Nothing was charged and your prompt is safe. Next: check the key in Vercel env vars, or use the free GPU lane.' };
   if (httpStatus === 409) return { status: 'Needs attention', error: 'The live price changed from the confirmed estimate, so nothing was submitted or charged. Your prompt is safe. Next: check the new estimate and confirm again.' };
   if (httpStatus === 429) return { status: 'Waiting', error: 'The cloud lane is rate-limited right now. Nothing was charged. Next: wait a minute and try again, or use the free GPU lane.' };
+  if ([500, 502, 503, 504].includes(httpStatus)) return { status: 'Needs attention', error: `The cloud lane is temporarily unavailable (${httpStatus}). Nothing was charged for this clip and your prompt is safe. Next: wait a few minutes and tap Queue again, or use the Macher alt lane (free, slower — about 72 min). Nothing switches automatically.` };
   return { status: 'Needs attention', error: `The cloud lane returned an error (${httpStatus}). Nothing was charged for this clip and your prompt is safe. Next: try again, or use the free GPU lane.` };
 }

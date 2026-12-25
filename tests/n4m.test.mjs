@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { n4mLabel, n4mVersion, n4mTools, n4mHonestNote, createMemory, searchMemories, forgetMemory, createApproval, decideApproval, pendingApprovals, createChatMessage, appendChatMessage, buildn4mPrompt, runn4mLocalCommand, executeApprovedLocal } from '../shared/n4m.mjs';
+import { n4mLabel, n4mVersion, n4mTools, n4mHonestNote, createMemory, searchMemories, forgetMemory, createApproval, decideApproval, pendingApprovals, createChatMessage, appendChatMessage, buildn4mPrompt, extractn4mReply, resolven4mReply, runn4mLocalCommand, executeApprovedLocal } from '../shared/n4m.mjs';
 import { buildn4mRequest, n4mBrainModel, n4mSystemPrompt } from '../netlify/functions/chat.mjs';
 import { SIDEBAR_VIEWS } from '../src/lib.ts';
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
@@ -136,4 +136,86 @@ test('n4m clean: only chat on page, bloat behind one settings icon', () => {
   // Pending approvals still surface as a badge on the gear.
   assert.match(panel, /n4m-badge/);
   assert.match(panel, /approvals pending/);
+});
+
+test('empty reply resilience: blank/undefined/non-text never becomes a bubble', () => {
+  assert.deepEqual(appendChatMessage([], undefined), []);
+  assert.deepEqual(appendChatMessage([], { id: 'x', role: 'assistant', text: '   ' }), []);
+  assert.deepEqual(appendChatMessage([null, 'junk'], null), []);
+  const msg = createChatMessage({ id: 'm1', role: 'assistant', text: 'hi bro' }).message;
+  // Double-append of the same id (double-tap/retry) stays one bubble.
+  assert.equal(appendChatMessage(appendChatMessage([], msg), msg).length, 1);
+  // Backend payload shapes: string, content parts, nested choices.
+  assert.equal(extractn4mReply({ message: { content: '  hi  ' } }), 'hi');
+  assert.equal(extractn4mReply({ message: { content: [{ type: 'text', text: 'hi ' }, { text: 'there' }] } }), 'hi there');
+  assert.equal(extractn4mReply({ choices: [{ message: { content: 'yo' } }] }), 'yo');
+  assert.equal(extractn4mReply({ message: { content: 42 } }), '');
+  assert.equal(extractn4mReply(null), '');
+  const empty = resolven4mReply({ message: { content: '   ' } });
+  assert.equal(empty.ok, false);
+  assert.match(empty.error, /empty reply\. No reply was faked/);
+  assert.match(empty.error, /send it again/);
+  assert.deepEqual(resolven4mReply({ message: { content: 'ok' } }), { ok: true, text: 'ok', error: '' });
+  // Over-cap reply truncation is labelled, not silent.
+  const long = createChatMessage({ id: 'l', role: 'assistant', text: 'x'.repeat(5000) }).message;
+  assert.ok(long.text.length <= 4000);
+  assert.match(long.text, /\[cut off here\]$/);
+});
+
+test('prompt budget never deletes the last question or the reply instruction', () => {
+  let msgs = [];
+  for (let i = 0; i < 16; i++) {
+    msgs = appendChatMessage(msgs, createChatMessage(
+      { id: `${i}`, role: 'user', text: `OLD${i} ${'x'.repeat(1100)}` }).message);
+  }
+  const mem = createMemory({ id: 'm1', text: 'likes phonk music' }).memory;
+  const prompt = buildn4mPrompt({ messages: msgs, memories: [mem], approvals: [], text: 'FINAL-QUESTION-XYZ what music?' });
+  assert.ok(prompt.length <= 10000);
+  assert.match(prompt, /FINAL-QUESTION-XYZ/);
+  assert.ok(prompt.trimEnd().endsWith('Reply as n4m to the last afraz message only.'));
+  // Retry with the user message already saved does not duplicate it.
+  const saved = appendChatMessage([], createChatMessage({ id: 'u1', role: 'user', text: 'same question' }).message);
+  const retry = buildn4mPrompt({ messages: saved, memories: [], approvals: [], text: 'same question' });
+  assert.equal(retry.split('afraz: same question').length - 1, 1);
+  // System entries are not disguised as things n4m said.
+  const sys = buildn4mPrompt({ messages: [{ id: 's', role: 'system', text: 'note-xyz' }], memories: [], approvals: [], text: 'hi' });
+  assert.match(sys, /system: note-xyz/);
+  assert.doesNotMatch(sys, /n4m: note-xyz/);
+});
+
+test('local routing does not hijack open chat; saves/proposals dedupe', () => {
+  const opts = { memories: [], approvals: [], makeId: () => 'id1' };
+  assert.equal(runn4mLocalCommand({ text: 'find me a lemonade recipe', ...opts }).handled, false);
+  assert.equal(runn4mLocalCommand({ text: 'remember when we built axlion?', ...opts }).handled, false);
+  assert.equal(runn4mLocalCommand({ text: 'forget it', ...opts }).handled, false);
+  assert.equal(runn4mLocalCommand({ text: 'forget about it', ...opts }).handled, false);
+  assert.equal(runn4mLocalCommand({ text: 'open chat please', ...opts }).action, 'open-chat');
+  // Same save twice = one memory, honest already-saved reply.
+  const first = runn4mLocalCommand({ text: 'remember i like phonk', ...opts });
+  const second = runn4mLocalCommand({ text: 'remember i like phonk', memories: first.memories, approvals: [], makeId: () => 'id2' });
+  assert.equal(second.memories.length, 1);
+  assert.match(second.reply, /already saved/);
+  // Same pending proposal twice = one approval.
+  const p1 = runn4mLocalCommand({ text: 'propose approval: post this', ...opts });
+  const p2 = runn4mLocalCommand({ text: 'propose approval: post this', memories: [], approvals: p1.approvals, makeId: () => 'id2' });
+  assert.equal(pendingApprovals(p2.approvals).length, 1);
+  assert.match(p2.reply, /already pending/);
+});
+
+test('corrupt storage and stale decisions degrade honestly, never crash', () => {
+  assert.deepEqual(searchMemories([null, { text: 42 }, 'junk'], 'x'), []);
+  assert.deepEqual(pendingApprovals([null, {}]), []);
+  assert.equal(runn4mLocalCommand({ text: 'remember hi', memories: null, approvals: null }).handled, true);
+  const a = createApproval({ id: 'a1', title: 'post somewhere' }).approval;
+  const rejected = decideApproval([a], 'a1', 'rejected');
+  const again = decideApproval(rejected.approvals, 'a1', 'approved');
+  assert.match(again.error, /already rejected/);
+  assert.equal(again.approvals[0].status, 'rejected');
+  // Approved forget with no named memory deletes nothing and says so.
+  const broken = { ...createApproval({ id: 'f1', title: 'forget', tool: 'memory.forget' }).approval, status: 'approved' };
+  const mem = createMemory({ id: 'm1', text: 'likes phonk' }).memory;
+  const ex = executeApprovedLocal({ approvals: [broken, null], memories: [mem, null], id: 'f1' });
+  assert.equal(ex.executed, false);
+  assert.equal(ex.memories.length, 1);
+  assert.match(ex.note, /does not name a memory/);
 });
