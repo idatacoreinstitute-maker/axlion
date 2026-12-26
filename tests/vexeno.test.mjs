@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   VEXENO_TIERS,
+  extractVexenoFinal,
   runVexeno,
   stripReasoningLeak,
+  vexenoFormatOk,
   vexenoQuestion,
   vexenoStepPrompt,
   vexenoTier,
@@ -39,12 +41,13 @@ test('Vexeno I: one careful 120B call decides', async () => {
     question: 'Ship Friday or Monday?',
     callStep: async (step, prompt) => {
       seen.push([step.key, step.model, prompt]);
-      return { output: 'Ship Monday. Risk: untested deploy. Next: freeze Friday.' };
+      return { output: 'Decision: Ship Monday.\nWhy: tests pass first.\nRisk: untested deploy.\nNext: freeze Friday.' };
     },
   });
   assert.equal(out.callsMade, 1);
   assert.match(out.text, /Ship Monday/);
-  assert.match(seen[0][2], /Decide carefully/);
+  assert.match(seen[0][2], /Decision:/);
+  assert.match(seen[0][2], /Why:/);
   assert.equal(out.steps[0].status, 'done');
   await assert.rejects(
     runVexeno({ tierId: 'vexeno-i', question: 'x', callStep: async () => { throw new Error('429'); } }),
@@ -59,12 +62,12 @@ test('Vexeno II: decide, Qwen verifies, 120B finals with the fixes', async () =>
     question: 'Pick a database.',
     callStep: async (step, prompt) => {
       prompts[step.key] = prompt;
-      return { output: { decide: 'Draft: use X.', verify: 'Fix needed: X has no free tier.', final: 'Final: use Y.' }[step.key] };
+      return { output: { decide: 'Decision: use X.\nWhy: draft.\nRisk: cost.\nNext: check.', verify: 'Verdict: fix needed\nFixes: X has no free tier.', final: 'Decision: use Y.\nWhy: free tier.\nRisk: limits.\nNext: ship.' }[step.key] };
     },
   });
   assert.equal(out.callsMade, 3);
-  assert.equal(out.text, 'Final: use Y.');
-  assert.match(prompts.verify, /Draft: use X/);
+  assert.match(out.text, /Decision: use Y/);
+  assert.match(prompts.verify, /Decision: use X/);
   assert.match(prompts.final, /X has no free tier/);
   // Failed verifier: draft shown, degradation labelled, never faked.
   const degraded = await runVexeno({
@@ -72,11 +75,11 @@ test('Vexeno II: decide, Qwen verifies, 120B finals with the fixes', async () =>
     question: 'Pick a database.',
     callStep: async (step) => {
       if (step.key === 'verify') throw new Error('rate limit');
-      return { output: 'Draft decision.' };
+      return { output: 'Decision: draft.\nWhy: w.\nRisk: r.\nNext: n.' };
     },
   });
   assert.equal(degraded.callsMade, 2);
-  assert.equal(degraded.text, 'Draft decision.');
+  assert.match(degraded.text, /Decision: draft/);
   assert.match(degraded.degraded, /Verification step failed/);
 });
 
@@ -92,15 +95,15 @@ test('Vexeno III: three argue in parallel, 120B judges; failures honest', async 
         maxInFlight = Math.max(maxInFlight, inFlight);
         await new Promise((r) => setTimeout(r, 5));
         inFlight -= 1;
-        return { output: `Position from ${step.key}.` };
+        return { output: `Decision: position ${step.key}.\nWhy: w.\nRisk: r.\nNext: n.` };
       }
-      assert.match(prompt, /Position from argue-qwen/);
-      return { output: 'Judged: build it.' };
+      assert.match(prompt, /position argue-qwen/);
+      return { output: 'Decision: build it.\nWhy: judged.\nRisk: time.\nNext: start.' };
     },
   });
   assert.equal(maxInFlight, 3);
   assert.equal(out.callsMade, 4);
-  assert.equal(out.text, 'Judged: build it.');
+  assert.match(out.text, /Decision: build it/);
 
   const judgeDown = await runVexeno({
     tierId: 'vexeno-iii',
@@ -108,7 +111,7 @@ test('Vexeno III: three argue in parallel, 120B judges; failures honest', async 
     callStep: async (step) => {
       if (step.key === 'judge') throw new Error('down');
       if (step.key === 'argue-20b') throw new Error('429');
-      return { output: `Position from ${step.key}.` };
+      return { output: `Decision: position ${step.key}.\nWhy: w.\nRisk: r.\nNext: n.` };
     },
   });
   assert.match(judgeDown.text, /unjudged/);
@@ -153,20 +156,59 @@ test('thinking leak stripped: think blocks, harmony analysis, labelled reasoning
     stripReasoningLeak('<|channel|>analysis<|message|>secret weighing<|end|><|start|>assistant<|channel|>final<|message|>Ship Monday.'),
     'Ship Monday.',
   );
-  assert.equal(stripReasoningLeak('Thinking:\nsecret weighing\n\nDecision: Ship Monday.'), 'Ship Monday.');
+  assert.equal(stripReasoningLeak('Thinking:\nsecret weighing\n\nDecision: Ship Monday.'), 'Decision: Ship Monday.');
   assert.equal(stripReasoningLeak('<think>only thinking, no final'), '');
   assert.equal(stripReasoningLeak('Ship Monday. Risk: untested deploy.'), 'Ship Monday. Risk: untested deploy.');
   // Vexeno I end to end: leaked thinking never reaches the decision.
   const out = await runVexeno({
     tierId: 'vexeno-i',
     question: 'Ship Friday or Monday?',
-    callStep: async () => ({ output: '<think>Friday is risky because tests...</think>Ship Monday. Risk: untested deploy. Next: freeze Friday.' }),
+    callStep: async () => ({ output: '<think>Friday is risky because tests...</think>Decision: Ship Monday.\nWhy: tests.\nRisk: untested deploy.\nNext: freeze Friday.' }),
   });
-  assert.equal(out.text, 'Ship Monday. Risk: untested deploy. Next: freeze Friday.');
+  assert.match(out.text, /^Decision: Ship Monday/);
   assert.doesNotMatch(out.text, /think|Friday is risky/);
   // All-thinking reply fails honestly instead of leaking.
   await assert.rejects(
     runVexeno({ tierId: 'vexeno-i', question: 'x', callStep: async () => ({ output: '<think>only thoughts</think>' }) }),
-    /Vexeno I failed: empty reply/,
+    /Vexeno I failed: reasoning-only/,
   );
+});
+
+test('plain-prose reasoning leak: preamble discarded, format enforced I-III', async () => {
+  const leaked = 'We need to decide between Friday and Monday.\nThe user is asking about shipping.\nLet me weigh the options carefully.\n\nDecision: Ship Monday.\nWhy: tests finish first.\nRisk: untested deploy.\nNext: freeze Friday.';
+  assert.equal(stripReasoningLeak(leaked).startsWith('Decision:'), true);
+  assert.doesNotMatch(stripReasoningLeak(leaked), /We need|user is asking|Let me weigh/);
+  assert.equal(vexenoFormatOk(leaked, 'decide'), true);
+  assert.equal(vexenoFormatOk('We need to decide. The user wants an answer. Let me think.', 'decide'), false);
+  assert.equal(extractVexenoFinal('reasoning only, no labels'), null);
+  // I: leaked preamble never reaches user.
+  const one = await runVexeno({ tierId: 'vexeno-i', question: 'Ship?', callStep: async () => ({ output: leaked }) });
+  assert.doesNotMatch(one.text, /We need|Let me weigh/);
+  // I: reasoning-only first, corrective retry lands proper format.
+  let n = 0;
+  const retried = await runVexeno({ tierId: 'vexeno-i', question: 'Ship?', callStep: async (step, prompt) => {
+    n += 1;
+    if (n === 1) return { output: 'We need to decide. The user is asking. Let me weigh options.' };
+    assert.match(prompt, /CORRECTION/);
+    return { output: 'Decision: Ship Monday.\nWhy: tests.\nRisk: deploy.\nNext: freeze.' };
+  }});
+  assert.equal(retried.callsMade, 2);
+  assert.match(retried.text, /^Decision:/);
+  // I: reasoning-only twice = honest failure, no leak shown.
+  await assert.rejects(
+    runVexeno({ tierId: 'vexeno-i', question: 'x', callStep: async () => ({ output: 'Let me weigh the options. We need to decide.' }) }),
+    /reasoning-only/,
+  );
+  // II: verifier format + final extraction.
+  const two = await runVexeno({ tierId: 'vexeno-ii', question: 'DB?', callStep: async (step) => ({ output: {
+    decide: 'We need to decide.\nDecision: use X.\nWhy: w.\nRisk: r.\nNext: n.',
+    verify: 'The user is asking.\nVerdict: fix needed\nFixes: use Y.',
+    final: 'Let me weigh it.\nDecision: use Y.\nWhy: w.\nRisk: r.\nNext: n.',
+  }[step.key] }) });
+  assert.match(two.text, /^Decision: use Y/);
+  assert.doesNotMatch(two.text, /weigh|user is/);
+  // III: debate + judge preamble stripped.
+  const three = await runVexeno({ tierId: 'vexeno-iii', question: 'Build?', callStep: async (step) => ({ output:
+    `We need to decide.\nDecision: ${step.key}.\nWhy: w.\nRisk: r.\nNext: n.` }) });
+  assert.match(three.text, /^Decision: judge/);
 });

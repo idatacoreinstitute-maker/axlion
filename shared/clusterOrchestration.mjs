@@ -7,14 +7,16 @@
 // the caller reports the model/provider that actually answered, because
 // the provider fallback chain may substitute.
 
+import { stripReasoningLeak } from './vexeno.mjs';
+
 export const CLUSTER_ROWS = 3;
 export const CLUSTER_COLS = 5;
 export const CLUSTER_SLOT_COUNT = CLUSTER_ROWS * CLUSTER_COLS;
 
 export const CLUSTER_TEXT_MODELS = [
   { value: 'qwen/qwen3.8-27b', label: 'Axlion Dextram 3.2' },
-  { value: 'openai/gpt-oss-120b', label: 'Axlion Nemo 3.3' },
-  { value: 'openai/gpt-oss-20b', label: 'Axlion Spark 3.1' },
+  { value: 'openai/gpt-oss-120b', label: 'Kobi 1.0' },
+  { value: 'openai/gpt-oss-20b', label: 'Astra 1.0' },
 ];
 export const CLUSTER_MODEL_VALUES = CLUSTER_TEXT_MODELS.map((m) => m.value);
 
@@ -86,7 +88,7 @@ export function tidyClusterText(text, maxChars = CLUSTER_CAPS.output) {
 }
 export const CLUSTER_HONEST_NOTE =
   '15 slots, 3 real text models: slots are orchestration lanes that reuse ' +
-  'Axlion Dextram 3.2, Axlion Nemo 3.3 and Axlion Spark 3.1. Off slots make no call. ' +
+  'Axlion Dextram 3.2, Kobi 1.0 and Astra 1.0. Off slots make no call. ' +
   'SmolLM2 is not wired, Grolo makes video and Animatus makes canvas ' +
   'animation, so none of them are text slots here.';
 
@@ -178,7 +180,7 @@ export function clusterSlotPrompt(task, slot, priorResults = []) {
   lines.push(
     '',
     isFinal
-      ? 'Write the one final answer for the user now. Use the checked work above, fix what the check row flagged, and do not mention slots, rows or lenses.'
+      ? 'Write the one final answer for the user now. Use the checked work above, fix what the check row flagged, and do not mention slots, rows or lenses. No preamble, no reasoning narration: final answer only.'
       : 'Reply with your lens result only. No preamble, no repeating the whole task.',
   );
   return lines.join('\n');
@@ -193,17 +195,17 @@ export function conductorMerge(results) {
   if (!done.length) return null;
   const finalSlot = done.find((r) => r.row === 2 && r.col === 4);
   if (finalSlot) {
-    return { text: tidyClusterText(finalSlot.output), source: 'final-slot' };
+    return { text: tidyClusterText(stripReasoningLeak(finalSlot.output)), source: 'final-slot' };
   }
   const lastRow = Math.max(...done.map((r) => r.row));
   const rowDone = done.filter((r) => r.row === lastRow);
   if (rowDone.length === 1) {
-    return { text: tidyClusterText(rowDone[0].output), source: 'single-slot' };
+    return { text: tidyClusterText(stripReasoningLeak(rowDone[0].output)), source: 'single-slot' };
   }
   return {
     text:
       'Combined from the last finished row (the Final answer slot was off or failed):\n\n' +
-      rowDone.map((r) => `${r.lens}: ${tidyClusterText(r.output, 1200)}`).join('\n\n'),
+      rowDone.map((r) => `${r.lens}: ${tidyClusterText(stripReasoningLeak(r.output), 1200)}`).join('\n\n'),
     source: 'combined-row',
   };
 }
@@ -314,7 +316,7 @@ export async function runClusterOrchestration({
             signal,
           );
           if (signal?.aborted) throw abortError();
-          const output = trimText(out?.output, CLUSTER_CAPS.output);
+          const output = trimText(stripReasoningLeak(out?.output), CLUSTER_CAPS.output);
           if (!output) throw new Error(`${slot.lens} slot returned an empty reply.`);
           result.status = 'done';
           result.output = output;

@@ -163,7 +163,7 @@ test('lean handler: 429 falls back in fixed model order', async () => {
         calls.map((c) => c.payload.model),
         ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
       );
-      assert.equal(JSON.parse(res.body).model, 'Axlion Spark 3.1'); // branded only, raw id never in response
+      assert.equal(JSON.parse(res.body).model, 'Astra 1.0'); // branded only, raw id never in response
       assert.equal('provider' in JSON.parse(res.body), false);
     },
   );

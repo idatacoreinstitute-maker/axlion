@@ -156,8 +156,8 @@ const anyAiProvider = (c) => (c.aiProviders.length ? [] : ['GROQ_API_KEY (or a f
 const geminiKey = (c) => (c.aiProviders.some((p) => p.id === 'gemini') ? [] : ['GEMINI_API_KEY']);
 const BRAND_REQUIREMENTS = {
   chat: anyAiProvider,
-  'axlion-nemo-3-5': geminiKey,
-  'axlion-nemo-3-4': geminiKey,
+  'axlion-kobi-1-2': geminiKey,
+  'axlion-kobi-1-1': geminiKey,
   'grolo-formian-2-0': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   'grolo-stillmin': (c) => (c.kaggleReady ? [] : ['KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY)']),
   'grolo-vono': (c) => [...(c.vonoRunnerUrl ? [] : ['VONO_RUNNER_URL']), ...(c.vonoRunnerToken ? [] : ['VONO_RUNNER_TOKEN'])],

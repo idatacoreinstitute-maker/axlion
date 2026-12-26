@@ -767,8 +767,8 @@ export default function App() {
     } catch { /* history unavailable; view still switched */ }
   }
 
-  // Branded model picker, exact names: Axlion Spark 3.1 / Axlion
-  // Nemo / Axlion Dextram 3.2 switch the exact Groq model; create
+  // Branded model picker, exact names: Astra 1.0 / Kobi /
+  // Minto / Winsk / Axlion Dextram 3.2 switch the exact Groq model; create
   // brands (Grolo Formian 2.0 video — not MiniCAD, Grolo Stillmin
   // images, Grolo Vono own voice (unavailable), Animatus 2.1, Sonaris music, Audion
   // hearing, Sculptor MiniCAD, Mendex Self-Heal, Veyra Alta) open
@@ -2790,7 +2790,7 @@ export default function App() {
       for (let round = 0; round < 5; round++) {
         if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
         const data = await callFunction<ChatFunctionResponse>('chat', {
-          body: { model: prefsRef.current.model, messages: chat.api },
+          body: { model: prefsRef.current.model, brandedModel: vexenoTier, messages: chat.api },
           signal: controller.signal,
         });
         const message = data.message;
@@ -2920,8 +2920,8 @@ export default function App() {
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'Axlion Nemo 3.3',
-      role: 'Strongest chat + tools',
+      name: 'Kobi 1.0',
+      role: 'Research + tools',
       model: 'Chat + tools',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
       note: status?.secrets.GROQ_API_KEY
@@ -2929,7 +2929,7 @@ export default function App() {
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'Axlion Spark 3.1',
+      name: 'Astra 1.0',
       role: 'Everyday chat + tools',
       model: 'Chat + tools',
       badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
@@ -2938,8 +2938,8 @@ export default function App() {
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'Axlion Nemo 3.4',
-      role: 'Strong chat · tier above Spark',
+      name: 'Kobi 1.1',
+      role: 'Research · deep variant',
       model: 'Chat + tools · free tier',
       badge: secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY'),
       note: status?.secrets.GEMINI_API_KEY
@@ -2947,8 +2947,8 @@ export default function App() {
         : 'Needs GEMINI_API_KEY set in the host env (Vercel/Netlify).',
     },
     {
-      name: 'Axlion Nemo 3.5',
-      role: 'Strong chat · tier above Spark',
+      name: 'Kobi 1.2',
+      role: 'Research · fast variant',
       model: 'Chat + tools · free tier',
       badge: secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY'),
       note: status?.secrets.GEMINI_API_KEY

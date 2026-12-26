@@ -41,3 +41,9 @@ export function runVexeno(args: {
   providerLabel: string;
   steps: Array<Record<string, unknown>>;
 }>;
+export const VEXENO_DECISION_LABELS: string[];
+export const VEXENO_VERIFY_LABELS: string[];
+export function extractVexenoFinal(text: unknown, labels?: string[]): string | null;
+export function vexenoLabelsForStep(stepKey: string): string[];
+export function vexenoFormatOk(text: unknown, stepKey: string): boolean;
+export function stripReasoningLeak(text: unknown): string;

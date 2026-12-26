@@ -14,8 +14,8 @@ test('picker lists the exact display names in order', () => {
   assert.deepEqual(
     BRANDED_MODELS.map((m) => m.label),
     [
-      'Axlion Spark 3.1', 'Axlion Nemo 3.3',
-      'Axlion Nemo 3.4', 'Axlion Nemo 3.5', 'Axlion Dextram 3.2',
+      'Astra 1.0', 'Kobi 1.0', 'Kobi 1.1', 'Kobi 1.2',
+      'Minto 1.0', 'Winsk 1.0', 'Axlion Dextram 3.2',
       'Grolo Macher 1.0', 'Grolo Formian 2.0', 'Grolo Stillmin 1.0', 'Grolo Vono 0.2',
       'Animatus 2.1', 'Sonaris 0.1', 'Audion 1.0', 'Sculptor 1.5', 'Mendex 1.0', 'Veyra 1.0',
       'Vexeno I 1.0', 'Vexeno II 1.0', 'Vexeno III 1.0', 'Vexeno IV 1.0',
@@ -25,14 +25,15 @@ test('picker lists the exact display names in order', () => {
   // Every model carries a version; Afraz-chosen ones kept exactly,
   // Sonaris 0.1 pre-release; Vono 0.2 Phase E approved.
   assert.deepEqual(BRANDED_MODELS.map((m) => m.version),
-    ['3.1','3.3','3.4','3.5','3.2','1.0','2.0','1.0','0.2','2.1','0.1','1.0','1.5','1.0','1.0',
+    ['1.0','1.0','1.1','1.2','1.0','1.0','3.2','1.0','2.0','1.0','0.2','2.1','0.1','1.0','1.5','1.0','1.0',
      '1.0','1.0','1.0','1.0','3.2','3.2','3.2']);
   for (const m of BRANDED_MODELS) assert.ok(m.label.endsWith(m.version), m.id);
   assert.deepEqual(
     BRANDED_MODELS.map((m) => m.role),
     [
-      'Everyday chat', 'Strongest chat · tier above Axlion Spark 3.1',
-      'Strong chat · tier above Spark', 'Strong chat · tier above Spark', 'Coder',
+      'Everyday chat', 'Research', 'Research · deep variant',
+      'Research · fast variant', 'Memory · personal context',
+      'Speed · instant short answers', 'Coder',
       'Video · default · 240p grain then inject', 'Video · legacy', 'Images', 'Own voice · Phase E approved', 'Animation', 'Music', 'Hearing',
       'MiniCAD', 'Self-Heal', 'Alta',
       'Decides · careful',
@@ -52,21 +53,27 @@ test('picker lists the exact display names in order', () => {
 test('chat brands map to the real allowlisted models', () => {
   assert.deepEqual(brandedSelectionAction('axlion-dextram-3-2'), {
     type: 'chat', id: 'axlion-dextram-3-2', model: 'qwen/qwen3.8-27b',
-    note: BRANDED_MODELS[4].note, availability: 'ready',
-    afrazStep: BRANDED_MODELS[4].afrazStep, oneLiner: null,
+    note: BRANDED_MODELS[6].note, availability: 'ready',
+    afrazStep: BRANDED_MODELS[6].afrazStep, oneLiner: null,
   });
-  assert.equal(brandedSelectionAction('axlion-spark-3-1').model, 'openai/gpt-oss-20b');
-  assert.equal(brandedSelectionAction('axlion-nemo').model, 'openai/gpt-oss-120b');
-  // Nemo variants: exact Gemini ids internally, branded in UI.
-  assert.equal(brandedSelectionAction('axlion-nemo-3-5').model, 'gemini-helium');
-  assert.equal(brandedSelectionAction('axlion-nemo-3-4').model, 'gemini-4-hydrogen');
-  assert.match(brandedModelById('axlion-nemo-3-5').underlyingLabel, /gemini-helium.*free tier/);
-  assert.match(brandedModelById('axlion-nemo-3-4').underlyingLabel, /gemini-4-hydrogen.*free tier/);
-  assert.equal(brandForChatModel('gemini-helium'), 'axlion-nemo-3-5');
-  assert.equal(normalizeBrandedModel('helium', undefined), 'axlion-nemo-3-5');
-  assert.equal(normalizeBrandedModel('hydrogen', undefined), 'axlion-nemo-3-4');
-  assert.match(brandedModelById('axlion-nemo').role, /tier above Axlion Spark 3\.1/);
-  assert.match(brandedModelById('axlion-nemo').note, /strongest chat route/);
+  assert.equal(brandedSelectionAction('axlion-astra-1-0').model, 'openai/gpt-oss-20b');
+  assert.equal(brandedSelectionAction('axlion-kobi-1-0').model, 'openai/gpt-oss-120b');
+  // Kobi variants: exact Gemini ids internally, branded in UI.
+  assert.equal(brandedSelectionAction('axlion-kobi-1-2').model, 'gemini-helium');
+  assert.equal(brandedSelectionAction('axlion-kobi-1-1').model, 'gemini-4-hydrogen');
+  assert.match(brandedModelById('axlion-kobi-1-2').underlyingLabel, /gemini-helium.*free tier/);
+  assert.match(brandedModelById('axlion-kobi-1-1').underlyingLabel, /gemini-4-hydrogen.*free tier/);
+  assert.equal(brandForChatModel('gemini-helium'), 'axlion-kobi-1-2');
+  assert.equal(normalizeBrandedModel('helium', undefined), 'axlion-kobi-1-2');
+  assert.equal(normalizeBrandedModel('hydrogen', undefined), 'axlion-kobi-1-1');
+  assert.match(brandedModelById('axlion-kobi-1-0').role, /Research/);
+  assert.match(brandedModelById('axlion-kobi-1-0').note, /evidence first/);
+  assert.match(brandedModelById('axlion-minto-1-0').note, /not in memory/);
+  assert.match(brandedModelById('axlion-winsk-1-0').note, /instant short answers/);
+  // Booted names never render; old ids alias to same engines.
+  assert.ok(!BRANDED_MODELS.some((m) => /Spark|Nemo/.test(m.label + m.role + m.note)));
+  assert.equal(normalizeBrandedModel('axlion-spark-3-1', undefined), 'axlion-astra-1-0');
+  assert.equal(normalizeBrandedModel('axlion-nemo-3-4', undefined), 'axlion-kobi-1-1');
 });
 
 test('create brands open real apps, never fake a chat model', () => {
@@ -120,7 +127,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
   assert.equal(brandedSelectionAction('vexeno-iv').model, undefined);
   // Picker one-liners: label + how it decides + call count, one line.
   assert.equal(brandedOptionLabel(brandedModelById('vexeno-i')),
-    'Vexeno I 1.0 — Decides careful · one Nemo call');
+    'Vexeno I 1.0 — Decides careful · one Kobi call');
   assert.match(brandedOptionLabel(brandedModelById('vexeno-ii')), /verification.*3 calls/);
   assert.match(brandedOptionLabel(brandedModelById('vexeno-iii')), /Ironits debate.*4 calls/);
   assert.match(brandedOptionLabel(brandedModelById('vexeno-iv')), /Full orchestration.*15 calls/);
@@ -129,7 +136,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
     assert.equal(brandedModelById(id).availability, 'ready', id);
     assert.match(brandedModelById(id).afrazStep, /GROQ_API_KEY/, id);
   }
-  assert.match(brandedModelById('vexeno-i').note, /one Axlion Nemo 3\.3 call/);
+  assert.match(brandedModelById('vexeno-i').note, /one Kobi 1\.0 call/);
   assert.match(brandedModelById('vexeno-ii').underlyingLabel, /Qwen3\.8-27B verifies/);
   assert.match(brandedModelById('vexeno-iii').note, /argue their own decision in parallel/);
   assert.match(brandedModelById('vexeno-iv').note, /not a single bigger model/);
@@ -138,7 +145,7 @@ test('Vexeno decides I-IV: careful, verification, debate, orchestration', () => 
   // original brands, not a Vexeno tier sharing the engine.
   assert.equal(normalizeBrandedModel('vexeno-1', undefined), 'vexeno-i');
   assert.equal(normalizeBrandedModel('vexeno4', undefined), 'vexeno-iv');
-  assert.equal(brandForChatModel('openai/gpt-oss-120b'), 'axlion-nemo');
+  assert.equal(brandForChatModel('openai/gpt-oss-120b'), 'axlion-kobi-1-0');
   // Picker shows the tiers in their own group.
   const picker = readFileSync(new URL('../src/ModelPicker.tsx', import.meta.url), 'utf8');
   assert.match(picker, /Vexeno decides/);
@@ -157,11 +164,11 @@ test('every option label is branded-only, no underlying engine names', () => {
 });
 
 test('legacy picker ids alias to the exact-name roster', () => {
-  assert.equal(normalizeBrandedModel('spark', undefined), 'axlion-spark-3-1');
-  assert.equal(normalizeBrandedModel('spark-3-1', undefined), 'axlion-spark-3-1');
-  assert.equal(normalizeBrandedModel('nemo', undefined), 'axlion-nemo');
-  assert.equal(normalizeBrandedModel('gpt', undefined), 'axlion-nemo');
-  assert.equal(normalizeBrandedModel('gravon', undefined), 'axlion-nemo');
+  assert.equal(normalizeBrandedModel('spark', undefined), 'axlion-astra-1-0');
+  assert.equal(normalizeBrandedModel('spark-3-1', undefined), 'axlion-astra-1-0');
+  assert.equal(normalizeBrandedModel('nemo', undefined), 'axlion-kobi-1-0');
+  assert.equal(normalizeBrandedModel('gpt', undefined), 'axlion-kobi-1-0');
+  assert.equal(normalizeBrandedModel('gravon', undefined), 'axlion-kobi-1-0');
   assert.equal(normalizeBrandedModel('dextram', undefined), 'axlion-dextram-3-2');
   assert.equal(normalizeBrandedModel('dextram-3-2', undefined), 'axlion-dextram-3-2');
   assert.equal(normalizeBrandedModel('qwen', undefined), 'axlion-dextram-3-2');
@@ -179,8 +186,8 @@ test('legacy picker ids alias to the exact-name roster', () => {
 });
 
 test('old/garbage prefs fall back to the brand matching the raw model', () => {
-  assert.equal(normalizeBrandedModel(undefined, 'openai/gpt-oss-120b'), 'axlion-nemo');
-  assert.equal(normalizeBrandedModel('nope', 'openai/gpt-oss-20b'), 'axlion-spark-3-1');
+  assert.equal(normalizeBrandedModel(undefined, 'openai/gpt-oss-120b'), 'axlion-kobi-1-0');
+  assert.equal(normalizeBrandedModel('nope', 'openai/gpt-oss-20b'), 'axlion-astra-1-0');
   assert.equal(normalizeBrandedModel('grolo', 'qwen/qwen3.8-27b'), 'grolo-macher-1-0');
   assert.equal(brandForChatModel('qwen/qwen3.8-27b'), 'axlion-dextram-3-2');
   assert.equal(brandForChatModel('unknown/model'), 'axlion-dextram-3-2');
@@ -212,7 +219,8 @@ test('picker is wired in topbar + settings, exact names on app surfaces', () => 
   assert.doesNotMatch(app, /Formian 3D|Animatus2\.1|Chordex|Auricle/);
   const picker = readFileSync(new URL('../src/ModelPicker.tsx', import.meta.url), 'utf8');
   assert.match(picker, /Create \(opens the app\)/);
-  assert.match(picker, /Axlion Spark 3\.1/);
+  assert.match(picker, /Astra 1\.0/);
+  assert.doesNotMatch(app + picker, /Axlion Spark|Axlion Nemo/);
   assert.match(picker, /Grolo Macher 1\.0|Grolo Formian 2\.0/);
   const deeplink = readFileSync(new URL('../src/deeplink.ts', import.meta.url), 'utf8');
   assert.match(deeplink, /minicad: 'Sculptor 1\.5'/);

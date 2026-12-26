@@ -1029,7 +1029,7 @@ export default function Arkons({
         <h2>Make your own Arkon</h2>
         <p className="muted">
           Name it, describe the specialty, and the code model (Coder,
-          Axlion Nemo 3.3) codes that Arkon for you. Preview it, test-run the
+          Kobi 1.0) codes that Arkon for you. Preview it, test-run the
           specialty, save it, done — it joins the team and runs its code in
           team runs.
         </p>

@@ -27,12 +27,12 @@ export const GROQ_MODELS = [
   'openai/gpt-oss-20b',
 ];
 
-// Nemo variants (Afraz 2026-12-19): exact Gemini model ids, free tier.
+// Kobi variants (renamed 2026-12-26): exact Gemini model ids, free tier.
 // Picking one routes Gemini FIRST with that exact id (never the tier
 // map / AXLION_GEMINI_MODEL override); only on failure does the chain
 // fall back, and the reply labels the real provider/model that answered.
-export const GEMINI_NEMO_MODELS = ['gemini-helium', 'gemini-4-hydrogen'];
-export const CHAT_MODELS = [...GROQ_MODELS, ...GEMINI_NEMO_MODELS];
+export const GEMINI_KOBI_MODELS = ['gemini-helium', 'gemini-4-hydrogen'];
+export const CHAT_MODELS = [...GROQ_MODELS, ...GEMINI_KOBI_MODELS];
 
 // Tier = which Groq model was requested; each provider maps it to its
 // closest free model. Env override per provider: AXLION_<ID>_MODEL.
@@ -213,19 +213,26 @@ function errorDetail(data, status) {
 }
 
 /** Normalize a provider message; null when it carries no usable reply. */
+const REASONING_PART = /reasoning|thinking|analysis|chain[_-]?of[_-]?thought/i;
 function usableMessage(data) {
   const message = data?.choices?.[0]?.message;
   if (!message) return null;
   let content = message.content;
   if (Array.isArray(content)) {
-    content = content.map((part) => part?.text ?? '').join('');
+    // Reasoning-typed parts are never user-visible text: drop them,
+    // keep only text/output parts.
+    content = content
+      .filter((part) => !REASONING_PART.test(String(part?.type ?? '')))
+      .map((part) => part?.text ?? '')
+      .join('');
   }
   const hasTools = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
   // Reasoning models can return 200 with empty content. That is not a
   // reply — treating it as success showed Afraz a blank answer and the
   // fallback never fired. Fall through instead.
   if (!hasTools && (typeof content !== 'string' || !content.trim())) return null;
-  return { ...message, content: typeof content === 'string' ? content : '' };
+  const { reasoning, reasoning_content, thinking, analysis, ...rest } = message;
+  return { ...rest, content: typeof content === 'string' ? content : '' };
 }
 
 /**
@@ -293,12 +300,12 @@ export async function runProviderChain({
   // falls through; it never blocks the chain.
   preferredProvider = null,
 } = {}) {
-  const nemoVariant = GEMINI_NEMO_MODELS.includes(requestedModel);
+  const kobiVariant = GEMINI_KOBI_MODELS.includes(requestedModel);
   const usableAll = PROVIDERS.filter((p) => providerUsable(p, env));
-  // Nemo 3.4/3.5: Gemini first (exact id), then the usual chain.
+  // Kobi 1.1/1.2: Gemini first (exact id), then the usual chain.
   const usable = exactModelOnly
-    ? usableAll.filter((p) => p.id === (nemoVariant ? 'gemini' : 'groq'))
-    : nemoVariant
+    ? usableAll.filter((p) => p.id === (kobiVariant ? 'gemini' : 'groq'))
+    : kobiVariant
       ? [...usableAll.filter((p) => p.id === 'gemini'), ...usableAll.filter((p) => p.id !== 'gemini')]
       : preferredProvider
         ? [...usableAll.filter((p) => p.id === preferredProvider),
@@ -321,13 +328,13 @@ export async function runProviderChain({
     // Groq: requested model first, then the rest of the fixed order.
     const models = exactModelOnly
       ? [requestedModel]
-      : nemoVariant && provider.id === 'gemini'
+      : kobiVariant && provider.id === 'gemini'
         ? [requestedModel]
         : provider.id === 'groq' && !cleanEnv(env, 'AXLION_GROQ_MODEL')
-          ? nemoVariant
+          ? kobiVariant
             ? ['openai/gpt-oss-120b', ...GROQ_MODELS.filter((m) => m !== 'openai/gpt-oss-120b')]
             : [requestedModel, ...GROQ_MODELS.filter((m) => m !== requestedModel)]
-          : [modelFor(provider, nemoVariant ? 'openai/gpt-oss-120b' : requestedModel, env)];
+          : [modelFor(provider, kobiVariant ? 'openai/gpt-oss-120b' : requestedModel, env)];
 
     let providerDead = false;
     for (const model of models) {
@@ -430,7 +437,7 @@ export async function runProviderChain({
           model,
           message,
           attempts,
-          fallback: nemoVariant
+          fallback: kobiVariant
             ? !(provider.id === 'gemini' && model === requestedModel)
             : preferredProvider
               ? provider.id !== preferredProvider

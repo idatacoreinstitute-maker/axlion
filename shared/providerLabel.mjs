@@ -3,14 +3,14 @@
 // env names (he pastes those himself) — this guards user-facing text.
 const RAW = /\b(groq|gemini|openrouter|nvidia(?:\s+nim)?|cloudflare(?:\s+workers\s+ai)?|workers\s+ai|kaggle|elevenlabs|hugging\s*face|gpt-oss(?:-\d+b)?|qwen[\w./-]*|llama[\w./-]*|openai|anthropic|claude|cosyvoice\w*)\b/gi;
 const ENV_NAME = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?:_KEY|_TOKEN|_URL|_ID)?\b/g;
-const BRANDED = /^(backup route answered|vexeno\b|dextram\b|nemo\b|n4m\b|ironits\b|grolo\b|vono\b|axlion\b|astraos\b)/i;
+const BRANDED = /^(backup route answered|vexeno\b|dextram\b|kobi\b|astra\b|minto\b|winsk\b|n4m\b|ironits\b|grolo\b|vono\b|axlion\b|astraos\b)/i;
 
 const BRANDED_MODEL_LABELS = {
   'qwen/qwen3.8-27b': 'Axlion Dextram 3.2',
-  'openai/gpt-oss-120b': 'Axlion Nemo 3.3',
-  'openai/gpt-oss-20b': 'Axlion Spark 3.1',
-  'gemini-4-hydrogen': 'Axlion Nemo 3.4',
-  'gemini-helium': 'Axlion Nemo 3.5',
+  'openai/gpt-oss-120b': 'Kobi 1.0',
+  'openai/gpt-oss-20b': 'Astra 1.0',
+  'gemini-4-hydrogen': 'Kobi 1.1',
+  'gemini-helium': 'Kobi 1.2',
 };
 /** Response `model` field: branded label only, never the raw id.
  * Unknown fallback-route models stay honest, not invented brands. */

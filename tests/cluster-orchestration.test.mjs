@@ -197,3 +197,18 @@ test('Ironits (internal cluster view) wires the text bar above the node cards', 
   assert.match(component, /Answered · \$\{result\.actualModel\}/);
   assert.match(styles, /\.cluster-grid \{[^}]*repeat\(5,/);
 });
+
+test('Ironits IV stripping: slot reasoning never reaches final', async () => {
+  const { runClusterOrchestration: run, defaultClusterSlots: slots } =
+    await import('../shared/clusterOrchestration.mjs');
+  const out = await run({
+    task: 'Decide ship day', slots: slots('full'), staggerMs: 0,
+    callSlot: async (slot) => ({ output:
+      `We need to decide.\nThe user is asking.\nLet me weigh options.\nDecision: ship Monday (${slot.lens}).\nWhy: tests.\nRisk: deploy.\nNext: freeze.` }),
+  });
+  assert.doesNotMatch(out.final.text, /We need|user is asking|Let me weigh/);
+  assert.match(out.final.text, /Decision: ship Monday/);
+  for (const r of out.results.filter((x) => x.status === 'done')) {
+    assert.doesNotMatch(r.output, /We need|Let me weigh/);
+  }
+});

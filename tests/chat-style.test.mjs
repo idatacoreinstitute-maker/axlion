@@ -34,7 +34,7 @@ test('main chat temperature is 0.6, obedient and creative', async () => {
   const { CHAT_TEMPERATURE } = await import('../netlify/lib/shared.mjs');
   assert.equal(CHAT_TEMPERATURE, 0.6);
   const chat = await readFile(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
-  assert.match(chat, /temperature: CHAT_TEMPERATURE/);
+  assert.match(chat, /temperature: isWinsk \? 0\.2 : CHAT_TEMPERATURE/); // Winsk speed lane cooler, main chat 0.6
   assert.match(chat, /Obedient and creative: do exactly what the user asked/);
   assert.match(chat, /Inside those instructions, be inventive/);
   const status = await readFile(new URL('../netlify/functions/status.mjs', import.meta.url), 'utf8');

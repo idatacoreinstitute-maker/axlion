@@ -1,8 +1,8 @@
 // Branded Axlion model picker catalog.
 //
 // Exact display names (Afraz correction 2026-12-16):
-//   Chat:    Axlion Spark 3.1, Axlion Nemo 3.3,
-//            Axlion Nemo 3.4, Axlion Nemo 3.5,
+//   Chat:    Astra 1.0, Kobi 1.0/1.1/1.2,
+//            Minto 1.0, Winsk 1.0,
 //            Axlion Dextram 3.2
 //   Names (Afraz 2026-12-19): user-facing labels/roles/notes are
 //            branded names ONLY — no underlying engine names in UI.
@@ -13,7 +13,7 @@
 //            (images), Grolo Vono 0.2 (voice), Animatus 2.1 (animation)
 //   Invented: Sonaris 0.1 (music), Audion 1.0 (hearing), Sculptor 1.5
 //            (MiniCAD), Mendex 1.0 (Self-Heal), Veyra 1.0 (Alta)
-//   Versions: Afraz-chosen Spark 3.1 / Dextram 3.2 / Formian 2.0 /
+//   Versions: Afraz-chosen Dextram 3.2 / Formian 2.0 /
 //            Animatus 2.1 kept exactly; the rest invented 2026-12-17
 //            (0.1 = unavailable/pre-release, honest). Every entry
 //            carries a `version` field; ids unchanged for stored prefs.
@@ -44,52 +44,70 @@
 
 export const BRANDED_MODELS = [
   {
-    id: 'axlion-spark-3-1',
-    label: 'Axlion Spark 3.1', version: '3.1',
-    kind: 'chat',
+    id: 'axlion-astra-1-0',
+    label: 'Astra 1.0', version: '1.0', kind: 'chat',
     role: 'Everyday chat',
     underlying: 'openai/gpt-oss-20b',
     underlyingLabel: 'GPT-OSS-20B via Groq',
-    route: 'comms',
-    availability: 'ready',
+    route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Axlion Spark 3.1 is the everyday chat model for fast daily chat with tools.',
+    note: 'Astra 1.0 is everyday chat: fast daily conversation with tools.',
+    instruction: 'You are Astra 1.0 in Axlion, the everyday chat model. Be warm, direct and useful. Answer first, keep it natural, use tools when they help.',
   },
   {
-    id: 'axlion-nemo',
-    label: 'Axlion Nemo 3.3', version: '3.3',
-    kind: 'chat',
-    role: 'Strongest chat · tier above Axlion Spark 3.1',
+    id: 'axlion-kobi-1-0',
+    label: 'Kobi 1.0', version: '1.0', kind: 'chat',
+    role: 'Research',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B via Groq',
-    route: 'comms',
-    availability: 'ready',
+    route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Axlion Nemo 3.3 is one tier above Axlion Spark 3.1, the strongest chat route in Axlion for heavier reasoning. Axlion Dextram 3.2 stays the coder.',
+    note: 'Kobi 1.0 is research: heavier questions, evidence first, known vs unknown separated. Dextram stays the coder.',
+    instruction: 'You are Kobi 1.0 in Axlion, the research model. Dig deep, separate known facts from unknowns, never invent sources or citations; cite only tool results you actually received. Structure: answer, evidence, unknowns.',
   },
   {
-    id: 'axlion-nemo-3-4',
-    label: 'Axlion Nemo 3.4', version: '3.4',
-    kind: 'chat',
-    role: 'Strong chat · tier above Spark',
+    id: 'axlion-kobi-1-1',
+    label: 'Kobi 1.1', version: '1.1', kind: 'chat',
+    role: 'Research · deep variant',
     underlying: 'gemini-4-hydrogen',
     underlyingLabel: 'Gemini 4 Hydrogen (gemini-4-hydrogen) via Gemini API, free tier',
-    route: 'comms',
-    availability: 'ready',
+    route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GEMINI_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Axlion Nemo 3.4 is a strong Nemo variant for heavier reasoning and chat with tools, one tier above Spark, free tier. If it is unavailable the backup route answers instead and the reply says so.',
+    note: 'Kobi 1.1 is a deep research variant with tools, free tier. If it is unavailable the backup route answers instead and the reply says so.',
+    instruction: 'You are Kobi 1.1 in Axlion, a deep research variant. Dig deep, separate known facts from unknowns, never invent sources or citations; cite only tool results you actually received.',
   },
   {
-    id: 'axlion-nemo-3-5',
-    label: 'Axlion Nemo 3.5', version: '3.5',
-    kind: 'chat',
-    role: 'Strong chat · tier above Spark',
+    id: 'axlion-kobi-1-2',
+    label: 'Kobi 1.2', version: '1.2', kind: 'chat',
+    role: 'Research · fast variant',
     underlying: 'gemini-helium',
     underlyingLabel: 'Gemini Helium (gemini-helium) via Gemini API, free tier',
-    route: 'comms',
-    availability: 'ready',
+    route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GEMINI_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Axlion Nemo 3.5 is a strong Nemo variant for heavier reasoning and chat with tools, one tier above Spark, free tier. If it is unavailable the backup route answers instead and the reply says so.',
+    note: 'Kobi 1.2 is a fast research variant with tools, free tier. If it is unavailable the backup route answers instead and the reply says so.',
+    instruction: 'You are Kobi 1.2 in Axlion, a fast research variant. Answer with evidence first, separate known from unknown, never invent sources or citations.',
+  },
+  {
+    id: 'axlion-minto-1-0',
+    label: 'Minto 1.0', version: '1.0', kind: 'chat',
+    role: 'Memory · personal context',
+    underlying: 'openai/gpt-oss-120b',
+    underlyingLabel: 'GPT-OSS-120B via Groq',
+    route: 'comms', availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Minto 1.0 is memory and personal context: it works from this conversation and saved Axlion context, recalls preferences and prior decisions, and says plainly when something is not in memory instead of inventing it.',
+    instruction: 'You are Minto 1.0 in Axlion, the memory and personal-context model. Use only this conversation and provided Axlion context as memory. Recall preferences, prior decisions and open threads when present; when something is not in the provided context, say it is not in memory here instead of inventing it. Never claim memories you were not given.',
+  },
+  {
+    id: 'axlion-winsk-1-0',
+    label: 'Winsk 1.0', version: '1.0', kind: 'chat',
+    role: 'Speed · instant short answers',
+    underlying: 'openai/gpt-oss-20b',
+    underlyingLabel: 'GPT-OSS-20B via Groq',
+    route: 'comms', availability: 'ready',
+    afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
+    note: 'Winsk 1.0 is the speed lane: instant short answers, no deep think, no tools. Pick Astra or Kobi when depth matters.',
+    instruction: 'You are Winsk 1.0 in Axlion, the speed lane. Instant short answers only: at most 3 short sentences, answer first, no preamble, no reasoning narration, no lists unless asked.',
   },
   {
     id: 'axlion-dextram-3-2',
@@ -228,39 +246,39 @@ export const BRANDED_MODELS = [
     label: 'Vexeno I 1.0', version: '1.0',
     kind: 'chat',
     role: 'Decides · careful',
-    oneLiner: 'Decides careful · one Nemo call',
+    oneLiner: 'Decides careful · one Kobi call',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B via Groq, careful decision prompt',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno I 1.0 decides careful: one Axlion Nemo 3.3 call with a careful decision prompt (options, main risk, one decision, next action). Decision only, no Axlion tools.',
+    note: 'Vexeno I 1.0 decides careful: one Kobi 1.0 call with a careful decision prompt (options, main risk, one decision, next action). Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-ii',
     label: 'Vexeno II 1.0', version: '1.0',
     kind: 'chat',
     role: 'Decides · verification',
-    oneLiner: 'Decides + verification · Nemo → Dextram checks → Nemo final (3 calls)',
+    oneLiner: 'Decides + verification · Kobi → Dextram checks → Kobi final (3 calls)',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B decides, Qwen3.8-27B verifies, GPT-OSS-120B finals, via Groq',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno II 1.0 decides with verification: Axlion Nemo 3.3 drafts the decision, Axlion Dextram 3.2 checks it for wrong facts, missed options and risks, then Nemo gives the corrected final. 3 real calls. Decision only, no Axlion tools.',
+    note: 'Vexeno II 1.0 decides with verification: Kobi 1.0 drafts the decision, Axlion Dextram 3.2 checks it for wrong facts, missed options and risks, then Kobi gives the corrected final. 3 real calls. Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-iii',
     label: 'Vexeno III 1.0', version: '1.0',
     kind: 'chat',
     role: 'Decides · Ironits debate',
-    oneLiner: 'Ironits debate · Nemo vs Dextram vs Spark, Nemo judges (4 calls)',
+    oneLiner: 'Ironits debate · Kobi vs Dextram vs Astra, Kobi judges (4 calls)',
     underlying: 'openai/gpt-oss-120b',
     underlyingLabel: 'GPT-OSS-120B + Qwen3.8-27B + GPT-OSS-20B debate, GPT-OSS-120B judges, via Groq',
     route: 'comms',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno III 1.0 is an Ironits debate: Axlion Nemo 3.3, Axlion Dextram 3.2 and Axlion Spark 3.1 each argue their own decision in parallel, then Nemo judges one winner. 4 real calls. Decision only, no Axlion tools.',
+    note: 'Vexeno III 1.0 is an Ironits debate: Kobi 1.0, Axlion Dextram 3.2 and Astra 1.0 each argue their own decision in parallel, then Kobi judges one winner. 4 real calls. Decision only, no Axlion tools.',
   },
   {
     id: 'vexeno-iv',
@@ -273,7 +291,7 @@ export const BRANDED_MODELS = [
     route: 'cluster',
     availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Vexeno IV 1.0 is full orchestration: picking it opens Ironits with every slot on (Full preset, 3 rows × 5 slots = 15 real calls reusing the Dextram/Nemo/Spark engines). It is not a single bigger model, and 15 calls can hit free-tier rate limits.',
+    note: 'Vexeno IV 1.0 is full orchestration: picking it opens Ironits with every slot on (Full preset, 3 rows × 5 slots = 15 real calls reusing the Dextram/Kobi/Astra engines). It is not a single bigger model, and 15 calls can hit free-tier rate limits.',
   },
   {
     id: 'dextram-forge', label: 'Dextram Forge 3.2', version: '3.2', kind: 'chat',
@@ -293,11 +311,11 @@ export const BRANDED_MODELS = [
   },
   {
     id: 'dextram-deep', label: 'Dextram Deep 3.2', version: '3.2', kind: 'chat',
-    role: 'Codes · Ironits review', oneLiner: 'Ironits coding · Dextram → Nemo review → Dextram patch + gate (4 calls)',
+    role: 'Codes · Ironits review', oneLiner: 'Ironits coding · Dextram → Kobi review → Dextram patch + gate (4 calls)',
     underlying: 'qwen/qwen3.8-27b', underlyingLabel: 'Qwen3.8-27B drafts/patches, GPT-OSS-120B reviews, via Groq',
     route: 'comms', availability: 'ready',
     afrazStep: 'If missing: Afraz pastes GROQ_API_KEY in Vercel Production env, then redeploy.',
-    note: 'Dextram Deep 3.2 is Ironits coding: Dextram drafts, Axlion Nemo 3.3 reviews architecture, Dextram patches and gates. 4 calls.',
+    note: 'Dextram Deep 3.2 is Ironits coding: Dextram drafts, Kobi 1.0 reviews architecture, Dextram patches and gates. 4 calls.',
   },
 ];
 
@@ -305,19 +323,27 @@ export const BRANDED_MODEL_IDS = BRANDED_MODELS.map((m) => m.id);
 
 /** Earlier picker ids stored in prefs, mapped to the exact-name
  * roster so an old selection lands on the same real engine:
- * Spark/Spark3.1 -> Axlion Spark 3.1, Nemo/GPT/Gravon -> Axlion Nemo,
+ * Old Spark ids -> Astra 1.0, old Nemo/GPT/Gravon -> Kobi 1.0,
  * Dextram/Dextram3.2/Qwen -> Axlion Dextram 3.2, Grolo/Formian/
  * Formian2 -> Grolo Formian 2.0 (video, not MiniCAD), Stillmin ->
  * Grolo Stillmin, Vono -> Grolo Vono, Auricle -> Audion. Chordex
  * (old orchestra label, retired) -> Axlion Dextram 3.2 default. */
 export const LEGACY_BRANDED_MODEL_IDS = {
-  spark: 'axlion-spark-3-1',
-  'spark-3-1': 'axlion-spark-3-1',
-  helium: 'axlion-nemo-3-5', 'spark-helium': 'axlion-nemo-3-5', 'nemo-helium': 'axlion-nemo-3-5',
-  hydrogen: 'axlion-nemo-3-4', 'spark-hydrogen': 'axlion-nemo-3-4', 'nemo-hydrogen': 'axlion-nemo-3-4',
-  nemo: 'axlion-nemo',
-  gpt: 'axlion-nemo',
-  gravon: 'axlion-nemo',
+  // Booted 2026-12-26: Spark -> Astra, Nemo -> Kobi (same engines,
+  // old stored prefs/chats land on the renamed brand, never break).
+  'axlion-spark-3-1': 'axlion-astra-1-0',
+  spark: 'axlion-astra-1-0',
+  'spark-3-1': 'axlion-astra-1-0',
+  'axlion-nemo': 'axlion-kobi-1-0',
+  'axlion-nemo-3-4': 'axlion-kobi-1-1',
+  'axlion-nemo-3-5': 'axlion-kobi-1-2',
+  helium: 'axlion-kobi-1-2', 'spark-helium': 'axlion-kobi-1-2', 'nemo-helium': 'axlion-kobi-1-2',
+  hydrogen: 'axlion-kobi-1-1', 'spark-hydrogen': 'axlion-kobi-1-1', 'nemo-hydrogen': 'axlion-kobi-1-1',
+  nemo: 'axlion-kobi-1-0',
+  gpt: 'axlion-kobi-1-0',
+  gravon: 'axlion-kobi-1-0',
+  astra: 'axlion-astra-1-0', kobi: 'axlion-kobi-1-0',
+  minto: 'axlion-minto-1-0', winsk: 'axlion-winsk-1-0',
   dextram: 'axlion-dextram-3-2',
   'dextram-3-2': 'axlion-dextram-3-2',
   qwen: 'axlion-dextram-3-2',

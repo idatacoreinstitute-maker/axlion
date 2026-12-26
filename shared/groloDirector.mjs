@@ -3,12 +3,12 @@
 //
 // Length is unlimited if Grolo has a brain that summarizes what was
 // made and reminds the video engine what comes next. The engine is
-// the camera (Grolo Cloud, 4-12s/clip, 720p); the director is Nemo.
+// the camera (Grolo Cloud, 4-12s/clip, 720p); the director is Kobi.
 // Neither works alone for long-form.
 //
 // Roles (branded names only — underlying provider names never appear
 // in this shared module or any string it produces):
-//   Director brain: Nemo — story bible, scene plan, continuity ledger.
+//   Director brain: Kobi — story bible, scene plan, continuity ledger.
 //   Camera: Grolo Cloud $0 trial lane (hard-stops, never bills, when
 //     the trial ends; no paid fallback on that lane).
 //   Stills/refs: Stillmin — character sheets, location plates,
@@ -27,7 +27,7 @@ import { cleanGroloDialogue, GROLO_MAX_PROMPT_CHARS } from './groloValidation.mj
 
 export const GROLO_DIRECTOR_LABEL = 'Grolo Director';
 export const DIRECTOR_ROLES = Object.freeze({
-  director: 'Nemo',
+  director: 'Kobi',
   camera: 'Grolo Cloud',
   stills: 'Stillmin',
   voice: 'Vono',

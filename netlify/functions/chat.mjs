@@ -9,6 +9,7 @@ import { runProviderChain, CHAT_MODELS } from '../lib/providers.mjs';
 import { ANIMATUS_DETAIL_RULES, ANIMATUS_MAX_TOKENS, ANIMATUS_SYSTEM_PROMPT, ANIMATUS_TEMPERATURE } from '../../shared/animatusPrompt.mjs';
 import { runVexeno, stripReasoningLeak, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
+import { brandedModelById } from '../../shared/modelPicker.mjs';
 import { brandedModelLabel, sanitizeProviderLabel, sanitizeProviderText, sanitizeSteps } from '../../shared/providerLabel.mjs';
 const cleanAttempts=(a)=>(Array.isArray(a)?a.map((x)=>sanitizeProviderText(x)):[]);
 import { AnswerCache, cacheableQuestion, compactHistory, maxTokensFor, reasoningEffortFor, routeModel } from '../../shared/tokenSaver.mjs';
@@ -849,7 +850,7 @@ async function handleVexeno(event, body) {
           buildBody: (providerModel) => ({
             model: providerModel,
             messages: [
-              { role: 'system', content: 'You are Vexeno in Axlion, a decision tier. Plain text, answer first, no markdown emphasis, no parenthetical asides. Output only the final decision: never output thinking, reasoning, analysis, chain-of-thought, or think blocks. Never invent facts, page contents or tool results; say what is unknown.' },
+              { role: 'system', content: 'You are Vexeno in Axlion, a decision tier. Plain text, answer first, no markdown emphasis, no parenthetical asides. Output only the exact required final format from the prompt: never output thinking, reasoning, analysis, chain-of-thought, or think blocks, and never explain your reasoning in plain prose. Never invent facts, page contents or tool results; say what is unknown.' },
               { role: 'user', content: prompt },
             ],
             // Thinking headroom: 900 was spent thinking (n4m bug shape).
@@ -924,7 +925,7 @@ export async function handler(event) {
   if (!body) return json(400, { error: 'Request body must be valid JSON.' });
 
   const model = body.model || GROQ_MODELS[0];
-  // Nemo 3.4/3.5 (Gemini ids) are main-chat variants only;
+  // Kobi 1.1/1.2 (Gemini ids) are main-chat variants only;
   // Arkons/Vexeno/Dextram keep the fixed Groq order. n4m sends no
   // model: its one brain is pinned server-side, client model ignored.
   const allowedModels = (body.mode === undefined || body.mode === 'chat') ? CHAT_MODELS : GROQ_MODELS;
@@ -977,8 +978,16 @@ error: `Unknown model. Pick a branded Axlion chat model in the picker.`,
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
   const compacted = compactHistory(messages, { keepLast: 12 });
   const routedModel = routeModel({ requestedModel: model, text: lastUser, autoRoute: body.autoRoute === true });
-  const systemPrompt = buildSystemPrompt(recentText);
-  const tools = selectTools(recentText);
+  // Branded persona (Astra/Kobi/Minto/Winsk/Dextram): only when the
+  // picked brand's engine matches the requested model, so a stale or
+  // forged brand id cannot relabel another engine.
+  const brand = brandedModelById(body.brandedModel);
+  const brandInstruction = brand?.kind === 'chat' && brand.underlying === model
+    ? brand.instruction : null;
+  const isWinsk = brand?.id === 'axlion-winsk-1-0' && Boolean(brandInstruction);
+  const systemPrompt = buildSystemPrompt(recentText)
+    + (brandInstruction ? `\n\n${brandInstruction}` : '');
+  const tools = isWinsk ? [] : selectTools(recentText);
   if (cacheableQuestion(lastUser, messages)) {
     const hit = answerCache.get(routedModel, lastUser);
     if (hit) {
@@ -1000,9 +1009,9 @@ error: `Unknown model. Pick a branded Axlion chat model in the picker.`,
           model: providerModel,
           messages: [{ role: 'system', content: systemPrompt }, ...compacted.messages],
           ...(withTools ? { tools, tool_choice: 'auto' } : {}),
-          max_tokens: maxTokensFor({ model: routedModel, text: lastUser }),
+          max_tokens: isWinsk ? 350 : maxTokensFor({ model: routedModel, text: lastUser }),
           ...(effort ? { reasoning_effort: effort } : {}),
-          temperature: CHAT_TEMPERATURE,
+          temperature: isWinsk ? 0.2 : CHAT_TEMPERATURE,
         };
       },
     });

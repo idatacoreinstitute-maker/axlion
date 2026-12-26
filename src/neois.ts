@@ -26,8 +26,8 @@ export type NeoiModel =
 
 export const NEOI_MODEL_OPTIONS: { value: NeoiModel; label: string }[] = [
   { value: 'qwen/qwen3.8-27b', label: 'Axlion Dextram 3.2' },
-  { value: 'openai/gpt-oss-120b', label: 'Axlion Nemo 3.3' },
-  { value: 'openai/gpt-oss-20b', label: 'Axlion Spark 3.1' },
+  { value: 'openai/gpt-oss-120b', label: 'Kobi 1.0' },
+  { value: 'openai/gpt-oss-20b', label: 'Astra 1.0' },
   { value: 'animatus', label: 'Animatus (specialist)' },
   { value: 'grolo', label: 'Grolo (specialist)' },
 ];

@@ -27,7 +27,7 @@ import type {
 // validateDirectorBatchConfirm — real generation still needs
 // Afraz's explicit tap in a future wired-up lane, and Grolo Macher
 // stays explicit-tap only, never a silent fallback.
-// Branded names only: Nemo directs, Grolo Cloud is the camera,
+// Branded names only: Kobi directs, Grolo Cloud is the camera,
 // Stillmin holds character refs, Vono voices dialogue.
 
 // One shared status language for the whole sidebar.

@@ -36,8 +36,8 @@ test('sanitizeSteps drops raw model/provider fields', () => {
 
 test('brandedModelLabel maps known ids, unknown stays honest backup', () => {
   assert.equal(brandedModelLabel('qwen/qwen3.8-27b'), 'Axlion Dextram 3.2');
-  assert.equal(brandedModelLabel('openai/gpt-oss-120b'), 'Axlion Nemo 3.3');
-  assert.equal(brandedModelLabel('gemini-helium'), 'Axlion Nemo 3.5');
+  assert.equal(brandedModelLabel('openai/gpt-oss-120b'), 'Kobi 1.0');
+  assert.equal(brandedModelLabel('gemini-helium'), 'Kobi 1.2');
   assert.equal(brandedModelLabel('some/fallback-model'), 'Axlion backup route');
   assert.equal(brandedModelLabel(undefined), 'Axlion backup route');
 });

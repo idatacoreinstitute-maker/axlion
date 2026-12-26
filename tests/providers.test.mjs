@@ -404,3 +404,27 @@ test('nvidia 403 names key fix, 429 names trial rate limit, nvapi sanitized', as
     /NVIDIA NIM trial rate limit \(~40 RPM\) hit/,
   );
 });
+
+test('reasoning parts dropped, only final text survives usableMessage', async () => {
+  const fetchImpl = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ choices: [{ message: {
+      role: 'assistant',
+      reasoning: 'secret chain',
+      reasoning_content: 'more secret',
+      content: [
+        { type: 'reasoning', text: 'We need to decide secretly. ' },
+        { type: 'thinking', text: 'hidden. ' },
+        { type: 'text', text: 'Decision: ship.' },
+        { type: 'output_text', text: ' Next: freeze.' },
+      ],
+    } }] }),
+  });
+  const out = await runProviderChain({
+    env: { GROQ_API_KEY: 'x' }, fetchImpl,
+    requestedModel: 'openai/gpt-oss-120b', buildBody: body,
+  });
+  assert.equal(out.message.content, 'Decision: ship. Next: freeze.');
+  assert.equal(out.message.reasoning, undefined);
+  assert.equal(out.message.reasoning_content, undefined);
+});

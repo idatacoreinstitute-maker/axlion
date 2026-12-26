@@ -11,6 +11,7 @@ export interface BrandedModel {
   availability: 'ready' | 'unavailable';
   afrazStep: string;
   note: string;
+  instruction?: string;
 }
 export const BRANDED_MODELS: BrandedModel[];
 export const BRANDED_MODEL_IDS: string[];

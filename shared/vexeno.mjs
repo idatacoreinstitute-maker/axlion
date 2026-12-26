@@ -24,7 +24,7 @@ export const VEXENO_TIERS = [
     id: 'vexeno-i',
     label: 'Vexeno I',
     strategy: 'careful',
-    oneLiner: 'Decides careful · one Nemo call',
+    oneLiner: 'Decides careful · one Kobi call',
     calls: 1,
     steps: [
       { key: 'decide', label: 'Decide (careful)', model: VEXENO_MODELS.careful },
@@ -34,7 +34,7 @@ export const VEXENO_TIERS = [
     id: 'vexeno-ii',
     label: 'Vexeno II',
     strategy: 'verification',
-    oneLiner: 'Decides + verification · Nemo → Dextram checks → Nemo final (3 calls)',
+    oneLiner: 'Decides + verification · Kobi → Dextram checks → Kobi final (3 calls)',
     calls: 3,
     steps: [
       { key: 'decide', label: 'Decide', model: VEXENO_MODELS.careful },
@@ -46,13 +46,13 @@ export const VEXENO_TIERS = [
     id: 'vexeno-iii',
     label: 'Vexeno III',
     strategy: 'debate',
-    oneLiner: 'Ironits debate · Nemo vs Dextram vs Spark, Nemo judges (4 calls)',
+    oneLiner: 'Ironits debate · Kobi vs Dextram vs Astra, Kobi judges (4 calls)',
     calls: 4,
     steps: [
-      { key: 'argue-120b', label: 'Argue · Nemo', model: VEXENO_MODELS.careful, parallel: 'debate' },
+      { key: 'argue-120b', label: 'Argue · Kobi', model: VEXENO_MODELS.careful, parallel: 'debate' },
       { key: 'argue-qwen', label: 'Argue · Dextram', model: VEXENO_MODELS.verifier, parallel: 'debate' },
-      { key: 'argue-20b', label: 'Argue · Spark', model: VEXENO_MODELS.fast, parallel: 'debate' },
-      { key: 'judge', label: 'Judge · Nemo', model: VEXENO_MODELS.careful },
+      { key: 'argue-20b', label: 'Argue · Astra', model: VEXENO_MODELS.fast, parallel: 'debate' },
+      { key: 'judge', label: 'Judge · Kobi', model: VEXENO_MODELS.careful },
     ],
   },
   {
@@ -69,29 +69,88 @@ export function vexenoTier(id) {
   return VEXENO_TIERS.find((t) => t.id === id) ?? null;
 }
 
-/** Strip leaked model thinking from a step reply (GPT-OSS/Qwen style
- * reasoning inlined into content by some providers): harmony analysis
- * channel, <think>/<thinking>/<reasoning>/<analysis> blocks (closed or
- * unclosed), and a leading Thinking:/Reasoning: section that ends at a
- * Final/Decision/Answer label. Only the final decision survives; a
- * reply that is all thinking becomes empty and fails honestly. */
-export function stripReasoningLeak(text) {
+/** Exact final formats. Decision steps must land all four labels;
+ * the verifier must land Verdict/Fixes. Anything before the first
+ * required label is preamble/reasoning and is discarded. */
+export const VEXENO_DECISION_LABELS = ['Decision', 'Why', 'Risk', 'Next'];
+export const VEXENO_VERIFY_LABELS = ['Verdict', 'Fixes'];
+
+const META_LINE = /^\s*(?:we need to\b|the user (?:is|wants|asks|asked|needs)\b|let me (?:think|weigh|consider|analyze|analyse|decide)\b|i need to (?:decide|think|weigh|consider|analyze|analyse)\b|first,?\s+(?:i|we) (?:need|should|must)\b|considering (?:the|each|all) options?\b|weighing (?:the|each|all) options?\b|my reasoning\b|reasoning\s*:|thinking\s*:|analysis\s*:|chain of thought\s*:|step \d+\s*[:.]\s*(?:i|we)\b)/i;
+
+function stripTaggedThinking(text) {
   let out = String(text ?? '');
-  // Harmony format: keep only the final channel, drop analysis.
   const finalChannel = out.split(/<\|channel\|>\s*final\s*(?:<\|message\|>)?/i);
   if (finalChannel.length > 1) out = finalChannel[finalChannel.length - 1];
-  out = out
+  return out
     .replace(/<\|channel\|>\s*analysis[\s\S]*?(?=<\|channel\|>|<\|start\|>|$)/gi, '')
     .replace(/<\|(?:start|end|message|channel|return)\|>/gi, '')
     .replace(/<(think|thinking|reasoning|analysis|reflection)>[\s\S]*?<\/\1>/gi, '')
-    // Unclosed thinking block: everything from the opener is thinking.
-    .replace(/<(?:think|thinking|reasoning|analysis|reflection)>[\s\S]*$/i, '')
-    // Leading labelled thinking section ending at a final label.
+    .replace(/<(?:think|thinking|reasoning|analysis|reflection)>[\s\S]*$/i, '');
+}
+
+function stripMetaNarration(text) {
+  const kept = [];
+  for (const para of String(text ?? '').split(/\n{2,}/)) {
+    const lines = para.split('\n').filter((line) => !META_LINE.test(line));
+    const joined = lines.join('\n').trim();
+    if (joined) kept.push(joined);
+  }
+  return kept.join('\n\n').trim();
+}
+
+/** Extract from the first required label, discarding any preamble
+ * (plain-prose reasoning included). Null when no label is present. */
+export function extractVexenoFinal(text, labels = VEXENO_DECISION_LABELS) {
+  const clean = stripTaggedThinking(text);
+  const first = labels[0];
+  const re = new RegExp(`(?:^|\\n)\\s*(?:final\\s+)?${first}\\s*:`, 'i');
+  const m = clean.match(re);
+  if (!m) return null;
+  const start = clean.indexOf(m[0]) + (m[0].startsWith('\n') ? 1 : 0);
+  let out = clean.slice(start).trim();
+  // Normalize "Final decision:" to "Decision:".
+  out = out.replace(/^final\s+decision\s*:/i, 'Decision:');
+  out = stripMetaNarration(out);
+  return out || null;
+}
+
+export function vexenoLabelsForStep(stepKey) {
+  return stepKey === 'verify' ? VEXENO_VERIFY_LABELS : VEXENO_DECISION_LABELS;
+}
+
+/** True only when every required label is present, in order, with
+ * non-empty content. Reasoning narration alone never passes. */
+export function vexenoFormatOk(text, stepKey) {
+  const labels = vexenoLabelsForStep(stepKey);
+  const extracted = extractVexenoFinal(text, labels);
+  if (!extracted) return false;
+  let pos = -1;
+  for (const label of labels) {
+    const re = new RegExp(`(?:^|\\n)\\s*${label}\\s*:\\s*(\\S[\\s\\S]*?)(?=\\n\\s*(?:${labels.join('|')})\\s*:|$)`, 'i');
+    const m = extracted.match(re);
+    if (!m || !m[1].trim()) return false;
+    const idx = extracted.indexOf(m[0]);
+    if (idx < pos) return false;
+    pos = idx;
+  }
+  return true;
+}
+
+/** Strip leaked model thinking from a step reply: tagged thinking,
+ * harmony analysis, plain-prose meta-narration ("We need to decide…",
+ * "The user is asking…", "Let me weigh…"), and any preamble before a
+ * Decision:/Verdict: final format. A reply that is all reasoning
+ * becomes empty and fails honestly. */
+export function stripReasoningLeak(text) {
+  const extracted = extractVexenoFinal(text, VEXENO_DECISION_LABELS)
+    ?? extractVexenoFinal(text, VEXENO_VERIFY_LABELS);
+  if (extracted) return extracted;
+  let out = stripTaggedThinking(text)
     .replace(
       /^\s*(?:thinking|reasoning|analysis|chain of thought)\s*:[\s\S]*?\n\s*(?:final answer|final decision|decision|answer)\s*:\s*/i,
       '',
     );
-  return out.trim();
+  return stripMetaNarration(out);
 }
 
 function trimText(text, maxChars) {
@@ -120,15 +179,22 @@ export function vexenoQuestion(messages) {
   );
 }
 
+const DECISION_FORMAT =
+  'Reply in EXACTLY this format and nothing else, no preamble, no reasoning narration:\n' +
+  'Decision: <one clear decision>\nWhy: <strongest reasons>\nRisk: <main risk>\nNext: <next action>';
+const VERIFY_FORMAT =
+  'Reply in EXACTLY this format and nothing else, no preamble, no reasoning narration:\n' +
+  'Verdict: <sound / fix needed>\nFixes: <exact fixes, or none>\nUnverifiable: <anything unverifiable, or none>';
+
 const STEP_JOBS = {
   decide:
-    'Decide carefully. Weigh the real options, name the main risk, then give one clear decision and the next action. If a fact is unknown, say so instead of inventing it.',
+    'Decide carefully and commit to one option. If a fact is unknown, say so in Risk instead of inventing it.\n' + DECISION_FORMAT,
   verify:
-    'You are the verifier. Check the draft decision below for wrong facts, missed options, hidden risks and logic gaps. Reply with: verdict (sound / fix needed), the exact fixes, and anything unverifiable. Do not rewrite the whole answer.',
+    'You are the verifier. Check the draft decision below for wrong facts, missed options, hidden risks and logic gaps. Do not rewrite the whole answer.\n' + VERIFY_FORMAT,
   final:
-    'Give the final decision now. Use the draft and the verification below: keep what survived checking, apply the fixes, drop what was wrong. One decision, main risk, next action. Do not mention drafts or verification.',
+    'Give the final decision now. Use the draft and the verification below: keep what survived checking, apply the fixes, drop what was wrong. Do not mention drafts or verification.\n' + DECISION_FORMAT,
   judge:
-    'You are the judge. Three models argued positions below. Pick the strongest decision, steal any better point from the losers, name the main risk and the next action. One decision only. Do not mention the debate unless a position failed.',
+    'You are the judge. Three positions were argued below. Pick the strongest decision, steal any better point from the losers. One decision only. Do not mention the debate unless a position failed.\n' + DECISION_FORMAT,
 };
 
 export function vexenoStepPrompt(tierId, step, question, prior = []) {
@@ -146,7 +212,7 @@ export function vexenoStepPrompt(tierId, step, question, prior = []) {
     }
   }
   const job = step.key.startsWith('argue-')
-    ? 'Argue your own best decision for this question. Commit to one option, give your strongest reasons, name the biggest risk of your own pick and what would change your mind. Be concrete, no hedging list of every option.'
+    ? 'Argue your own best decision for this question. Commit to one option, be concrete, no hedging list of every option.\n' + DECISION_FORMAT
     : STEP_JOBS[step.key] ?? STEP_JOBS.decide;
   lines.push('', job);
   return lines.join('\n');
@@ -173,27 +239,40 @@ export async function runVexeno({ tierId, question, callStep } = {}) {
   const trace = [];
   let callsMade = 0;
   const runStep = async (step, prior) => {
-    callsMade += 1;
-    try {
-      const out = await callStep(step, vexenoStepPrompt(tierId, step, cleanQuestion, prior));
-      const output = trimText(stripReasoningLeak(out?.output), VEXENO_CAPS.output);
-      if (!output) throw new Error('empty reply');
-      const done = {
-        key: step.key, label: step.label, requestedModel: step.model,
-        actualModel: out.actualModel ?? step.model,
-        providerLabel: out.providerLabel ?? '', status: 'done', output,
-      };
-      trace.push(done);
-      return done;
-    } catch (err) {
-      const failed = {
-        key: step.key, label: step.label, requestedModel: step.model,
-        actualModel: '', providerLabel: '', status: 'error',
-        error: sanitizeProviderText(err?.message ?? err), output: '',
-      };
-      trace.push(failed);
-      return failed;
+    const basePrompt = vexenoStepPrompt(tierId, step, cleanQuestion, prior);
+    let lastError = '';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      callsMade += 1;
+      try {
+        const prompt = attempt === 0 ? basePrompt
+          : basePrompt + '\n\nCORRECTION: your previous reply explained reasoning or missed the required format, so it was discarded. Reply ONLY in the exact required format above. No preamble, no reasoning narration.';
+        const out = await callStep(step, prompt);
+        const labels = vexenoLabelsForStep(step.key);
+        const extracted = extractVexenoFinal(out?.output, labels);
+        const output = trimText(extracted ?? stripReasoningLeak(out?.output), VEXENO_CAPS.output);
+        if (!output || !vexenoFormatOk(output, step.key)) {
+          lastError = 'reasoning-only reply (no proper final format)';
+          continue; // one corrective retry, then honest failure
+        }
+        const done = {
+          key: step.key, label: step.label, requestedModel: step.model,
+          actualModel: out.actualModel ?? step.model,
+          providerLabel: out.providerLabel ?? '', status: 'done', output,
+        };
+        trace.push(done);
+        return done;
+      } catch (err) {
+        lastError = sanitizeProviderText(err?.message ?? err);
+        break; // provider errors are not format retries
+      }
     }
+    const failed = {
+      key: step.key, label: step.label, requestedModel: step.model,
+      actualModel: '', providerLabel: '', status: 'error',
+      error: lastError || 'empty reply', output: '',
+    };
+    trace.push(failed);
+    return failed;
   };
 
   let text = '';
@@ -208,7 +287,7 @@ export async function runVexeno({ tierId, question, callStep } = {}) {
     const verify = await runStep(tier.steps[1], [draft]);
     if (verify.status !== 'done') {
       text = draft.output;
-      degraded = `Verification step failed (${verify.error}); showing the unverified 120B decision.`;
+      degraded = `Verification step failed (${verify.error}); showing the unverified draft decision.`;
     } else {
       const final = await runStep(tier.steps[2], [draft, verify]);
       if (final.status === 'done') text = final.output;

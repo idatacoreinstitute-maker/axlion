@@ -274,7 +274,7 @@ test('branded names only: no underlying provider name in module or output', () =
   const source = readFileSync(new URL('../shared/groloDirector.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /agnes/i);
   assert.deepEqual({ ...DIRECTOR_ROLES }, {
-    director: 'Nemo', camera: 'Grolo Cloud', stills: 'Stillmin',
+    director: 'Kobi', camera: 'Grolo Cloud', stills: 'Stillmin',
     voice: 'Vono', altEngine: 'Grolo Macher',
   });
   const outputs = JSON.stringify([
