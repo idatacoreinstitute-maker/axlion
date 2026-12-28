@@ -15,6 +15,13 @@ export interface HandTrackFrame {
   tMs: number;
   /** 21 MediaPipe hand landmarks, normalized 0..1 image coords. */
   landmarks: HandLandmark[];
+  /**
+   * Video width/height. Landmark x is normalized by width and y by
+   * height, so raw hypot(dx, dy) distorts every distance on a
+   * non-square camera (640x480, 1280x720, Osmo 16:9...). Distances
+   * must scale dx by this aspect first. Defaults to 1 (square).
+   */
+  aspect?: number;
 }
 
 export interface HandTrackAnalysis {
@@ -75,8 +82,9 @@ export function analyzeHandTrack(frames: HandTrackFrame[]): HandTrackAnalysis | 
     const thumb = f.landmarks[4];
     const wrist = f.landmarks[0];
     const middleMcp = f.landmarks[9];
-    const handSize = Math.hypot(middleMcp.x - wrist.x, middleMcp.y - wrist.y) || 0.2;
-    const pinch = Math.hypot(tip.x - thumb.x, tip.y - thumb.y) / handSize;
+    const aspect = f.aspect && f.aspect > 0 ? f.aspect : 1;
+    const handSize = Math.hypot((middleMcp.x - wrist.x) * aspect, middleMcp.y - wrist.y) || 0.2;
+    const pinch = Math.hypot((tip.x - thumb.x) * aspect, tip.y - thumb.y) / handSize;
     // Pinched tight = pressing hard; open hand = pen up / light.
     const pressure = clamp(1.25 - pinch * 1.7, 0, 1);
     const x = tip.x * STAGE_W;
@@ -256,3 +264,191 @@ export function compensateCameraMotion(
     };
   });
 }
+
+/**
+ * Live, on-the-fly hand measures from ONE frame of landmarks.
+ *
+ * Afraz's 2026-12-28 verdict: "it doesn't measure hand properly it
+ * doesn't give measures on the fly" — correct on both counts. The
+ * old loop only stored frames and analyzed on Stop, so nothing was
+ * shown while the hand moved; and distances used raw normalized
+ * dx/dy, which distorts on any non-square camera.
+ *
+ * Units are honest relatives, never fake cm (no ruler in frame):
+ *   * `*Rel`  — multiples of palm length (wrist -> middle knuckle),
+ *               stable when the hand moves closer/farther.
+ *   * `*Img`  — fraction of frame height, grows as the hand nears
+ *               the camera. Aspect-corrected (dx scaled by w/h).
+ *   * pressure is a pinch-distance PROXY, labelled as such in UI.
+ */
+export interface LiveHandMeasures {
+  /** Wrist -> middle-finger knuckle, fraction of frame height. */
+  palmLengthImg: number;
+  /** Index knuckle -> pinky knuckle. */
+  palmWidthImg: number;
+  palmWidthRel: number;
+  /** Wrist -> middle fingertip. */
+  handLengthImg: number;
+  handLengthRel: number;
+  /** Thumb tip -> pinky tip (open-hand span). */
+  spanImg: number;
+  spanRel: number;
+  /** Thumb tip -> index tip. Small = pinching = pen down. */
+  pinchImg: number;
+  pinchRel: number;
+  penDown: boolean;
+  /** 0..1 pinch-pressure proxy (not a real force sensor). */
+  pressureProxy: number;
+  /** Chain lengths [thumb, index, middle, ring, pinky], x palm. */
+  fingerLengthsRel: number[];
+  /** Straightness per finger 0..1 (1 = fully extended). */
+  fingerStraightness: number[];
+  /** Index fingertip, normalized image coords + relative depth. */
+  indexTip: { x: number; y: number; z: number };
+  thumbTip: { x: number; y: number; z: number };
+}
+
+const FINGER_CHAINS: number[][] = [
+  [1, 2, 3, 4], // thumb
+  [5, 6, 7, 8], // index
+  [9, 10, 11, 12], // middle
+  [13, 14, 15, 16], // ring
+  [17, 18, 19, 20], // pinky
+];
+
+/** Hand skeleton connections for the live overlay. */
+export const HAND_CONNECTIONS: [number, number][] = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [17, 18], [18, 19], [19, 20],
+  [0, 17],
+];
+
+export function measureHandLive(
+  landmarks: HandLandmark[],
+  aspect = 1,
+): LiveHandMeasures | null {
+  if (!landmarks || landmarks.length < 21) return null;
+  if (landmarks.some((lm) => !Number.isFinite(lm.x) || !Number.isFinite(lm.y))) return null;
+  const a = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
+  // Isotropic coords: x scaled by aspect so 1 unit = frame height
+  // in both axes. Without this, horizontal distances on a 16:9
+  // camera read ~44% too small next to vertical ones.
+  const dist = (i: number, j: number) => Math.hypot(
+    (landmarks[i].x - landmarks[j].x) * a,
+    landmarks[i].y - landmarks[j].y,
+  );
+  const palmLengthImg = dist(0, 9);
+  if (!(palmLengthImg > 0.01)) return null;
+  const rel = (d: number) => d / palmLengthImg;
+  const fingerLengthsRel = FINGER_CHAINS.map((chain) => {
+    let len = 0;
+    for (let k = 1; k < chain.length; k++) len += dist(chain[k - 1], chain[k]);
+    return rel(len);
+  });
+  const fingerStraightness = FINGER_CHAINS.map((chain, fi) => {
+    const chainLen = fingerLengthsRel[fi] * palmLengthImg;
+    return chainLen > 0 ? clamp(dist(chain[0], chain[chain.length - 1]) / chainLen, 0, 1) : 0;
+  });
+  const pinchImg = dist(4, 8);
+  const pinchRel = rel(pinchImg);
+  return {
+    palmLengthImg,
+    palmWidthImg: dist(5, 17),
+    palmWidthRel: rel(dist(5, 17)),
+    handLengthImg: dist(0, 12),
+    handLengthRel: rel(dist(0, 12)),
+    spanImg: dist(4, 20),
+    spanRel: rel(dist(4, 20)),
+    pinchImg,
+    pinchRel,
+    penDown: pinchRel < 0.62,
+    pressureProxy: clamp(1.25 - pinchRel * 1.7, 0, 1),
+    fingerLengthsRel,
+    fingerStraightness,
+    indexTip: { ...landmarks[8] },
+    thumbTip: { ...landmarks[4] },
+  };
+}
+
+/**
+ * Exponential smoothing so live numbers are readable instead of
+ * jittering every frame. alpha = weight of the newest frame
+ * (0.35 at ~30fps settles in ~5 frames, still feels instant).
+ */
+export function smoothLiveMeasures(
+  prev: LiveHandMeasures | null,
+  next: LiveHandMeasures,
+  alpha = 0.35,
+): LiveHandMeasures {
+  if (!prev) return next;
+  const w = clamp(alpha, 0.01, 1);
+  const mix = (p: number, n: number) => p + (n - p) * w;
+  const mixArr = (p: number[], n: number[]) => n.map((v, i) => mix(p[i] ?? v, v));
+  return {
+    palmLengthImg: mix(prev.palmLengthImg, next.palmLengthImg),
+    palmWidthImg: mix(prev.palmWidthImg, next.palmWidthImg),
+    palmWidthRel: mix(prev.palmWidthRel, next.palmWidthRel),
+    handLengthImg: mix(prev.handLengthImg, next.handLengthImg),
+    handLengthRel: mix(prev.handLengthRel, next.handLengthRel),
+    spanImg: mix(prev.spanImg, next.spanImg),
+    spanRel: mix(prev.spanRel, next.spanRel),
+    pinchImg: mix(prev.pinchImg, next.pinchImg),
+    pinchRel: mix(prev.pinchRel, next.pinchRel),
+    // Pen state follows the smoothed pinch so it cannot flicker
+    // frame-to-frame when the pinch sits near the threshold.
+    penDown: mix(prev.pinchRel, next.pinchRel) < 0.62,
+    pressureProxy: mix(prev.pressureProxy, next.pressureProxy),
+    fingerLengthsRel: mixArr(prev.fingerLengthsRel, next.fingerLengthsRel),
+    fingerStraightness: mixArr(prev.fingerStraightness, next.fingerStraightness),
+    indexTip: {
+      x: mix(prev.indexTip.x, next.indexTip.x),
+      y: mix(prev.indexTip.y, next.indexTip.y),
+      z: mix(prev.indexTip.z, next.indexTip.z),
+    },
+    thumbTip: {
+      x: mix(prev.thumbTip.x, next.thumbTip.x),
+      y: mix(prev.thumbTip.y, next.thumbTip.y),
+      z: mix(prev.thumbTip.z, next.thumbTip.z),
+    },
+  };
+}
+
+export type LiveTrackStatus =
+  | 'starting-camera'
+  | 'loading-model'
+  | 'searching'
+  | 'hand-found'
+  | 'hand-lost'
+  | 'error';
+
+/**
+ * Honest live status. The old UI showed only the camera preview:
+ * model still loading, hand never found, and detect() throwing
+ * every frame all looked identical (nothing happening).
+ */
+export function deriveLiveStatus(input: {
+  cameraReady: boolean;
+  modelReady: boolean;
+  framesSeen: number;
+  msSinceHandSeen: number | null;
+  consecutiveErrors: number;
+}): LiveTrackStatus {
+  if (input.consecutiveErrors >= 30) return 'error';
+  if (!input.cameraReady) return 'starting-camera';
+  if (!input.modelReady) return 'loading-model';
+  if (input.framesSeen === 0) return 'searching';
+  if (input.msSinceHandSeen !== null && input.msSinceHandSeen > 600) return 'hand-lost';
+  return 'hand-found';
+}
+
+export const LIVE_STATUS_LABEL: Record<LiveTrackStatus, string> = {
+  'starting-camera': '📷 Starting camera…',
+  'loading-model': '⏳ Loading hand model (free, on-device)… keep your hand ready',
+  searching: '🔍 Searching for your hand — hold it up in view, palm to camera',
+  'hand-found': '✅ Hand found — measuring live',
+  'hand-lost': '⚠️ Hand lost — bring it back into view',
+  error: '❌ Hand detector keeps failing on this device',
+};

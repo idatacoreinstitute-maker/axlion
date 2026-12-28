@@ -551,3 +551,104 @@ test('copy-then-invent: imperfection style from sample drawings + tracing', asyn
   assert.match(ui, /traceImageToStrokes/);
   assert.match(ui, /animatusHandStyle/);
 });
+
+test('live hand measures on the fly: aspect-corrected, smoothed, honest status', async () => {
+  const track = await import('../src/animatusHandTracking.ts');
+  // Synthetic open hand, palm length 0.20 (wrist->middle knuckle).
+  const lm = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.8, z: 0 }));
+  lm[0] = { x: 0.5, y: 0.85, z: 0 }; // wrist
+  lm[9] = { x: 0.5, y: 0.65, z: 0 }; // middle MCP
+  lm[5] = { x: 0.42, y: 0.66, z: 0 }; // index MCP
+  lm[17] = { x: 0.58, y: 0.66, z: 0 }; // pinky MCP
+  lm[10] = { x: 0.5, y: 0.55, z: 0 };
+  lm[11] = { x: 0.5, y: 0.48, z: 0 };
+  lm[12] = { x: 0.5, y: 0.42, z: 0 }; // middle tip: chain 0.23 = 1.15x palm
+  lm[6] = { x: 0.42, y: 0.56, z: 0 };
+  lm[7] = { x: 0.46, y: 0.5, z: 0 };
+  lm[8] = { x: 0.5, y: 0.47, z: -0.02 }; // index tip (bent finger)
+  lm[1] = { x: 0.44, y: 0.78, z: 0 };
+  lm[2] = { x: 0.4, y: 0.7, z: 0 };
+  lm[3] = { x: 0.44, y: 0.58, z: 0 };
+  lm[4] = { x: 0.495, y: 0.48, z: 0 }; // thumb tip pinching index tip
+  lm[13] = { x: 0.545, y: 0.66, z: 0 };
+  lm[14] = { x: 0.545, y: 0.57, z: 0 };
+  lm[15] = { x: 0.545, y: 0.51, z: 0 };
+  lm[16] = { x: 0.545, y: 0.46, z: 0 };
+  lm[18] = { x: 0.58, y: 0.59, z: 0 };
+  lm[19] = { x: 0.58, y: 0.54, z: 0 };
+  lm[20] = { x: 0.58, y: 0.5, z: 0 };
+
+  const m = track.measureHandLive(lm, 16 / 9);
+  assert.ok(m);
+  assert.ok(Math.abs(m.palmLengthImg - 0.2) < 1e-9);
+  // Palm width is horizontal: dx 0.16 on a 16:9 camera is really
+  // 0.16*16/9 = 0.284 frame-heights = 1.42x palm. The old raw
+  // hypot(dx,dy) read 0.80x — the "doesn't measure properly" bug.
+  assert.ok(Math.abs(m.palmWidthRel - 1.422) < 0.01, `palmWidthRel ${m.palmWidthRel}`);
+  const square = track.measureHandLive(lm, 1);
+  assert.ok(Math.abs(square.palmWidthRel - 0.8) < 0.01);
+  assert.ok(Math.abs(m.fingerLengthsRel[2] - 1.15) < 0.01, `middle ${m.fingerLengthsRel[2]}`);
+  assert.ok(Math.abs(m.fingerStraightness[2] - 1) < 0.01);
+  assert.ok(m.fingerStraightness[1] < 0.95, 'bent index reads bent');
+  assert.equal(m.fingerLengthsRel.length, 5);
+  assert.ok(m.spanRel > 0.5);
+  assert.ok(m.pinchRel < 0.1 && m.penDown && m.pressureProxy > 0.9,
+    `pinch ${m.pinchRel} pressure ${m.pressureProxy}`);
+  assert.equal(m.indexTip.z, -0.02);
+  assert.equal(track.measureHandLive(lm.slice(0, 20), 1), null);
+  assert.equal(track.measureHandLive(
+    lm.map((p, i) => (i === 8 ? { x: NaN, y: 0, z: 0 } : p)), 1), null);
+
+  // Smoothing: numbers move toward the new frame, never jump all
+  // the way; pen state follows the smoothed pinch (no flicker).
+  const open = track.measureHandLive(
+    lm.map((p, i) => (i === 4 ? { x: 0.3, y: 0.6, z: 0 } : p)), 16 / 9);
+  assert.ok(open && !open.penDown);
+  const smoothed = track.smoothLiveMeasures(m, open, 0.35);
+  assert.ok(smoothed.pinchRel > m.pinchRel && smoothed.pinchRel < open.pinchRel);
+  assert.ok(Math.abs(smoothed.pinchRel - (m.pinchRel + (open.pinchRel - m.pinchRel) * 0.35)) < 1e-9);
+  assert.equal(track.smoothLiveMeasures(null, m), m);
+
+  // Honest status for every phase the old UI hid.
+  const base = { cameraReady: true, modelReady: true, framesSeen: 5, msSinceHandSeen: 10, consecutiveErrors: 0 };
+  assert.equal(track.deriveLiveStatus({ ...base, cameraReady: false }), 'starting-camera');
+  assert.equal(track.deriveLiveStatus({ ...base, modelReady: false }), 'loading-model');
+  assert.equal(track.deriveLiveStatus({ ...base, framesSeen: 0, msSinceHandSeen: null }), 'searching');
+  assert.equal(track.deriveLiveStatus(base), 'hand-found');
+  assert.equal(track.deriveLiveStatus({ ...base, msSinceHandSeen: 2000 }), 'hand-lost');
+  assert.equal(track.deriveLiveStatus({ ...base, consecutiveErrors: 30 }), 'error');
+  assert.match(track.LIVE_STATUS_LABEL['hand-lost'], /Hand lost/);
+  assert.equal(track.HAND_CONNECTIONS.length, 21);
+
+  // Post-stop analysis uses the same aspect correction: a purely
+  // horizontal thumb-index gap of 0.08 on 16:9 is 0.71x palm (pen
+  // UP); uncorrected it read 0.40x (false pen down + fake pressure).
+  const frames = [];
+  for (let i = 0; i < 60; i++) {
+    const landmarks = lm.map((p) => ({ ...p }));
+    landmarks[8] = { x: 0.5, y: 0.5, z: 0 };
+    landmarks[4] = { x: 0.58, y: 0.5, z: 0 };
+    frames.push({ tMs: i * (1000 / 30), landmarks, aspect: 16 / 9 });
+  }
+  const a = track.analyzeHandTrack(frames);
+  assert.ok(a);
+  assert.equal(a.penDownRatio, 0, `penDownRatio ${a.penDownRatio}`);
+  assert.equal(a.avgPressure, 0);
+
+  // UI wiring: measures computed + shown DURING tracking, not only
+  // on Stop; skeleton overlay; detector errors surfaced, not eaten.
+  const { readFile } = await import('node:fs/promises');
+  const ui = await readFile(new URL('../src/Animatus.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /measureHandLive\(landmarks, aspect\)/);
+  assert.match(ui, /smoothLiveMeasures\(smoothed, live/);
+  assert.match(ui, /setLiveMeasure\(smoothed\)/);
+  assert.match(ui, /LIVE_STATUS_LABEL\[liveStatus\]/);
+  assert.match(ui, /animatus-track-overlay/);
+  assert.match(ui, /drawHandOverlay\(landmarks, video\)/);
+  assert.match(ui, /consecutiveErrors >= 30/);
+  assert.match(ui, /No fake cm/);
+  assert.match(ui, /video\.currentTime !== lastVideoTime/);
+  // Stop during camera/model load cancels the pending start.
+  assert.match(ui, /trackGenRef/);
+  assert.match(ui, /if \(cancelled\(\)\)/);
+});

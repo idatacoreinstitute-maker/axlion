@@ -63,11 +63,18 @@ import {
   type HandPlan,
 } from './animatusHand';
 import {
+  HAND_CONNECTIONS,
+  LIVE_STATUS_LABEL,
   analyzeHandTrack,
+  deriveLiveStatus,
   handTrackToTrainingSamples,
+  measureHandLive,
   profileFromAnalysis,
+  smoothLiveMeasures,
   type HandProfile,
   type HandTrackFrame,
+  type LiveHandMeasures,
+  type LiveTrackStatus,
 } from './animatusHandTracking.ts';
 import {
   extractImperfectionStyle,
@@ -174,9 +181,31 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
   // real tremor/pressure/speed. EMG hardware is expensive — not needed.
   const [tracking, setTracking] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  // Live on-the-fly measures (Afraz 2026-12-28: "doesn't give
+  // measures on the fly" — the old loop only analyzed on Stop).
+  // Smoothed every detected frame; React state refreshed ~14x/s so
+  // numbers are readable without re-rendering the studio at 60fps.
+  const [liveMeasure, setLiveMeasure] = useState<LiveHandMeasures | null>(null);
+  const [liveStatus, setLiveStatus] = useState<LiveTrackStatus>('searching');
+  const [liveStats, setLiveStats] = useState({ frames: 0, fps: 0, leftSec: 30 });
   const trackRef = useRef<{
     stream: MediaStream; raf: number; frames: HandTrackFrame[]; startedAt: number;
+    close?: () => void; objectUrl?: string;
   } | null>(null);
+  const trackGenRef = useRef(0);
+  // Stop camera/model if the Animatus window closes mid-measure.
+  useEffect(() => () => {
+    trackGenRef.current += 1;
+    const track = trackRef.current;
+    if (track) {
+      cancelAnimationFrame(track.raf);
+      track.stream.getTracks().forEach((t) => t.stop());
+      track.close?.();
+      if (track.objectUrl) URL.revokeObjectURL(track.objectUrl);
+      trackRef.current = null;
+    }
+  }, []);
   const [selfAnimating, setSelfAnimating] = useState(false);
   const selfAnimCancelRef = useRef(false);
   const undoRef = useRef<string[]>([]);
@@ -831,17 +860,57 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
   }
 
 
+  function drawHandOverlay(
+    landmarks: { x: number; y: number; z: number }[] | null,
+    video: HTMLVideoElement,
+  ) {
+    const canvas = overlayRef.current;
+    if (!canvas) return;
+    const w = video.videoWidth || 640;
+    const h = video.videoHeight || 480;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+    if (!landmarks) return;
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.9)';
+    ctx.lineWidth = Math.max(2, w / 320);
+    for (const [a, b] of HAND_CONNECTIONS) {
+      ctx.beginPath();
+      ctx.moveTo(landmarks[a].x * w, landmarks[a].y * h);
+      ctx.lineTo(landmarks[b].x * w, landmarks[b].y * h);
+      ctx.stroke();
+    }
+    landmarks.forEach((lm, i) => {
+      ctx.beginPath();
+      // Index tip (pen tip) + thumb tip get big amber dots.
+      ctx.arc(lm.x * w, lm.y * h, i === 8 || i === 4 ? w / 90 : w / 180, 0, Math.PI * 2);
+      ctx.fillStyle = i === 8 || i === 4 ? '#f59e0b' : '#ffffff';
+      ctx.fill();
+    });
+  }
+
   async function stopHandTracking(analyze = true) {
+    // Invalidate any in-flight start (camera/model still loading):
+    // tapping Stop during load used to be ignored, then tracking
+    // started anyway seconds later.
+    trackGenRef.current += 1;
     const track = trackRef.current;
-    if (!track) return;
+    if (!track) { setTracking(false); return; }
     cancelAnimationFrame(track.raf);
     track.stream.getTracks().forEach((t) => t.stop());
+    track.close?.();
+    if (track.objectUrl) URL.revokeObjectURL(track.objectUrl);
     trackRef.current = null;
     setTracking(false);
     if (!analyze) return;
     const analysis = analyzeHandTrack(track.frames);
     if (!analysis) {
-      setError('Hand tracking got too few frames — keep your hand in view and try again.');
+      setError(
+        `Hand tracking captured only ${track.frames.length} hand frames ` +
+          '(need 12+) — keep your whole hand in view, palm to camera, good light, and measure again.',
+      );
       return;
     }
     const profile = profileFromAnalysis(analysis);
@@ -850,8 +919,9 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
     save(`animatusHandTrainingSamples:${ownerId}`, samples);
     onNotice(
       `Measured your real hand (free video tracking, on-device): ` +
+        `${analysis.frameCount} frames at ${analysis.sampleHz.toFixed(0)} fps, ` +
         `micro-vibration ${analysis.tremorHz.toFixed(1)} Hz at ` +
-        `${analysis.tremorAmpPx.toFixed(1)}px, avg pressure ` +
+        `${analysis.tremorAmpPx.toFixed(1)}px, avg pressure proxy ` +
         `${Math.round(analysis.avgPressure * 100)}%, avg speed ` +
         `${Math.round(analysis.avgSpeed)} px/s, ${analysis.strokeCount} strokes. ` +
         `Digital hand now uses your tremor ×${profile.tremorScale.toFixed(2)} / ` +
@@ -863,34 +933,52 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
   async function startHandTracking(file?: File) {
     if (tracking) { void stopHandTracking(); return; }
     setError(null);
+    setLiveMeasure(null);
+    setLiveStats({ frames: 0, fps: 0, leftSec: file ? 180 : 30 });
+    setLiveStatus('starting-camera');
+    setTracking(true);
+    const gen = ++trackGenRef.current;
+    const cancelled = () => trackGenRef.current !== gen;
+    let stream: MediaStream | null = null;
+    let objectUrl: string | undefined;
     try {
-      // Osmo Pocket 3 on tripod, two free routes: import the recorded
-      // MP4 (best: 4K/60, wide lens keeps hand in frame) or live
-      // webcam mode over USB. No EMG hardware.
-      const stream = file
-        ? new MediaStream()
-        : await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'user', width: 640, height: 480 }, audio: false,
-          });
-      setTracking(true);
-      // Wait a tick for the <video> element to mount.
+      // Wait a tick for the <video> + overlay to mount.
       await new Promise((r) => setTimeout(r, 60));
       const video = videoRef.current;
       if (!video) throw new Error('camera preview missing');
+      // Osmo Pocket 3 on tripod, two free routes: import the recorded
+      // MP4 (best: 4K/60, wide lens keeps hand in frame) or live
+      // webcam mode over USB. No EMG hardware.
       if (file) {
+        stream = new MediaStream();
+        objectUrl = URL.createObjectURL(file);
         video.srcObject = null;
-        video.src = URL.createObjectURL(file);
+        video.src = objectUrl;
         video.muted = true;
       } else {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'user',
+            width: { ideal: 1280 }, height: { ideal: 720 },
+            frameRate: { ideal: 30 },
+          },
+          audio: false,
+        });
         video.srcObject = stream;
       }
-      await video.play();
+      if (!file) await video.play();
+      if (cancelled()) {
+        stream?.getTracks().forEach((t) => t.stop());
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        return;
+      }
+      setLiveStatus('loading-model');
       onNotice(file
         ? `Measuring hand from “${file.name}” on-device (Osmo tripod video) — ` +
-          'landmarks frame by frame, nothing uploads.'
-        : 'Measuring your hand for up to 30s: draw in the air or on paper in view, ' +
-          'pinch thumb+index = pen down, open hand = pen up. Video stays on this device. ' +
-          'Tap “Stop measuring” when done.');
+          'live measures under the preview, nothing uploads.'
+        : 'Measuring your hand live for up to 30s: watch the numbers under the ' +
+          'preview change as you move. Pinch thumb+index = pen down, open hand = pen up. ' +
+          'Video stays on this device. Tap “Stop measuring” when done.');
       // MediaPipe Tasks Vision from CDN (CSP already allows jsdelivr +
       // wasm). Free, on-device inference; no EMG hardware.
       const visionUrl: string =
@@ -902,6 +990,7 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
             detectForVideo: (video: HTMLVideoElement, ts: number) => {
               landmarks?: { x: number; y: number; z: number }[][];
             };
+            close?: () => void;
           }>;
         };
       };
@@ -915,20 +1004,97 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
         },
         runningMode: 'VIDEO',
         numHands: 1,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
       });
-      const track = { stream, raf: 0, frames: [] as HandTrackFrame[], startedAt: performance.now() };
+      if (cancelled()) {
+        try { landmarker.close?.(); } catch { /* already closed */ }
+        stream?.getTracks().forEach((t) => t.stop());
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        return;
+      }
+      if (file) await video.play();
+      const track = {
+        stream, raf: 0, frames: [] as HandTrackFrame[],
+        startedAt: performance.now(),
+        close: () => { try { landmarker.close?.(); } catch { /* already closed */ } },
+        objectUrl,
+      };
       trackRef.current = track;
+      setLiveStatus('searching');
+      let smoothed: LiveHandMeasures | null = null;
+      let lastSeenAt: number | null = null;
+      let lastVideoTime = -1;
+      let lastTs = 0;
+      let lastDetectAt = 0;
+      let fpsEma = 0;
+      let consecutiveErrors = 0;
+      let lastUiAt = 0;
+      const limitMs = file ? 180000 : 30000;
       const loop = () => {
         if (trackRef.current !== track) return;
         const now = performance.now();
-        try {
-          const result = landmarker.detectForVideo(video, now);
-          const landmarks = result.landmarks?.[0];
-          if (landmarks && landmarks.length >= 21) {
-            track.frames.push({ tMs: now, landmarks });
+        // Only run the detector on a NEW video frame. The old loop
+        // detected on every rAF tick (duplicates at 60Hz display /
+        // 30fps camera) and swallowed every error silently.
+        if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+          lastVideoTime = video.currentTime;
+          // MediaPipe requires strictly increasing timestamps.
+          const ts = Math.max(now, lastTs + 1);
+          lastTs = ts;
+          try {
+            const result = landmarker.detectForVideo(video, ts);
+            consecutiveErrors = 0;
+            if (lastDetectAt > 0 && now > lastDetectAt) {
+              const inst = 1000 / (now - lastDetectAt);
+              fpsEma = fpsEma === 0 ? inst : fpsEma + (inst - fpsEma) * 0.15;
+            }
+            lastDetectAt = now;
+            const landmarks = result.landmarks?.[0];
+            const aspect = video.videoWidth > 0 && video.videoHeight > 0
+              ? video.videoWidth / video.videoHeight : 1;
+            if (landmarks && landmarks.length >= 21) {
+              track.frames.push({ tMs: now, landmarks, aspect });
+              lastSeenAt = now;
+              const live = measureHandLive(landmarks, aspect);
+              if (live) smoothed = smoothLiveMeasures(smoothed, live, 0.35);
+              drawHandOverlay(landmarks, video);
+            } else {
+              drawHandOverlay(null, video);
+            }
+          } catch (err) {
+            consecutiveErrors += 1;
+            if (consecutiveErrors >= 30) {
+              setLiveStatus('error');
+              setError(
+                `Hand detector failed 30 frames in a row ` +
+                  `(${err instanceof Error ? err.message : String(err)}). ` +
+                  `${track.frames.length} hand frames were captured before it broke. ` +
+                  'Reload the page and measure again; nothing was uploaded.',
+              );
+              void stopHandTracking(false);
+              return;
+            }
           }
-        } catch { /* frame skip */ }
-        const limitMs = file ? 180000 : 30000;
+        }
+        // Live readout refresh ~14x/s: on the fly + readable.
+        if (now - lastUiAt >= 70) {
+          lastUiAt = now;
+          if (smoothed) setLiveMeasure(smoothed);
+          setLiveStatus(deriveLiveStatus({
+            cameraReady: true,
+            modelReady: true,
+            framesSeen: track.frames.length,
+            msSinceHandSeen: lastSeenAt === null ? null : now - lastSeenAt,
+            consecutiveErrors,
+          }));
+          setLiveStats({
+            frames: track.frames.length,
+            fps: Math.round(fpsEma),
+            leftSec: Math.max(0, Math.ceil((limitMs - (now - track.startedAt)) / 1000)),
+          });
+        }
         if (now - track.startedAt > limitMs || (file && video.ended)) {
           void stopHandTracking(); return;
         }
@@ -936,6 +1102,9 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
       };
       track.raf = requestAnimationFrame(loop);
     } catch (err) {
+      stream?.getTracks().forEach((t) => t.stop());
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      trackRef.current = null;
       setTracking(false);
       setError(
         `Hand tracking could not start (${err instanceof Error ? err.message : String(err)}). ` +
@@ -1180,9 +1349,64 @@ export default function Animatus({ ownerId, model: _model, externalProject, onSa
             Copy-then-invent: train imperfection on your samples, hand copies them, then invents in your style.
             Osmo Pocket 3 on tripod — ActiveTrack keeps your hand in frame for wide drawing, locked gimbal for pure tremor drills, 60fps — or any camera: measures your real micro-vibrations on-device; no EMG hardware.
           </span>
-          {tracking && (
-            <video ref={videoRef} className="animatus-track-video" muted playsInline
-              aria-label="Hand tracking camera preview" />
+          {(tracking || liveMeasure) && (
+            <div className="animatus-track-panel">
+              {tracking && (
+                <div className="animatus-track-wrap">
+                  <video ref={videoRef} className="animatus-track-video" muted playsInline
+                    aria-label="Hand tracking camera preview" />
+                  <canvas ref={overlayRef} className="animatus-track-overlay"
+                    aria-hidden="true" />
+                </div>
+              )}
+              <div className="animatus-live-measures"
+                aria-label="Live hand measures">
+                <strong>
+                  {tracking ? LIVE_STATUS_LABEL[liveStatus] : '✋ Last live hand measure'}
+                </strong>
+                {tracking && (
+                  <span className="muted small">
+                    {' '}· {liveStats.frames} hand frames · {liveStats.fps} fps
+                    {' '}· {liveStats.leftSec}s left
+                  </span>
+                )}
+                {liveMeasure ? (
+                  <>
+                    <div className="animatus-live-grid">
+                      <span>Palm width<b>{(liveMeasure.palmWidthImg * 100).toFixed(1)}% of frame
+                        {' '}({liveMeasure.palmWidthRel.toFixed(2)}×palm)</b></span>
+                      <span>Hand length<b>{(liveMeasure.handLengthImg * 100).toFixed(1)}% of frame
+                        {' '}({liveMeasure.handLengthRel.toFixed(2)}×palm)</b></span>
+                      <span>Span thumb↔pinky<b>{liveMeasure.spanRel.toFixed(2)}×palm</b></span>
+                      <span>Pinch thumb↔index<b>{liveMeasure.pinchRel.toFixed(2)}×palm
+                        {' '}· {liveMeasure.penDown ? '✏️ PEN DOWN' : '🖐 pen up'}</b></span>
+                      <span>Pressure (pinch proxy)<b>{Math.round(liveMeasure.pressureProxy * 100)}%</b></span>
+                      <span>Index tip<b>x {(liveMeasure.indexTip.x * 100).toFixed(0)}%
+                        {' '}y {(liveMeasure.indexTip.y * 100).toFixed(0)}%
+                        {' '}z {liveMeasure.indexTip.z.toFixed(3)}</b></span>
+                    </div>
+                    <div className="animatus-live-fingers">
+                      {['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].map((name, i) => (
+                        <span key={name}>{name}
+                          <b>{liveMeasure.fingerLengthsRel[i].toFixed(2)}×palm</b>
+                          <small>{Math.round(liveMeasure.fingerStraightness[i] * 100)}% straight</small>
+                        </span>
+                      ))}
+                    </div>
+                    <span className="muted small">
+                      Live relative measures — ×palm compares to your wrist→middle-knuckle
+                      length, so it stays true as your hand moves closer/farther. No fake cm:
+                      real centimetres need a ruler or card in frame to calibrate.
+                    </span>
+                  </>
+                ) : (
+                  <span className="muted small">
+                    {' '}Numbers appear here the moment your hand is found — palm width,
+                    finger lengths, span, pinch, pressure proxy — updating as you move.
+                  </span>
+                )}
+              </div>
+            </div>
           )}
         </div>
         {error && <p className="error-note" role="alert">{error}</p>}
