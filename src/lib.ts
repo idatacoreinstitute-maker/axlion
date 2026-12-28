@@ -467,9 +467,28 @@ export async function callFunction<T>(
     /** Stop-generating: aborts the fetch; the abort is rethrown as-is,
      * never disguised as a backend-unreachable error. */
     signal?: AbortSignal;
+    /** Hard client timeout: a hung function must surface an exact
+     * error + Retry, never spin forever (Browser "does nothing"). */
+    timeoutMs?: number;
   } = {},
 ): Promise<T> {
   const attempt = async (): Promise<{ res: Response; data: unknown }> => {
+    // Merge caller signal + timeout into one controller. No timeout
+    // = pass the caller's signal through untouched (identity kept).
+    const controller = options.timeoutMs ? new AbortController() : null;
+    let timedOut = false;
+    const timer = options.timeoutMs && controller
+      ? setTimeout(() => { timedOut = true; controller.abort(); }, options.timeoutMs)
+      : null;
+    const onCallerAbort = () => controller?.abort();
+    if (controller && options.signal) {
+      if (options.signal.aborted) controller.abort();
+      else options.signal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+    const timeoutError = () => new Error(
+      `Backend function ${name} timed out after ${Math.round((options.timeoutMs ?? 0) / 1000)}s ` +
+      'with no answer. Nothing was faked — tap Retry (warm Chromium is faster).',
+    );
     let res: Response;
     try {
       const code = gateSession.code();
@@ -481,9 +500,12 @@ export async function callFunction<T>(
           ...(options.headers ?? {}),
         },
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-        signal: options.signal,
+        signal: controller ? controller.signal : options.signal,
       });
     } catch (err) {
+      if (timer) clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onCallerAbort);
+      if (timedOut) throw timeoutError();
       if (options.signal?.aborted || isAbortError(err)) throw abortError();
       throw new Error(BACKEND_UNREACHABLE_MESSAGE);
     }
@@ -491,8 +513,12 @@ export async function callFunction<T>(
     try {
       text = await res.text();
     } catch (err) {
+      if (timedOut) throw timeoutError();
       if (options.signal?.aborted || isAbortError(err)) throw abortError();
       throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+    } finally {
+      if (timer) clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onCallerAbort);
     }
     try {
       return { res, data: JSON.parse(text) };

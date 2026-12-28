@@ -126,7 +126,10 @@ import {
   navigateBrowserTab,
 } from './browserTanstack';
 import {
+  BROWSER_BUILD_MARKER,
   NEW_TAB_URL,
+  resolveBrowserAddress,
+  shouldAutoLoadBrowser,
   closeBrowserTabWithStack,
   closeOtherBrowserTabs,
   duplicateBrowserTab,
@@ -403,13 +406,18 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const [browserUrl, setBrowserUrl] = useState(() =>
-    mcpViewState?.k === 'browse' &&
-    typeof mcpViewState.url === 'string' &&
-    /^https?:\/\//.test(mcpViewState.url)
-      ? mcpViewState.url.slice(0, 2000)
-      : 'https://example.com',
-  );
+  const [browserUrl, setBrowserUrl] = useState(() => {
+    if (
+      mcpViewState?.k === 'browse' &&
+      typeof mcpViewState.url === 'string' &&
+      /^https?:\/\//.test(mcpViewState.url)
+    ) return mcpViewState.url.slice(0, 2000);
+    // Address bar must match the restored active tab, not a stale
+    // example.com the tab never pointed at (2026-12-28 dead Browser).
+    const restored = restoreBrowserSession(load<string>('browserSession', ''), 'tab-1');
+    const active = restored.tabs.find((t) => t.id === restored.activeId);
+    return active && active.url !== NEW_TAB_URL ? active.url : '';
+  });
   const [browserResult, setBrowserResult] = useState<BrowseResponse | null>(null);
   // TanStack Router + Query browser shell: tabs + history + cache.
   // Persistent multi-tab session: tabs/history/closed-stack restore
@@ -443,6 +451,9 @@ export default function App() {
   browserHistoryRef.current = browserHistory;
   const suppressHistoryRef = useRef(false);
   const [browserLoading, setBrowserLoading] = useState(false);
+  // Auto-load-on-open guard (once per tab+url) + last attempt for Retry.
+  const browserAutoLoadKeyRef = useRef('');
+  const lastBrowseAttemptRef = useRef<string>('');
   // Link protector: heuristic danger check (not an antivirus scan) before a user-opened link
   // loads. Warning holds the navigation until Afraz chooses.
   const [linkWarning, setLinkWarning] = useState<LinkAssessment | null>(null);
@@ -1279,11 +1290,14 @@ export default function App() {
       : `https://${request.url.trim()}`;
     setBrowserLoading(true);
     setBrowserError(null);
+    lastBrowseAttemptRef.current = url;
     try {
       // Session jar rides along from this device and the updated jar
       // comes back to save — server stores nothing, logins persist.
+      // 55s hard timeout: hung Chromium surfaces Retry, never spins.
       const data = await callFunction<BrowseResponse>('browse', {
         body: { ...request, url, session: request.session ?? sessionJarRef.current },
+        timeoutMs: 55_000,
       });
       if (data.session) {
         const merged = mergeSessionJar(sessionJarRef.current, data.session);
@@ -1381,8 +1395,15 @@ export default function App() {
 
   // Protector gate: score the link first; caution/danger waits for
   // Afraz's explicit "Open anyway" instead of opening silently.
-  function guardedBrowse(url: string) {
-    const assessment = assessLink(url);
+  function guardedBrowse(rawUrl: string) {
+    // Omnibox: words search, hosts navigate (bare "cats" used to
+    // become https://cats and die silently in DNS).
+    const resolved = resolveBrowserAddress(rawUrl);
+    if (resolved.kind === 'empty') {
+      setBrowserError('Type a website (wikipedia.org) or search words, then tap Go.');
+      return;
+    }
+    const assessment = assessLink(resolved.url);
     if (assessment.shouldWarn) {
       setLinkWarning(assessment);
       return;
@@ -1452,7 +1473,17 @@ export default function App() {
 
   function selectBrowserTab(tabId: string) {
     const tab = browserTabs.find((t) => t.id === tabId);
-    if (!tab || tabId === activeBrowserTabRef.current) return;
+    if (!tab) return;
+    if (tabId === activeBrowserTabRef.current) {
+      // Tapping the active tab when nothing loaded = load/retry it,
+      // never a silent no-op.
+      if (!browserResultRef.current && !browserLoading) {
+        browserAutoLoadKeyRef.current = '';
+        setBrowserError(null);
+        loadBrowserUrl(tab.url);
+      }
+      return;
+    }
     setActiveBrowserTabId(tabId);
     activeBrowserTabRef.current = tabId;
     loadBrowserUrl(tab.url);
@@ -1696,6 +1727,23 @@ export default function App() {
     // browserKey/browserTypeChars read refs only; rebind per view change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
+
+  // Opening Browser loads the active tab (2026-12-28: it showed
+  // "No page loaded" and did nothing). Once per tab+url; an error
+  // waits for the Retry tap instead of looping.
+  useEffect(() => {
+    const tab = browserTabs.find((t) => t.id === activeBrowserTabId);
+    if (!shouldAutoLoadBrowser({
+      view, gate, loading: browserLoading,
+      hasResult: Boolean(browserResult), hasError: Boolean(browserError),
+      tabId: activeBrowserTabId, tabUrl: tab?.url,
+      lastAutoKey: browserAutoLoadKeyRef.current,
+    })) return;
+    browserAutoLoadKeyRef.current = `${activeBrowserTabId}|${tab?.url}`;
+    if (tab) loadBrowserUrl(tab.url);
+    // loadBrowserUrl reads refs/state setters; key guard prevents loops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, gate, browserLoading, browserResult, browserError, activeBrowserTabId, browserTabs]);
 
 
   async function loadAliases(): Promise<AltaAlias[]> {
@@ -2914,8 +2962,8 @@ export default function App() {
       name: 'Axlion Dextram 3.2',
       role: 'Coder · chat + tools',
       model: 'Chat + tools',
-      badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
-      note: status?.secrets.GROQ_API_KEY
+      badge: secretBadge(status?.secrets?.GROQ_API_KEY, 'GROQ_API_KEY'),
+      note: status?.secrets?.GROQ_API_KEY
         ? 'Ready via the chat function.'
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
@@ -2923,8 +2971,8 @@ export default function App() {
       name: 'Kobi 1.0',
       role: 'Research + tools',
       model: 'Chat + tools',
-      badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
-      note: status?.secrets.GROQ_API_KEY
+      badge: secretBadge(status?.secrets?.GROQ_API_KEY, 'GROQ_API_KEY'),
+      note: status?.secrets?.GROQ_API_KEY
         ? 'Ready via the chat function.'
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
@@ -2932,8 +2980,8 @@ export default function App() {
       name: 'Astra 1.0',
       role: 'Everyday chat + tools',
       model: 'Chat + tools',
-      badge: secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY'),
-      note: status?.secrets.GROQ_API_KEY
+      badge: secretBadge(status?.secrets?.GROQ_API_KEY, 'GROQ_API_KEY'),
+      note: status?.secrets?.GROQ_API_KEY
         ? 'Ready via the chat function.'
         : 'Needs GROQ_API_KEY set in the host env (Vercel/Netlify).',
     },
@@ -2941,8 +2989,8 @@ export default function App() {
       name: 'Kobi 1.1',
       role: 'Research · deep variant',
       model: 'Chat + tools · free tier',
-      badge: secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY'),
-      note: status?.secrets.GEMINI_API_KEY
+      badge: secretBadge(status?.secrets?.GEMINI_API_KEY, 'GEMINI_API_KEY'),
+      note: status?.secrets?.GEMINI_API_KEY
         ? 'Ready via the chat function.'
         : 'Needs GEMINI_API_KEY set in the host env (Vercel/Netlify).',
     },
@@ -2950,8 +2998,8 @@ export default function App() {
       name: 'Kobi 1.2',
       role: 'Research · fast variant',
       model: 'Chat + tools · free tier',
-      badge: secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY'),
-      note: status?.secrets.GEMINI_API_KEY
+      badge: secretBadge(status?.secrets?.GEMINI_API_KEY, 'GEMINI_API_KEY'),
+      note: status?.secrets?.GEMINI_API_KEY
         ? 'Ready via the chat function.'
         : 'Needs GEMINI_API_KEY set in the host env (Vercel/Netlify).',
     },
@@ -2959,7 +3007,7 @@ export default function App() {
       name: 'Grolo Macher 1.0',
       role: 'Video generation · max 20s',
       model: 'Video',
-      badge: secretBadge(status?.secrets.kaggleReady, 'KAGGLE_API_TOKEN'),
+      badge: secretBadge(status?.secrets?.kaggleReady, 'KAGGLE_API_TOKEN'),
       note:
         'Wired: Axlion queues a private GPU run with your prompt/length/dialogue, ' +
         'generates the character voice server-side, and polls for the finished clip.',
@@ -3601,7 +3649,7 @@ export default function App() {
                   onFocus={() => { addressEditingRef.current = true; }}
                   onBlur={() => { addressEditingRef.current = false; }}
                   onChange={(e) => setBrowserUrl(e.target.value)}
-                  placeholder="https://example.com"
+                  placeholder="Search words or a website — e.g. cats, wikipedia.org"
                   aria-label="Browser address"
                 />
                 <button className="primary-button" type="submit" disabled={browserLoading}>
@@ -3610,7 +3658,23 @@ export default function App() {
               </form>
 
               {altaNotice && <p className="muted" role="status">{altaNotice}</p>}
-              {browserError && <p className="error-note" role="alert">{browserError}</p>}
+              {browserError && (
+                <div className="browser-error-box" role="alert">
+                  <p className="error-note">{browserError}</p>
+                  <button
+                    className="primary-button"
+                    type="button"
+                    disabled={browserLoading}
+                    onClick={() => {
+                      browserAutoLoadKeyRef.current = '';
+                      setBrowserError(null);
+                      guardedBrowse(lastBrowseAttemptRef.current || browserUrl);
+                    }}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
               {linkWarning && (
                 <div className={`link-protector link-protector-${linkWarning.level}`} role="alert">
                   <p className="link-protector-title">
@@ -3781,12 +3845,40 @@ export default function App() {
                     </details>
                   )}
                 </>
+              ) : browserLoading ? (
+                <div
+                  className="browser-head browser-head-empty browser-head-loading-state"
+                  role="status"
+                  aria-live="polite"
+                  data-browser-build={BROWSER_BUILD_MARKER}
+                >
+                  <p>Loading page…</p>
+                  <p className="muted small">
+                    Server Chromium is opening {lastBrowseAttemptRef.current || browserUrl || 'the page'}.
+                    Cold start can take a bit — if it hangs, you get an error with Retry, not a blank screen.
+                  </p>
+                </div>
               ) : (
-                !browserLoading && (
-                  <div className="browser-head browser-head-empty" role="status">
-                    No page loaded
+                <div
+                  className="browser-head browser-head-empty"
+                  role="status"
+                  data-browser-build={BROWSER_BUILD_MARKER}
+                >
+                  <p>No page loaded yet.</p>
+                  <p className="muted small">
+                    Type search words or a website above and tap Go — or start here:
+                  </p>
+                  <div className="browser-start-actions">
+                    <button className="primary-button" type="button"
+                      onClick={() => guardedBrowse(browserUrl || 'https://example.com')}>
+                      {browserUrl ? 'Load address above' : 'Load example.com'}
+                    </button>
+                    <button className="ghost-button" type="button"
+                      onClick={() => guardedBrowse('https://en.wikipedia.org/wiki/Cat')}>
+                      Wikipedia: Cat
+                    </button>
                   </div>
-                )
+                </div>
               )}
               <details className="browser-help">
                 <summary aria-label="Browser help">? Help</summary>
@@ -4076,17 +4168,17 @@ export default function App() {
                 <h3>Connections</h3>
                 <p className="muted small">Which engines are wired up. Names only, never values.</p>
               <div className="badge-row">
-                {secretBadge(status?.secrets.GROQ_API_KEY, 'GROQ_API_KEY')}
-                {secretBadge(status?.secrets.GEMINI_API_KEY, 'GEMINI_API_KEY')}
-                {secretBadge(status?.secrets.CLOUDFLARE_WORKERS_AI_TOKEN, 'CLOUDFLARE_WORKERS_AI_TOKEN')}
-                {secretBadge(status?.secrets.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID')}
-                {secretBadge(status?.secrets.OPENROUTER_API_KEY, 'OPENROUTER_API_KEY')}
-                {secretBadge(status?.secrets.SAMBANOVA_API_KEY, 'SAMBANOVA_API_KEY')}
-                {secretBadge(status?.secrets.NVIDIA_API_KEY, 'NVIDIA_API_KEY (trial/eval only)')}
-                {secretBadge(status?.secrets.ELEVENLABS_API_KEY, 'ELEVENLABS_API_KEY')}
-                {secretBadge(status?.secrets.KAGGLE_API_TOKEN, 'KAGGLE_API_TOKEN')}
-                {secretBadge(status?.secrets.KAGGLE_USERNAME, 'KAGGLE_USERNAME')}
-                {secretBadge(status?.secrets.KAGGLE_KEY, 'KAGGLE_KEY')}
+                {secretBadge(status?.secrets?.GROQ_API_KEY, 'GROQ_API_KEY')}
+                {secretBadge(status?.secrets?.GEMINI_API_KEY, 'GEMINI_API_KEY')}
+                {secretBadge(status?.secrets?.CLOUDFLARE_WORKERS_AI_TOKEN, 'CLOUDFLARE_WORKERS_AI_TOKEN')}
+                {secretBadge(status?.secrets?.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID')}
+                {secretBadge(status?.secrets?.OPENROUTER_API_KEY, 'OPENROUTER_API_KEY')}
+                {secretBadge(status?.secrets?.SAMBANOVA_API_KEY, 'SAMBANOVA_API_KEY')}
+                {secretBadge(status?.secrets?.NVIDIA_API_KEY, 'NVIDIA_API_KEY (trial/eval only)')}
+                {secretBadge(status?.secrets?.ELEVENLABS_API_KEY, 'ELEVENLABS_API_KEY')}
+                {secretBadge(status?.secrets?.KAGGLE_API_TOKEN, 'KAGGLE_API_TOKEN')}
+                {secretBadge(status?.secrets?.KAGGLE_USERNAME, 'KAGGLE_USERNAME')}
+                {secretBadge(status?.secrets?.KAGGLE_KEY, 'KAGGLE_KEY')}
               </div>
               <p className="muted small">
                 Chat fallback chain: primary route, then free backup routes. Only routes with a key set are tried, so one free
@@ -4106,11 +4198,11 @@ export default function App() {
                 <h3>GitHub repos</h3>
                 <p className="muted small">
                   Axlion can create a new <strong>private</strong> GitHub repo by itself — gate plus your
-                  approval tap, private only, nothing deleted. {status?.secrets.AXLION_GITHUB_TOKEN
+                  approval tap, private only, nothing deleted. {status?.secrets?.AXLION_GITHUB_TOKEN
                     ? 'Token is set on the server.'
                     : 'Not set up yet: create a GitHub fine-grained token (Settings → Developer settings → Personal access tokens → Fine-grained tokens; resource owner idatacoreinstitute-maker, All repositories, Administration: Read and write), paste it as AXLION_GITHUB_TOKEN in Vercel Production env, then redeploy.'}
                 </p>
-                <div className="badge-row">{secretBadge(status?.secrets.AXLION_GITHUB_TOKEN, 'AXLION_GITHUB_TOKEN')}</div>
+                <div className="badge-row">{secretBadge(status?.secrets?.AXLION_GITHUB_TOKEN, 'AXLION_GITHUB_TOKEN')}</div>
                 <label className="field">
                   <span>New private repo name</span>
                   <input value={repoName} onChange={(e) => { setRepoName(e.target.value); setRepoAsk(''); setImportAsk(null); }} placeholder="axmigrate-incinerate-test" />

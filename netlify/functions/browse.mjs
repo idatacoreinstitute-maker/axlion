@@ -156,8 +156,16 @@ export async function handler(event) {
 
   let context;
   try {
-    const browser = await getWarmBrowser();
-    context = await browser.createBrowserContext();
+    let browser = await getWarmBrowser();
+    try {
+      context = await browser.createBrowserContext();
+    } catch {
+      // Warm Chromium died between requests (container freeze/thaw):
+      // relaunch once instead of failing every load until cold start.
+      warmBrowserPromise = null;
+      browser = await getWarmBrowser();
+      context = await browser.createBrowserContext();
+    }
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
     page.setDefaultNavigationTimeout(20_000);
@@ -210,7 +218,15 @@ export async function handler(event) {
       }, request.session.localStorage);
     }
 
-    await page.goto(request.url, { waitUntil: 'domcontentloaded' });
+    // Slow/heavy pages can miss domcontentloaded while already
+    // showing real content — screenshot what loaded instead of
+    // failing the whole browse ("can't load properly"). Only a
+    // page that never committed (still about:blank) is an error.
+    try {
+      await page.goto(request.url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+    } catch (err) {
+      if (!page.url() || page.url() === 'about:blank') throw err;
+    }
     // YouTube stability: the player hydrates late and a screenshot
     // taken at domcontentloaded is a grey poster. Wait for the
     // video element + a minimum settle on YouTube hosts.

@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BROWSER_BUILD_MARKER,
   MAX_BROWSER_TABS,
   NEW_TAB_URL,
+  resolveBrowserAddress,
+  shouldAutoLoadBrowser,
   browseCacheKey,
   cacheableBrowseResult,
   closeBrowserTab,
@@ -247,4 +250,45 @@ test('history index corruption clamps in push/step; active invariant helper', as
   assert.equal(resolveActiveTabId(tabs, 'b'), 'b');
   assert.equal(resolveActiveTabId(tabs, 'gone'), 'a');
   assert.equal(resolveActiveTabId([], 'gone'), null);
+});
+
+test('omnibox: words search, hosts navigate, schemes pass to protector', () => {
+  assert.equal(resolveBrowserAddress('').kind, 'empty');
+  assert.equal(resolveBrowserAddress('   ').kind, 'empty');
+  // The reported dead path: bare words used to become https://cats.
+  const bare = resolveBrowserAddress('cats');
+  assert.equal(bare.kind, 'search');
+  assert.match(bare.url, /^https:\/\/lite\.duckduckgo\.com\/lite\/\?q=cats$/);
+  const phrase = resolveBrowserAddress('how do cats purr?');
+  assert.equal(phrase.kind, 'search');
+  assert.equal(phrase.query, 'how do cats purr?');
+  assert.deepEqual(resolveBrowserAddress('wikipedia.org/wiki/Cat'),
+    { kind: 'url', url: 'https://wikipedia.org/wiki/Cat', query: '' });
+  assert.equal(resolveBrowserAddress('example.com:8080/x').url,
+    'https://example.com:8080/x');
+  assert.equal(resolveBrowserAddress('https://example.com').kind, 'url');
+  assert.equal(resolveBrowserAddress('javascript:alert(1)').kind, 'scheme');
+  assert.equal(resolveBrowserAddress('file:///etc/passwd').kind, 'scheme');
+});
+
+test('auto-load: opening Browser loads active tab once, never loops', () => {
+  const base = { view: 'browser', gate: 'unlocked', loading: false,
+    hasResult: false, hasError: false, tabId: 'a',
+    tabUrl: 'https://example.com', lastAutoKey: '' };
+  assert.equal(shouldAutoLoadBrowser(base), true);
+  assert.equal(shouldAutoLoadBrowser({ ...base, lastAutoKey: 'a|https://example.com' }), false);
+  assert.equal(shouldAutoLoadBrowser({ ...base, gate: 'locked' }), false);
+  assert.equal(shouldAutoLoadBrowser({ ...base, view: 'comms' }), false);
+  assert.equal(shouldAutoLoadBrowser({ ...base, loading: true }), false);
+  assert.equal(shouldAutoLoadBrowser({ ...base, hasResult: true }), false);
+  // Error waits for Retry tap instead of hammering the server.
+  assert.equal(shouldAutoLoadBrowser({ ...base, hasError: true }), false);
+  assert.equal(shouldAutoLoadBrowser({ ...base, tabUrl: NEW_TAB_URL }), false);
+  assert.equal(shouldAutoLoadBrowser({ ...base, tabUrl: '' }), false);
+  assert.match(BROWSER_BUILD_MARKER, /browser-autoload-search-retry/);
+});
+
+test('omnibox: spaces always search, even glued onto a host', () => {
+  assert.equal(resolveBrowserAddress('https://example.comhow do cats purr').kind, 'search');
+  assert.equal(resolveBrowserAddress('example.com cats').kind, 'search');
 });

@@ -1,6 +1,13 @@
 export const MAX_BROWSER_TABS: number;
 export const MAX_BROWSER_HISTORY: number;
 export const NEW_TAB_URL: string;
+export const BROWSER_BUILD_MARKER: string;
+export function resolveBrowserAddress(raw: string):
+  { kind: 'empty' | 'url' | 'search' | 'scheme'; url: string; query: string };
+export function shouldAutoLoadBrowser(state: {
+  view?: string; gate?: string; loading?: boolean; hasResult?: boolean;
+  hasError?: boolean; tabId?: string; tabUrl?: string; lastAutoKey?: string;
+}): boolean;
 export interface BrowserTab { id: string; url: string; title: string; thumbnail?: string; pinned?: boolean }
 export interface BrowserHistoryEntry { url: string; title: string }
 export interface BrowserHistory { entries: BrowserHistoryEntry[]; index: number }

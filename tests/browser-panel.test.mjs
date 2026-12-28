@@ -72,3 +72,31 @@ test('browser screen is normal 16:9 laptop, fits panel readable', async () => {
   assert.match(css, /\.browser-head img \{[^}]*height: 100%; object-fit: contain;/);
   assert.doesNotMatch(panel, /objectFit: 'cover'/);
 });
+
+test('browser loads on open, searches words, errors get Retry (2026-12-28)', () => {
+  // Auto-load effect wired to the pure guard, once per tab+url.
+  assert.match(app, /shouldAutoLoadBrowser\(\{/);
+  assert.match(app, /browserAutoLoadKeyRef\.current = `\$\{activeBrowserTabId\}\|\$\{tab\?\.url\}`/);
+  // Omnibox: search words vs hosts, empty address explains itself.
+  assert.match(app, /resolveBrowserAddress\(rawUrl\)/);
+  assert.match(app, /Type a website \(wikipedia\.org\) or search words/);
+  assert.match(panel, /Search words or a website/);
+  // Visible loading state instead of a blank screen while Chromium runs.
+  assert.match(panel, /Loading page…/);
+  assert.match(panel, /browser-head-loading-state/);
+  assert.doesNotMatch(panel, /!browserLoading && \(\s*<div className="browser-head browser-head-empty"/);
+  // Error box with a real Retry of the last attempt.
+  assert.match(panel, /browser-error-box/);
+  assert.match(panel, /guardedBrowse\(lastBrowseAttemptRef\.current \|\| browserUrl\)/);
+  // Start page is actionable, not a dead "No page loaded".
+  assert.match(panel, /Load example\.com|Load address above/);
+  assert.match(panel, /data-browser-build=\{BROWSER_BUILD_MARKER\}/);
+  // Hard timeout so a hung browse surfaces instead of spinning forever.
+  assert.match(app, /timeoutMs: 55_000/);
+  const lib = readFileSync(new URL('../src/lib.ts', import.meta.url), 'utf8');
+  assert.match(lib, /timed out after/);
+  // Server: slow page screenshots what loaded; dead warm Chromium relaunches.
+  const browse = readFileSync(new URL('../netlify/functions/browse.mjs', import.meta.url), 'utf8');
+  assert.match(browse, /page\.url\(\) === 'about:blank'\) throw err/);
+  assert.match(browse, /warmBrowserPromise = null;\s*\n\s*browser = await getWarmBrowser\(\)/);
+});

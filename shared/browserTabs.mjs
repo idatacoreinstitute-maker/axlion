@@ -11,6 +11,71 @@
 export const MAX_BROWSER_TABS = 8;
 export const MAX_BROWSER_HISTORY = 50;
 export const NEW_TAB_URL = 'about:blank';
+/** Visible build marker: proves production serves the Browser fix. */
+export const BROWSER_BUILD_MARKER = 'browser-autoload-search-retry-2026-12-28';
+
+/**
+ * Omnibox resolution (2026-12-28 fix: typing words did nothing useful —
+ * "cats" became https://cats and died in DNS). A real host/path is a
+ * URL; anything else is a search. Dangerous schemes pass through
+ * untouched so the link protector can warn on them explicitly.
+ * Returns { kind: 'empty'|'url'|'search'|'scheme', url, query }.
+ */
+export function resolveBrowserAddress(raw) {
+  const input = typeof raw === 'string' ? raw.trim().slice(0, 2000) : '';
+  if (!input) return { kind: 'empty', url: '', query: '' };
+  // "example.com:8080/path" is host:port, not a scheme.
+  const hostPort = /^[a-z0-9.-]+\.[a-z]{2,}:\d+(?:[/?#]|$)/i.test(input);
+  const scheme = hostPort
+    ? null
+    : input.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase();
+  if (scheme && !['http', 'https'].includes(scheme)) {
+    return { kind: 'scheme', url: input, query: '' };
+  }
+  // Spaces mean search words, even glued onto a scheme/host by
+  // typing over an address that never got selected.
+  if (/\s/.test(input)) {
+    return {
+      kind: 'search',
+      url: `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(input)}`,
+      query: input,
+    };
+  }
+  if (scheme) return { kind: 'url', url: input, query: '' };
+  // Host-like: no spaces, a dot in the host part (or localhost/IP),
+  // optional port/path/query. "wikipedia.org/wiki/Cat" is a URL;
+  // "how do cats purr" and bare "cats" are searches.
+  const hostPart = input.split(/[/?#]/)[0];
+  const hostOnly = hostPart.split(':')[0];
+  const hostLike = !/\s/.test(input) && (
+    hostOnly === 'localhost' ||
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(hostOnly) ||
+    /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(hostOnly)
+  );
+  if (hostLike) return { kind: 'url', url: `https://${input}`, query: '' };
+  return {
+    kind: 'search',
+    url: `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(input)}`,
+    query: input,
+  };
+}
+
+/**
+ * Should opening the Browser auto-load the active tab? (2026-12-28:
+ * opening Browser showed "No page loaded" and did nothing — the
+ * restored tab never loaded until Go was tapped.) Yes exactly once
+ * per tab+url when unlocked, idle, no result, no error, real URL.
+ * New-tab/blank stays blank; an error waits for the Retry tap.
+ */
+export function shouldAutoLoadBrowser({
+  view, gate, loading, hasResult, hasError, tabId, tabUrl, lastAutoKey,
+} = {}) {
+  if (view !== 'browser' || gate !== 'unlocked') return false;
+  if (loading || hasResult || hasError) return false;
+  const url = cleanUrl(tabUrl);
+  if (!url || url === NEW_TAB_URL) return false;
+  return `${tabId ?? ''}|${url}` !== (lastAutoKey ?? '');
+}
 
 const cleanUrl = (url) =>
   typeof url === 'string' ? url.trim().slice(0, 2000) : '';

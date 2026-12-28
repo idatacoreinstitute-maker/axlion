@@ -363,9 +363,19 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .browser-help { margin-top: 0.75rem; }
 .browser-help > summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .browser-head-empty {
-  display: grid; place-items: center;
-  color: var(--muted); cursor: default;
+  display: grid; place-items: center; align-content: center; gap: 0.4rem;
+  color: var(--muted); cursor: default; text-align: center; padding: 1rem;
 }
+.browser-head-empty p { margin: 0; }
+.browser-start-actions {
+  display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center;
+  margin-top: 0.4rem;
+}
+.browser-error-box {
+  display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+  margin: 0.5rem 0;
+}
+.browser-error-box .error-note { margin: 0; flex: 1 1 240px; }
 /* TanStack Router + Query browser shell: tabs + history */
 .browser-tabs {
   display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;
