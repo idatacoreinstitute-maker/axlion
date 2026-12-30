@@ -108,13 +108,13 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const data = await callFunction<{ message?: { content?: string } }>('chat', {
+      const data = await callFunction<{ message?: { content?: string }; notice?: string }>('chat', {
         signal: controller.signal,
-        timeoutMs: 35_000,
+        timeoutMs: 55_000, // fallback chain budget server-side is 45s
         body: {
           mode: 'n4m',
-          // No model sent: n4m has one brain pinned server-side,
-          // internal only. This panel shows only n4m.
+          // No model sent: n4m brain chain is server-side only.
+          // This panel shows only n4m.
           prompt: buildn4mPrompt({ messages: chat, memories, approvals, text }),
         },
       });
@@ -124,6 +124,7 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
       const content = parsed.text || 'I have a tool proposal for you — check the card below.';
       if (parsed.proposal) { setToolProposal(parsed.proposal); setToolState('idle'); setToolReceipt(''); }
       else if (parsed.error) setNotice(parsed.error);
+      else if (data.notice) setNotice(data.notice);
       const reply = createChatMessage({ id: uid(), role: 'assistant', text: content }).message!;
       setChat((c) => appendChatMessage(c, reply));
     } catch (err) {
@@ -159,6 +160,25 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
           body: { url, action: 'goto' }, timeoutMs: 55_000,
         });
         receipt = `Done — read ${data.title || data.url} (${data.url}). ${String(data.text ?? '').replace(/\s+/g, ' ').slice(0, 600)}`;
+      } else if (prop.tool === 'status.read') {
+        // Read-only: quota + Grolo Cloud quote. Nothing spends.
+        const [quota, quote] = await Promise.all([
+          callFunction<Record<string, unknown>>('quota', { timeoutMs: 20_000 }).catch(() => null),
+          callFunction<Record<string, unknown>>('grolo-cloud-status', {
+            query: '?action=quote&durationSeconds=10', timeoutMs: 20_000,
+          }).catch(() => null),
+        ]);
+        const bits: string[] = [];
+        const services = (quota as { services?: Array<Record<string, unknown>> } | null)?.services;
+        if (Array.isArray(services)) {
+          for (const s of services.slice(0, 8)) {
+            bits.push(`${s.label ?? s.id}: ${s.used ?? '?'}${s.total ? `/${s.total}` : ''} ${s.unit ?? ''}`.trim());
+          }
+        }
+        if (quote) bits.push(`Grolo Cloud 10s quote: ${JSON.stringify(quote).slice(0, 300)}`);
+        receipt = bits.length
+          ? `Done — status read (nothing spent): ${bits.join(' · ')}`
+          : 'Needs attention — status endpoints gave nothing readable. Nothing was faked.';
       } else if (prop.tool === 'flow.clip') {
         // Semi-auto: approval tap opens Flow + copies prompt; Afraz
         // pastes and taps Generate himself. Nothing auto-generates.

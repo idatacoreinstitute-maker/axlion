@@ -761,60 +761,90 @@ export const n4mSystemPrompt =
   'Use only the device memories in the prompt; never invent a memory. ' +
   'Never claim an external action ran, sent, posted, bought, deployed, or spent. ' +
   'External actions need Afraz approval first and approval alone executes nothing.';
-// n4m brain: ONE pinned model, internal only. The id lives server-side
-// only; the client sends no model and the UI shows only n4m. No other
-// model may answer as n4m (exactModelOnly), so a brain outage is an
-// honest error, never a silent swap.
+// n4m brain: Groq 20B speed model FIRST, internal only. The id
+// lives server-side; the client sends no model and the UI shows only
+// n4m. FIX (Afraz 2026-12-30 "gives up after a few requests"): the
+// old exactModelOnly pin meant one Groq 429 (shared free quota —
+// same key feeds Astra/Kobi/Vexeno/n4m) or one timeout = dead n4m
+// with no fallback. Now failure falls through the existing free
+// lanes (other Groq models, then env-keyed Gemini/Cloudflare/
+// OpenRouter-free/SambaNova/NVIDIA/Mistral/Cerebras). UI still
+// shows ONLY n4m; a branded notice says it switched brains.
 export const n4mBrainModel = 'openai/gpt-oss-20b';
-// Speed (Afraz 2026-12-30): 15s per attempt; retry only on an
-// empty reply, so worst case is 2 x 15s = 30s, never ~80s.
-export const n4mTimeoutMs = 15_000;
-export function buildn4mRequest({ prompt, retry = false } = {}) {
+// Speed: 12s per attempt, 45s whole-chain budget (serverless cap
+// 60s). Primary normally answers in ~1-3s; the budget only gets
+// spent when lanes are actually failing, and attempts shrink as
+// the deadline approaches (runProviderChain shares one deadline).
+export const n4mTimeoutMs = 12_000;
+export const n4mTotalBudgetMs = 45_000;
+export function buildn4mRequest({ prompt, retry = false, model = n4mBrainModel } = {}) {
   return {
-    model: n4mBrainModel,
+    model,
     messages: [
       { role: 'system', content: n4mSystemPrompt },
       { role: 'user', content: trimNeoisPrompt(prompt, 6000) },
     ],
     // Groq gpt-oss accepts low/medium/high only ('minimal' 400s);
-    // low is the floor. Thinking tokens count against max_tokens,
-    // so caps carry headroom but stay right-sized for agent replies.
-    reasoning_effort: 'low',
+    // low is the floor. Other lanes reject the field, so it rides
+    // only on gpt-oss models. Thinking tokens count against
+    // max_tokens, so caps carry headroom.
+    ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}),
     max_tokens: retry ? 2000 : 1200,
     temperature: 0.6,
   };
 }
-async function handlen4m(event, body) {
+/** Plain branded failure copy. All-429 = quota everywhere. */
+export function n4mFailureMessage(attempts = [], noProvider = false) {
+  const list = Array.isArray(attempts) ? attempts : [];
+  const quota = list.length > 0 && list.every((a) => /\(429\)|rate limit|quota/i.test(String(a)));
+  if (quota) {
+    return 'n4m hit free quota everywhere right now. It resets daily — tap Retry later. No reply was faked.';
+  }
+  if (noProvider) return 'n4m has no brain key set yet. No reply was faked.';
+  return 'n4m brain is unavailable right now. No reply was faked. Tap Retry.';
+}
+export async function handlen4m(event, body, deps = {}) {
   if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
     return json(400, { error: 'n4m prompt must be a non-empty string.' });
   }
-  const blocked = await accessGate(event);
+  const blocked = await accessGate(event, deps.env ?? process.env);
   if (blocked) return blocked;
-  // One retry ONLY on an empty/thinking-only reply, same pinned
-  // brain, larger cap. Generic errors/timeouts fail fast instead
-  // of double-waiting. Never another model, never faked.
+  const started = Date.now();
   let lastErr = null;
+  // Pass 1 normal cap; pass 2 only if every lane returned
+  // thinking-only/empty text (stripped to nothing), larger cap,
+  // sharing the same overall deadline so worst case stays bounded.
   for (const retry of [false, true]) {
+    const remaining = n4mTotalBudgetMs - (Date.now() - started);
+    if (retry && remaining < 3_000) break;
     try {
       const out = await runProviderChain({
+        env: deps.env ?? process.env,
+        fetchImpl: deps.fetchImpl ?? fetch,
         requestedModel: n4mBrainModel,
-        exactModelOnly: true,
         timeoutMs: n4mTimeoutMs,
-        totalBudgetMs: n4mTimeoutMs,
-        buildBody: () => buildn4mRequest({ prompt: body.prompt, retry }),
+        totalBudgetMs: Math.max(3_000, remaining),
+        buildBody: (providerModel) =>
+          buildn4mRequest({ prompt: body.prompt, retry, model: providerModel }),
       });
       const content = cleanAssistantText(stripReasoningLeak(out.message?.content ?? ''));
       if (!content) {
         const empty = new Error('empty reply after stripping thinking');
         empty.emptyReply = true;
+        empty.attempts = out.attempts ?? [];
         throw empty;
       }
-      // No model/provider/attempts in the response: UI shows only n4m.
-      return json(200, { message: { role: 'assistant', content }, mode: 'n4m' });
+      const switched = out.fallback === true || out.model !== n4mBrainModel
+        || (out.attempts ?? []).length > 0;
+      // No model/provider/attempts in the response: UI shows only
+      // n4m, plus the honest branded switched-brains notice.
+      return json(200, {
+        message: { role: 'assistant', content },
+        mode: 'n4m',
+        ...(switched ? { notice: 'n4m switched brains to stay alive.' } : {}),
+      });
     } catch (err) {
       lastErr = err;
-      // Server log only (attempts are sanitized): the generic UI
-      // error hid the real cause from runtime logs before.
       console.error('n4m attempt failed', retry ? 'retry' : 'first',
         err?.message ?? err, err?.attempts ?? []);
       const emptyReply = err.emptyReply
@@ -822,9 +852,8 @@ async function handlen4m(event, body) {
       if (!emptyReply) break;
     }
   }
-  // Generic error only: provider/model names never reach the n4m UI.
   return json(lastErr?.noProvider ? 503 : 502, {
-    error: 'n4m brain is unavailable right now. No reply was faked.',
+    error: n4mFailureMessage(lastErr?.attempts ?? [], lastErr?.noProvider === true),
   });
 }
 

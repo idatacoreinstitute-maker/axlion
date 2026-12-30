@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { n4mLabel, n4mVersion, n4mTools, n4mHonestNote, createMemory, searchMemories, forgetMemory, createApproval, decideApproval, pendingApprovals, createChatMessage, appendChatMessage, buildn4mPrompt, extractn4mReply, resolven4mReply, runn4mLocalCommand, executeApprovedLocal } from '../shared/n4m.mjs';
-import { buildn4mRequest, n4mBrainModel, n4mSystemPrompt, n4mTimeoutMs } from '../netlify/functions/chat.mjs';
+import { buildn4mRequest, handlen4m, n4mBrainModel, n4mFailureMessage, n4mSystemPrompt, n4mTimeoutMs, n4mTotalBudgetMs } from '../netlify/functions/chat.mjs';
+import { validaten4mTool } from '../shared/n4mTools.mjs';
 import { BACKEND_UNREACHABLE_MESSAGE } from '../src/lib.ts';
 import { SIDEBAR_VIEWS } from '../src/lib.ts';
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
@@ -95,24 +96,30 @@ test('chat history caps and prompt carries memory + pending approvals', () => {
   assert.ok(prompt.length <= 6000);
 });
 
-test('n4m brain: one pinned Groq speed model internal only, UI shows only n4m', () => {
+test('n4m brain: Groq 20B first + free fallback chain, UI shows only n4m', () => {
   // Speed fix 2026-12-30: Groq 20B, not Gemini thinking latency.
   assert.equal(n4mBrainModel, 'openai/gpt-oss-20b');
   assert.equal(buildn4mRequest({ prompt: 'hi' }).model, 'openai/gpt-oss-20b');
-  assert.equal(buildn4mRequest({ model: 'gemini-helium', prompt: 'hi' }).model, 'openai/gpt-oss-20b');
+  assert.equal(buildn4mRequest({ model: 'gemini-3.5-flash-lite', prompt: 'hi' }).model, 'gemini-3.5-flash-lite');
+  // reasoning_effort rides only on gpt-oss lanes (others 400 on it).
+  assert.equal(buildn4mRequest({ model: 'gemini-3.5-flash-lite', prompt: 'hi' }).reasoning_effort, undefined);
   // Groq gpt-oss accepts low/medium/high only; 'minimal' would 400.
   assert.equal(buildn4mRequest({ prompt: 'hi' }).reasoning_effort, 'low');
   assert.equal(buildn4mRequest({ prompt: 'hi' }).max_tokens, 1200);
   assert.equal(buildn4mRequest({ prompt: 'hi', retry: true }).reasoning_effort, 'low');
   assert.equal(buildn4mRequest({ prompt: 'hi', retry: true }).max_tokens, 2000);
   assert.equal(buildn4mRequest({ prompt: 'hi' }).temperature, 0.6);
-  assert.equal(n4mTimeoutMs, 15_000);
+  assert.equal(n4mTimeoutMs, 12_000);
+  assert.equal(n4mTotalBudgetMs, 45_000);
   // Client sends no model and names no brain anywhere in the panel.
   assert.doesNotMatch(panel, /model:/);
   assert.doesNotMatch(panel, /helium|gpt|gemini|nemo|spark|hydrogen/i);
   const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
-  assert.match(chat, /exactModelOnly: true/);
-  assert.match(chat, /n4m brain is unavailable right now/);
+  // Give-up fix: NO exactModelOnly pin in handlen4m anymore.
+  const n4mSection = chat.slice(chat.indexOf('export async function handlen4m'), chat.indexOf('// ---------- Vexeno'));
+  assert.doesNotMatch(n4mSection, /exactModelOnly/);
+  assert.match(chat, /n4m switched brains to stay alive/);
+  assert.match(chat, /hit free quota everywhere/);
   // Retry only on empty reply; generic errors fail fast.
   assert.match(chat, /emptyReply/);
   assert.match(chat, /if \(!emptyReply\) break;/);
@@ -255,4 +262,61 @@ test('n4m tools: proposals parse, validate, never execute without approval', asy
   assert.match(panel, /runToolProposal/);
   assert.match(panel, /grolo-submit/);
   assert.match(panel, /proposeFamilyJob/);
+});
+
+// Endurance: primary 429s after request 3 (shared free quota shape);
+// all 30 requests must still get replies via fallback lanes.
+test('n4m endurance: 30 requests, primary 429s after 3, fallback carries', async () => {
+  const env = { AXLION_ACCESS_CODE: 'test-code', GROQ_API_KEY: 'g', GEMINI_API_KEY: 'gm' };
+  const event = { headers: { 'x-axlion-access-code': 'test-code' } };
+  let primaryCalls = 0;
+  const fetchImpl = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    const isPrimary = url.includes('api.groq.com') && body.model === 'openai/gpt-oss-20b';
+    if (isPrimary) {
+      primaryCalls++;
+      if (primaryCalls > 3) {
+        return { ok: false, status: 429, json: async () => ({ error: { message: 'rate limit' } }) };
+      }
+    }
+    // Other Groq models also quota-dead (same key/account).
+    if (url.includes('api.groq.com') && primaryCalls > 3) {
+      return { ok: false, status: 429, json: async () => ({ error: { message: 'rate limit' } }) };
+    }
+    return { ok: true, status: 200, json: async () => ({
+      choices: [{ message: { role: 'assistant', content: 'a real reply' } }],
+    }) };
+  };
+  let switched = 0;
+  for (let i = 0; i < 30; i++) {
+    const res = await handlen4m(event, { prompt: `question ${i}` }, { env, fetchImpl });
+    assert.equal(res.statusCode, 200, `request ${i} failed: ${res.body}`);
+    const data = JSON.parse(res.body);
+    assert.ok(data.message.content.length > 0);
+    if (data.notice) { switched++; assert.equal(data.notice, 'n4m switched brains to stay alive.'); }
+    // No provider/model names leak to the UI payload.
+    assert.doesNotMatch(res.body, /groq|gemini|gpt-oss|flash/i);
+  }
+  assert.equal(switched, 27);
+});
+
+test('n4m all-429: honest quota message, no fake reply', async () => {
+  const env = { AXLION_ACCESS_CODE: 'test-code', GROQ_API_KEY: 'g', GEMINI_API_KEY: 'gm' };
+  const event = { headers: { 'x-axlion-access-code': 'test-code' } };
+  const fetchImpl = async () => ({ ok: false, status: 429,
+    json: async () => ({ error: { message: 'rate limit exceeded' } }) });
+  const res = await handlen4m(event, { prompt: 'hi' }, { env, fetchImpl });
+  assert.equal(res.statusCode, 502);
+  const data = JSON.parse(res.body);
+  assert.match(data.error, /hit free quota everywhere/);
+  assert.match(data.error, /resets daily/);
+  assert.doesNotMatch(res.body, /groq|gemini/i);
+  assert.match(n4mFailureMessage(['X m (429): rate limit']), /quota everywhere/);
+});
+
+test('n4m status.read tool: read-only proposal validates', () => {
+  const v = validaten4mTool({ tool: 'status.read', why: 'check quota' });
+  assert.ok(v.proposal);
+  assert.match(v.proposal.willNotTouch, /No spending/);
+  assert.match(panel, /status\.read/);
 });

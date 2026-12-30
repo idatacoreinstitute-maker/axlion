@@ -3,7 +3,7 @@
 // A proposal NEVER executes by itself: the client shows an approval
 // card (exact action / will touch / will not touch / reversible)
 // and only Afraz's Approve tap runs the existing surface.
-export const n4mToolNames = ['browser.read', 'grolo.clip', 'flow.clip', 'arkon.task', 'computer.tool'];
+export const n4mToolNames = ['browser.read', 'grolo.clip', 'flow.clip', 'arkon.task', 'computer.tool', 'status.read'];
 const COMPUTER_TOOLS = ['files.list', 'files.read', 'files.write', 'files.delete',
   'web.search', 'web.fetch', 'email.draft', 'text.transform', 'computer.status'];
 const clean = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -20,6 +20,13 @@ export function validaten4mTool(raw) {
       willTouch: 'n4m own Chromium browser session (read-only page load)',
       willNotTouch: 'No sign-in, no typing, no sending, no downloads',
       reversible: 'Yes — reading a page changes nothing' } };
+  }
+  if (tool === 'status.read') {
+    return { proposal: { tool, why: clean(raw.why, 200),
+      action: 'Read Axlion status: free quota + Grolo Cloud quote',
+      willTouch: 'Read-only status endpoints behind the gate',
+      willNotTouch: 'No spending, no generating, no sending, nothing changes',
+      reversible: 'Yes — reading status changes nothing' } };
   }
   if (tool === 'grolo.clip') {
     const prompt = clean(raw.prompt, 600);
@@ -80,5 +87,5 @@ export function parsen4mToolProposal(reply) {
 export const n4mToolPromptNote =
   'Tools: when Afraz asks you to browse/read a page, make a Grolo clip, hand work to an Arkon, or use the family computer, ' +
   'end your reply with exactly one block [[n4m-tool]]{"tool":"browser.read","target":"...","why":"..."}[[/n4m-tool]] ' +
-  '(tools: browser.read {target}, grolo.clip {prompt,seconds}, flow.clip {prompt} semi-auto Flow lane his tap per clip, arkon.task {task}, computer.tool {computerTool,args}). ' +
+  '(tools: browser.read {target}, grolo.clip {prompt,seconds}, flow.clip {prompt} semi-auto Flow lane his tap per clip, arkon.task {task}, computer.tool {computerTool,args}, status.read {} read-only quota/Grolo quote). ' +
   'The block only PROPOSES; Afraz approves on a card before anything runs. Never claim a tool already ran.';
