@@ -8,6 +8,13 @@ import { MicHearing, analyzeAudioFile, analyzeAudioArrayBuffer, type LiveFrame }
 import { callFunction } from './lib';
 import { classifyHearingUrl, blockedPlatformMessage } from '../shared/hearingUrl.mjs';
 import { HEARING_FILE_ACCEPT } from '../shared/hearingMedia.mjs';
+import { sectionEnergies, buildFeelPrompt, danceProfile } from '../shared/hearingFeel.mjs';
+
+// Astra 1.0 (everyday model). Route model must match the branded
+// registry entry axlion-astra-1-0 or the server will not apply
+// Astra's persona. UI shows branded names only.
+const ASTRA_BRANDED_ID = 'axlion-astra-1-0';
+const ASTRA_ROUTE_MODEL = 'openai/gpt-oss-20b';
 
 // Axlion hearing: Web Audio FFT analysis on-device. File or mic in;
 // loudness / pitch / tempo / spectrogram / key out, plus the compact
@@ -30,6 +37,12 @@ export default function Hearing({
   const [sourceName, setSourceName] = useState('');
   const [wavStored, setWavStored] = useState<boolean | null>(null);
   const [url, setUrl] = useState('');
+  const [feelStatus, setFeelStatus] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
+  const [feelText, setFeelText] = useState('');
+  const [feelError, setFeelError] = useState('');
+  const [feelElapsed, setFeelElapsed] = useState(0);
+  const [dancing, setDancing] = useState(true);
+  const [danceSection, setDanceSection] = useState(0);
   const micRef = useRef<MicHearing | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const speechAvailable = useMemo(() => {
@@ -49,6 +62,60 @@ export default function Hearing({
     () => (analysis ? hearingRepresentation(analysis, segments) : null),
     [analysis, segments],
   );
+
+  const feelSections = useMemo(
+    () => (analysis ? sectionEnergies(analysis) : []), [analysis]);
+  const dance = useMemo(
+    () => (analysis ? danceProfile(analysis, feelSections) : null),
+    [analysis, feelSections]);
+  const currentSection = feelSections[danceSection % Math.max(1, feelSections.length)];
+
+  // Dancer walks the track timeline: section (and its energy) changes
+  // in real time, looping, so drops get bigger moves than quiet parts.
+  useEffect(() => {
+    if (!dancing || !analysis || feelSections.length < 2) return;
+    const perSectionMs = Math.max(1200, (analysis.durationSeconds / feelSections.length) * 1000);
+    const id = window.setInterval(
+      () => setDanceSection((i) => (i + 1) % feelSections.length), perSectionMs);
+    return () => window.clearInterval(id);
+  }, [dancing, analysis, feelSections.length]);
+
+  // Named waiting state with a clock — never silent nothing.
+  useEffect(() => {
+    if (feelStatus !== 'working') return;
+    setFeelElapsed(0);
+    const started = Date.now();
+    const id = window.setInterval(
+      () => setFeelElapsed(Math.floor((Date.now() - started) / 1000)), 500);
+    return () => window.clearInterval(id);
+  }, [feelStatus]);
+
+  async function feelItWithAstra() {
+    if (!analysis || !representation || feelStatus === 'working') return;
+    setFeelStatus('working'); setFeelError(''); setFeelText('');
+    try {
+      const prompt = buildFeelPrompt(analysis, representation.text, {
+        sections: feelSections, hasTranscript: representation.hasTranscript,
+      });
+      const data = await callFunction<{
+        message?: { content?: string | null }; fallback?: boolean;
+      }>('chat', {
+        body: {
+          model: ASTRA_ROUTE_MODEL, brandedModel: ASTRA_BRANDED_ID,
+          messages: [{ role: 'user', content: prompt }],
+        },
+        timeoutMs: 90000,
+      });
+      const text = (data.message?.content ?? '').trim();
+      if (!text) throw new Error('Astra returned an empty reaction.');
+      setFeelText(text);
+      setFeelStatus('done');
+    } catch (err) {
+      setFeelError(err instanceof Error ? err.message
+        : 'Astra could not feel this one right now.');
+      setFeelStatus('error');
+    }
+  }
 
   // Spectrogram canvas: time →, log-frequency bands ↑.
   useEffect(() => {
@@ -78,6 +145,7 @@ export default function Hearing({
   function applyResult(result: { analysis: AudioAnalysis; wavStored: boolean | null }) {
     setAnalysis(result.analysis);
     setWavStored(result.wavStored);
+    setFeelStatus('idle'); setFeelText(''); setFeelError(''); setDanceSection(0);
   }
 
   async function onFile(file: File | undefined) {
@@ -134,7 +202,7 @@ export default function Hearing({
         const { analysis: clip, transcript: heard } = await micRef.current.stop();
         setTranscript(heard);
         setSourceName('microphone clip');
-        if (clip) setAnalysis(clip);
+        if (clip) { setAnalysis(clip); setFeelStatus('idle'); setFeelText(''); setFeelError(''); }
         else setError('Recording could not be decoded for full analysis; live hearing above still worked.');
       } finally {
         micRef.current = null;
@@ -249,6 +317,74 @@ export default function Hearing({
             <canvas ref={canvasRef} className="hearing-spectrogram"
               aria-label="Spectrogram: time left to right, pitch low at bottom to high at top" />
             <p className="muted small">Time → · low pitch bottom → high top · brighter = louder</p>
+            {dance && (
+              <div className="hearing-feel">
+                <div className="hearing-dancer-wrap">
+                  <svg
+                    className={`hearing-dancer mood-${dance.mood}${dancing ? ' is-dancing' : ''}`}
+                    viewBox="0 0 120 120" role="img"
+                    aria-label={dance.label}
+                    style={{
+                      ['--beat' as string]: `${dance.beatSeconds}s`,
+                      ['--amp' as string]: `${Math.round(4 + (currentSection?.energy ?? dance.amplitude) * 14)}px`,
+                      ['--sway' as string]: `${Math.round(3 + (currentSection?.energy ?? dance.amplitude) * 9)}deg`,
+                    }}
+                  >
+                    <ellipse className="dancer-shadow" cx="60" cy="108" rx="26" ry="5" />
+                    <g className="dancer-body">
+                      <circle cx="60" cy="30" r="13" />
+                      <path d="M60 43 L60 72" />
+                      <g className="dancer-arm arm-left"><path d="M60 52 L38 40" /></g>
+                      <g className="dancer-arm arm-right"><path d="M60 52 L82 40" /></g>
+                      <g className="dancer-leg leg-left"><path d="M60 72 L46 98" /></g>
+                      <g className="dancer-leg leg-right"><path d="M60 72 L74 98" /></g>
+                    </g>
+                  </svg>
+                  <div>
+                    <p className="hearing-dance-label">{dance.label}</p>
+                    {currentSection && (
+                      <p className="muted small">
+                        {currentSection.start.toFixed(0)}–{currentSection.end.toFixed(0)}s · {currentSection.label}
+                        {' '}· energy {currentSection.energy} · bass {currentSection.bass}
+                      </p>
+                    )}
+                    <button className="ghost-button" onClick={() => setDancing((d) => !d)}>
+                      {dancing ? 'Pause dance' : 'Dance'}
+                    </button>
+                  </div>
+                </div>
+                <div className="hearing-controls">
+                  <button className="ghost-button" disabled={feelStatus === 'working'}
+                    onClick={() => void feelItWithAstra()}>
+                    {feelStatus === 'working' ? 'Astra is feeling it…' : 'Feel it with Astra'}
+                  </button>
+                  <span className="muted small">
+                    Astra reads the spectrogram section by section and reacts like a human —
+                    dance map, goosebumps moment, body stuff. Reading the spectrogram, not
+                    literally hearing raw audio.
+                  </span>
+                </div>
+                {feelStatus === 'working' && (
+                  <p className="muted small" aria-live="polite">
+                    Working: Astra is reading the spectrogram and feeling the sections… {feelElapsed}s
+                  </p>
+                )}
+                {feelStatus === 'error' && (
+                  <div aria-live="polite">
+                    <p className="honest-note">Needs attention: {feelError}</p>
+                    <button className="ghost-button" onClick={() => void feelItWithAstra()}>
+                      Retry with Astra
+                    </button>
+                  </div>
+                )}
+                {feelStatus === 'done' && feelText && (
+                  <article className="hearing-feel-reaction" aria-live="polite">
+                    <h3>How Astra feels it</h3>
+                    {feelText.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}
+                  </article>
+                )}
+              </div>
+            )}
             {transcript.length > 0 ? (
               <>
                 <h3>Transcript</h3>

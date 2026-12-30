@@ -1109,6 +1109,32 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
 .hearing-representation { white-space: pre-wrap; word-break: break-word; border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; background: var(--surface); font-size: 0.82rem; line-height: 1.5; overflow-x: auto; }
 .hearing-url { flex: 1 1 260px; border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.7rem; background: var(--bg); color: inherit; font: inherit; }
 
+/* Audion + Astra feel-it: dancer synced to BPM + section energy. */
+.hearing-feel { border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; margin: 1rem 0; background: var(--surface); }
+.hearing-dancer-wrap { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.hearing-dancer { width: 120px; height: 120px; flex: 0 0 auto; }
+.hearing-dancer .dancer-shadow { fill: var(--border); opacity: 0.55; }
+.hearing-dancer .dancer-body { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
+.hearing-dancer .dancer-body circle { fill: var(--surface); }
+.hearing-dance-label { font-weight: 600; margin: 0 0 0.25rem; }
+.hearing-feel-reaction { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 0.5rem; line-height: 1.6; }
+.hearing-dancer.is-dancing .dancer-body { animation: hearing-bounce var(--beat, 0.5s) ease-in-out infinite alternate; transform-origin: 60px 100px; }
+.hearing-dancer.is-dancing.mood-calm .dancer-body,
+.hearing-dancer.is-dancing.mood-sway .dancer-body { animation-name: hearing-sway; animation-duration: calc(var(--beat, 0.857s) * 2); }
+.hearing-dancer.is-dancing .arm-left { animation: hearing-arm-l var(--beat, 0.5s) ease-in-out infinite alternate; transform-origin: 60px 52px; }
+.hearing-dancer.is-dancing .arm-right { animation: hearing-arm-r var(--beat, 0.5s) ease-in-out infinite alternate-reverse; transform-origin: 60px 52px; }
+.hearing-dancer.is-dancing.mood-big .arm-left,
+.hearing-dancer.is-dancing.mood-big .arm-right { animation-duration: calc(var(--beat, 0.5s) / 2); }
+.hearing-dancer.is-dancing .leg-left { animation: hearing-arm-r var(--beat, 0.5s) ease-in-out infinite alternate; transform-origin: 60px 72px; }
+.hearing-dancer.is-dancing .leg-right { animation: hearing-arm-l var(--beat, 0.5s) ease-in-out infinite alternate; transform-origin: 60px 72px; }
+@keyframes hearing-bounce { from { transform: translateY(0) rotate(calc(var(--sway, 6deg) * -0.4)); } to { transform: translateY(calc(var(--amp, 10px) * -1)) rotate(calc(var(--sway, 6deg) * 0.4)); } }
+@keyframes hearing-sway { from { transform: rotate(calc(var(--sway, 6deg) * -1)); } to { transform: rotate(var(--sway, 6deg)); } }
+@keyframes hearing-arm-l { from { transform: rotate(-14deg); } to { transform: rotate(calc(10deg + var(--sway, 6deg) * 2)); } }
+@keyframes hearing-arm-r { from { transform: rotate(14deg); } to { transform: rotate(calc(-10deg - var(--sway, 6deg) * 2)); } }
+@media (prefers-reduced-motion: reduce) {
+  .hearing-dancer .dancer-body, .hearing-dancer .dancer-arm, .hearing-dancer .dancer-leg { animation: none !important; }
+}
+
 /* ⌘K Quick jump + smoother motion (2026-12-17). Calm, short,
    and fully off for reduced-motion. */
 .quick-jump {

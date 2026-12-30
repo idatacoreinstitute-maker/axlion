@@ -17,6 +17,8 @@ import {
   spectrogramAscii,
 } from '../shared/audioHearing.mjs';
 import { HEARING_FILE_ACCEPT, isVideoFile, videoMimeForName, downsampleMono, WAV_STORE_RATE } from '../shared/hearingMedia.mjs';
+import { sectionEnergies, formatSectionReading, buildFeelPrompt, danceProfile } from '../shared/hearingFeel.mjs';
+import { brandedModelById } from '../shared/modelPicker.mjs';
 
 const sine = (hz, seconds, sr = 44100, amp = 0.5) => {
   const out = new Float32Array(Math.floor(seconds * sr));
@@ -176,4 +178,81 @@ test('hearing 10-minute cap: constant, truncation, async progress, downsample', 
   const down = downsampleMono(sine(440, 1, 48000), 48000);
   assert.ok(Math.abs(down.length - 22050) <= 1);
   assert.equal(downsampleMono(down, 22050), down); // already capped: untouched
+});
+
+// Quiet intro -> loud bass drop -> quiet outro, synthetic truth.
+function dropTrack(sr = 22050) {
+  const out = new Float32Array(24 * sr);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sr;
+    const amp = t < 8 ? 0.04 : t < 16 ? 0.85 : 0.05;
+    const hz = t < 8 ? 440 : t < 16 ? 65 : 330;
+    out[i] = amp * Math.sin(2 * Math.PI * hz * t)
+      + (t >= 8 && t < 16 && (t % 0.5) < 0.03 ? 0.5 : 0); // 120 BPM thump
+  }
+  return out;
+}
+
+test('feel-it sections: quiet/build/drop read off the spectrogram', () => {
+  const a = analyzeAudio(dropTrack(), 22050);
+  const secs = sectionEnergies(a);
+  assert.ok(secs.length >= 8 && secs.length <= 16, String(secs.length));
+  assert.equal(secs[0].start, 0);
+  assert.ok(Math.abs(secs.at(-1).end - a.durationSeconds) < 0.2);
+  const loud = secs.reduce((m, s) => (s.energy > m.energy ? s : m), secs[0]);
+  assert.ok(loud.start >= 6 && loud.start < 18, JSON.stringify(loud)); // drop zone
+  assert.ok(loud.bass > secs[0].bass, 'bass jumps at the drop');
+  assert.ok(secs.some((s) => s.label === 'quiet'));
+  assert.ok(secs.some((s) => ['drop', 'peak', 'building'].includes(s.label)));
+  const reading = formatSectionReading(secs);
+  assert.match(reading, /\[0\.0–/);
+  assert.match(reading, /bass [01]/);
+});
+
+test('feel-it prompt: Astra dances, honesty rails, no invented lyrics', () => {
+  const a = analyzeAudio(dropTrack(), 22050);
+  const rep = hearingRepresentation(a, []);
+  const prompt = buildFeelPrompt(a, rep.text, { hasTranscript: false });
+  assert.match(prompt, /FEEL it like a human/);
+  assert.match(prompt, /Dance map/);
+  assert.match(prompt, /goosebumps/i);
+  assert.match(prompt, /reading the spectrogram/);
+  assert.match(prompt, /never invent lyrics/);
+  assert.match(prompt, /Section-by-section spectrogram reading/);
+  if (a.tempo.bpm) assert.match(prompt, new RegExp(`${a.tempo.bpm} BPM`));
+  const withWords = buildFeelPrompt(a, rep.text, { hasTranscript: true });
+  assert.match(withWords, /react to those exact words only/);
+  assert.doesNotMatch(prompt, /gpt-oss|groq|gemini/i); // branded only
+});
+
+test('feel-it dance profile: BPM sync, honest no-tempo sway', () => {
+  const a = analyzeAudio(dropTrack(), 22050);
+  const d = danceProfile(a);
+  assert.ok(d.amplitude > 0.3 && d.amplitude <= 1);
+  if (a.tempo.bpm) {
+    assert.equal(d.tempoDetected, true);
+    assert.ok(Math.abs(d.beatSeconds - 60 / a.tempo.bpm) < 0.01);
+    assert.match(d.label, /Dancing at \d+ BPM/);
+  }
+  const sil = analyzeAudio(new Float32Array(22050 * 4), 22050);
+  const sway = danceProfile(sil);
+  assert.equal(sway.tempoDetected, false);
+  assert.match(sway.label, /No steady tempo detected/);
+  assert.equal(sway.mood, 'sway');
+});
+
+test('feel-it wiring: Astra route matches registry, states named, reduced motion', () => {
+  const panel = readFileSync(new URL('../src/Hearing.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(panel, /Feel it with Astra/);
+  assert.match(panel, /How Astra feels it/);
+  assert.match(panel, /Astra is reading the spectrogram/);
+  assert.match(panel, /Retry with Astra/);
+  assert.match(panel, /Pause dance/);
+  assert.match(panel, /Send to chat/); // existing path kept
+  const route = panel.match(/ASTRA_ROUTE_MODEL = '([^']+)'/)?.[1];
+  assert.equal(route, brandedModelById('axlion-astra-1-0').underlying);
+  assert.doesNotMatch(panel, /Spark/); // booted name stays booted
+  assert.match(css, /prefers-reduced-motion: reduce[\s\S]*hearing-dancer/);
+  assert.match(css, /@keyframes hearing-bounce/);
 });
