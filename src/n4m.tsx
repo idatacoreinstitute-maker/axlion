@@ -33,6 +33,7 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
   const [busy, setBusy] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [failedText, setFailedText] = useState<string | null>(null);
+  const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [toolProposal, setToolProposal] = useState<n4mToolProposal | null>(null);
   const [toolState, setToolState] = useState<'idle' | 'working' | 'done' | 'attention'>('idle');
   const [toolReceipt, setToolReceipt] = useState('');
@@ -89,7 +90,8 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
 
   async function sendChat(retryText?: string) {
     const text = (retryText ?? input).trim();
-    if (!text || busy) return;
+    if ((!text && !attachedImage) || busy) return;
+    const image = attachedImage; setAttachedImage(null);
     if (!retryText) {
       const userMsg = createChatMessage({ id: uid(), role: 'user', text }).message!;
       setChat(appendChatMessage(chat, userMsg));
@@ -115,7 +117,8 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
           mode: 'n4m',
           // No model sent: n4m brain chain is server-side only.
           // This panel shows only n4m.
-          prompt: buildn4mPrompt({ messages: chat, memories, approvals, text }),
+          prompt: buildn4mPrompt({ messages: chat, memories, approvals, text: text || 'Look at this image.' }),
+          ...(image ? { imageDataUrl: image.dataUrl } : {}),
         },
       });
       const resolved = resolven4mReply(data);
@@ -269,13 +272,28 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
             </div>
           </section>
         )}
+        {attachedImage && <p className="muted small">Ready: {attachedImage.name} — n4m will look when you send. <button type="button" className="ghost-button" onClick={() => setAttachedImage(null)}>remove</button></p>}
         <div className="n4m-row n4m-composer">
+          <label className="ghost-button" title="Attach an image — n4m can see it" aria-label="Attach image to n4m">
+            🖼
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+                void (async () => { try {
+                  const bmp = await createImageBitmap(f);
+                  const scale = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+                  const c = document.createElement('canvas');
+                  c.width = Math.max(1, Math.round(bmp.width * scale));
+                  c.height = Math.max(1, Math.round(bmp.height * scale));
+                  c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height);
+                  setAttachedImage({ name: f.name, dataUrl: c.toDataURL('image/jpeg', 0.85) });
+                } catch { setNotice('Needs attention: that image could not be read. Nothing was sent.'); } })(); }} />
+          </label>
           <textarea value={input} onChange={(e) => setInput(e.target.value)}
             placeholder="message n4m…" aria-label="message n4m" rows={2} className="n4m-textbox"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendChat(); } }} />
           {busy
             ? <button type="button" className="ghost-button" onClick={() => abortRef.current?.abort()}>stop</button>
-            : <button type="button" className="primary-button" onClick={() => void sendChat()} disabled={!input.trim()}>send</button>}
+            : <button type="button" className="primary-button" onClick={() => void sendChat()} disabled={!input.trim() && !attachedImage}>send</button>}
         </div>
 
         {settingsOpen && (

@@ -299,12 +299,23 @@ export async function runProviderChain({
   // fallback chain unchanged. Unconfigured/failed Cloudflare simply
   // falls through; it never blocks the chain.
   preferredProvider = null,
+  // n4m heavy brain (Afraz 2026-12-30): Groq fast lanes first, then
+  // the 120B vision model on the NVIDIA lane (smarter + can see),
+  // then weaker fallbacks. Its attempt gets the larger time slice.
+  heavyVision = false,
+  visionOnly = false,
 } = {}) {
   const kobiVariant = GEMINI_KOBI_MODELS.includes(requestedModel);
   const usableAll = PROVIDERS.filter((p) => providerUsable(p, env));
   // Kobi 1.1/1.2: Gemini first (exact id), then the usual chain.
-  const usable = exactModelOnly
+  const usable = visionOnly
+    ? usableAll.filter((p) => p.id === 'nvidia')
+    : exactModelOnly
     ? usableAll.filter((p) => p.id === (kobiVariant ? 'gemini' : 'groq'))
+    : heavyVision
+      ? [...usableAll.filter((p) => p.id === 'groq'),
+         ...usableAll.filter((p) => p.id === 'nvidia'),
+         ...usableAll.filter((p) => p.id !== 'groq' && p.id !== 'nvidia')]
     : kobiVariant
       ? [...usableAll.filter((p) => p.id === 'gemini'), ...usableAll.filter((p) => p.id !== 'gemini')]
       : preferredProvider
@@ -334,7 +345,9 @@ export async function runProviderChain({
           ? kobiVariant
             ? ['openai/gpt-oss-120b', ...GROQ_MODELS.filter((m) => m !== 'openai/gpt-oss-120b')]
             : [requestedModel, ...GROQ_MODELS.filter((m) => m !== requestedModel)]
-          : [modelFor(provider, kobiVariant ? 'openai/gpt-oss-120b' : requestedModel, env)];
+          : [(heavyVision || visionOnly) && provider.id === 'nvidia'
+              ? 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+              : modelFor(provider, kobiVariant ? 'openai/gpt-oss-120b' : requestedModel, env)];
 
     let providerDead = false;
     for (const model of models) {
@@ -348,7 +361,7 @@ export async function runProviderChain({
           budgetOut = true;
           break;
         }
-        const attemptTimeout = Math.max(1_000, Math.min(timeoutMs, remaining));
+        const attemptTimeout = Math.max(1_000, Math.min((heavyVision || visionOnly) && provider.id === 'nvidia' ? 25_000 : timeoutMs, remaining));
         let res;
         try {
           res = await fetchImpl(`${provider.baseUrl(env)}/chat/completions`, {

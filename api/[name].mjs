@@ -25,6 +25,7 @@ import { handler as stillminStatus } from '../netlify/functions/stillmin-status.
 import { handler as cloudflarePages } from '../netlify/functions/cloudflare-pages.mjs';
 import { handler as vonoSubmit } from '../netlify/functions/vono-submit.mjs';
 import { handler as githubRepo } from '../netlify/functions/github-repo.mjs';
+import { handler as vision } from '../netlify/functions/vision.mjs';
 
 const HANDLERS = {
   status,
@@ -50,6 +51,7 @@ const HANDLERS = {
   'cloudflare-pages': cloudflarePages,
   'vono-submit': vonoSubmit,
   'github-repo': githubRepo,
+  vision,
 };
 
 async function readBody(req) {

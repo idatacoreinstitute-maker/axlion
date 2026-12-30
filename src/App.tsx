@@ -292,6 +292,9 @@ export default function App() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  // Astra vision: one attached image, downscaled on-device before send.
+  const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string } | null>(null);
+  const [visionWorking, setVisionWorking] = useState(false);
   // Stop-generating: aborts the in-flight model request. Edit: inline
   // editor for one user message (Save & resend truncates after it).
   const sendAbortRef = useRef<AbortController | null>(null);
@@ -359,6 +362,33 @@ export default function App() {
   const [cloudEngine, setCloudEngine] = useState<'primary' | 'lite' | 'flow'>('primary');
   const [flowClip, setFlowClip] = useState<any>(null);
   const [flowNote, setFlowNote] = useState('');
+  const [judgeNotes, setJudgeNotes] = useState<Record<string, string>>({});
+  async function judgeClip(job: { id: string; prompt: string; videoUrl?: string }) {
+    if (!job.videoUrl) return;
+    setJudgeNotes((n) => ({ ...n, [job.id]: 'Working — first judge is watching frames…' }));
+    try {
+      const video = document.createElement('video');
+      video.muted = true; video.playsInline = true; video.crossOrigin = 'anonymous';
+      video.src = job.videoUrl;
+      await new Promise<void>((res, rej) => { video.onloadedmetadata = () => res(); video.onerror = () => rej(new Error('clip could not load for frame grab')); });
+      const frames: string[] = [];
+      const canvas = document.createElement('canvas');
+      canvas.width = 640; canvas.height = Math.max(1, Math.round(640 * video.videoHeight / Math.max(1, video.videoWidth)));
+      for (let i = 0; i < 6; i++) {
+        video.currentTime = Math.min(video.duration - 0.05, (video.duration * (i + 0.5)) / 6);
+        await new Promise<void>((res) => { video.onseeked = () => res(); });
+        canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+        frames.push(canvas.toDataURL('image/jpeg', 0.8));
+      }
+      const r = await callFunction<{ scores: Record<string, number>; worstFrame: number; note: string; verdict: string; label: string }>('vision', {
+        body: { mode: 'judge', prompt: job.prompt, frames }, timeoutMs: 55_000,
+      });
+      setJudgeNotes((n) => ({ ...n, [job.id]:
+        `First judge (estimate): identity ${r.scores.identity}/5 · motion ${r.scores.motion}/5 · artifacts ${r.scores.artifacts}/5 · prompt fit ${r.scores.promptFit}/5 — ${r.verdict}. Worst frame ${r.worstFrame}. ${r.note} ${r.label}` }));
+    } catch (err) {
+      setJudgeNotes((n) => ({ ...n, [job.id]: `Needs attention: ${err instanceof Error ? err.message : String(err)}` }));
+    }
+  }
   useEffect(() => {
     if (groloLane !== 'cloud' || gate !== 'unlocked') return;
     let live = true;
@@ -2746,11 +2776,29 @@ export default function App() {
     sendAbortRef.current?.abort();
   }
 
+
+  async function attachImage(file: File) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bmp.width * scale));
+      canvas.height = Math.max(1, Math.round(bmp.height * scale));
+      canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      setAttachedImage({ name: file.name, dataUrl: canvas.toDataURL('image/jpeg', 0.85) });
+      setNotice('Image attached — Astra will look at it when you send. It is shrunk on this device first.');
+    } catch {
+      setNotice('Needs attention: that image could not be read on this device. Nothing was sent.');
+    }
+  }
+
   async function send(textOverride?: string, baseChat?: Chat) {
     const text = (textOverride ?? input).trim();
-    if (!text || sending) return;
+    if ((!text && !attachedImage) || sending) return;
     setInput('');
     setNotice(null);
+    const image = attachedImage;
+    setAttachedImage(null);
 
     const chatId = baseChat?.id ?? activeChatId ?? uid();
     const existing = baseChat ?? chats.find((c) => c.id === chatId);
@@ -2764,12 +2812,35 @@ export default function App() {
     };
     // Editing the first message retitles the chat like a fresh send.
     if (chat.messages.length === 0) chat = { ...chat, title: text.slice(0, 48) };
+    const shown = image ? `${text || 'Look at this image.'} [image attached: ${image.name}]` : text;
     chat = {
       ...chat,
-      messages: [...chat.messages, { id: uid(), role: 'user', content: text }],
-      api: [...chat.api, { role: 'user', content: text }],
+      messages: [...chat.messages, { id: uid(), role: 'user', content: shown }],
+      api: [...chat.api, { role: 'user', content: shown }],
     };
     setActiveChatId(chatId);
+    if (image) {
+      // Astra vision lane: named Working state, honest error, no fake look.
+      setSending(true); setVisionWorking(true);
+      const persistVision = (content: string, role: 'assistant' | 'tool') => {
+        const updated = { ...chat, messages: [...chat.messages, { id: uid(), role, content }],
+          api: role === 'assistant' ? [...chat.api, { role: 'assistant' as const, content }] : chat.api };
+        if (!deletedChatIdsRef.current.includes(updated.id)) {
+          setChats((prev) => [updated, ...prev.filter((c) => c.id !== updated.id)]);
+        }
+      };
+      setChats((prev) => [chat, ...prev.filter((c) => c.id !== chat.id)]);
+      try {
+        const data = await callFunction<{ message: { content: string } }>('vision', {
+          body: { prompt: text, imageDataUrl: image.dataUrl }, timeoutMs: 55_000,
+        });
+        persistVision(data.message.content, 'assistant');
+        if (prefsRef.current.spokenReplies) void speak(data.message.content);
+      } catch (err) {
+        persistVision(`Needs attention: ${err instanceof Error ? err.message : String(err)}`, 'tool');
+      } finally { setSending(false); setVisionWorking(false); }
+      return;
+    }
     await runChatLoop(chat);
   }
 
@@ -3400,6 +3471,10 @@ export default function App() {
                       {job.status === 'done' && job.videoUrl && !job.previewUrl && (
                         <>
                           <video className="job-video" src={job.videoUrl} controls playsInline />
+                          <button type="button" className="ghost-button" onClick={() => void judgeClip(job)}>
+                            Judge this clip (first judge, estimate)
+                          </button>
+                          {judgeNotes[job.id] && <p className="muted small" role="status">{judgeNotes[job.id]}</p>}
                           <GroloExportButtons
                             videoUrl={job.videoUrl}
                             baseName={`grolo-${job.prompt}`}
@@ -5112,11 +5187,16 @@ export default function App() {
                     </button>
                   </div>
                 )}
-              {sending && <div className="thinking">Thinking…</div>}
+              {sending && <div className="thinking">{visionWorking ? 'Working — Astra is looking at your image…' : 'Thinking…'}</div>}
             </div>
 
             <div className="composer-wrap">
               <div className="composer">
+                <label className="icon-button" title="Attach an image — Astra vision looks at it" aria-label="Attach image">
+                  🖼
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) void attachImage(f); e.target.value = ''; }} />
+                </label>
                 <button
                   className={`icon-button ${listening ? 'listening' : ''}`}
                   onClick={dictate}
@@ -5155,11 +5235,17 @@ export default function App() {
                     ■
                   </button>
                 ) : (
-                  <button className="send" onClick={() => void send()} disabled={!input.trim()}>
+                  <button className="send" onClick={() => void send()} disabled={!input.trim() && !attachedImage}>
                     ↑
                   </button>
                 )}
               </div>
+              {attachedImage && (
+                <p className="composer-foot">
+                  Ready: {attachedImage.name} — Astra vision will look when you send.{' '}
+                  <button type="button" className="message-copy" onClick={() => setAttachedImage(null)}>Remove</button>
+                </p>
+              )}
               <p className="composer-foot">
                 Axlion can use tools: files, Live Maker, Grolo video, Animatus animation, Self-Heal Break Lab, the Arkons team, AstraOS (the real Linux desktop), and the
                 Alta controlled login browser. Terminal is simulated and labelled.
