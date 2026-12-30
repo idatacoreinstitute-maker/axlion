@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { callFunction, isAbortError, loadArray, save, uid } from './lib';
+import { callFunction, isAbortError, loadArray, save, uid, type BackendError } from './lib';
 import {
   n4mHonestNote, n4mLabel, n4mTools, n4mVersion,
   appendChatMessage, buildn4mPrompt, createApproval, createChatMessage,
@@ -7,6 +7,8 @@ import {
   pendingApprovals, resolven4mReply, runn4mLocalCommand, searchMemories,
   type n4mApproval, type n4mChatMessage, type n4mMemory,
 } from '../shared/n4m.mjs';
+import { parsen4mToolProposal, type n4mToolProposal } from '../shared/n4mTools.mjs';
+import { loadFamilyComputer, proposeFamilyJob } from './neoiCloud';
 
 // n4m — personal agent panel (all lowercase, everywhere).
 // Real textbox chat: local tool commands execute deterministically in
@@ -29,6 +31,11 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
   const [chat, setChat] = useState<n4mChatMessage[]>(() => loadArray<n4mChatMessage>(chatKey));
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [failedText, setFailedText] = useState<string | null>(null);
+  const [toolProposal, setToolProposal] = useState<n4mToolProposal | null>(null);
+  const [toolState, setToolState] = useState<'idle' | 'working' | 'done' | 'attention'>('idle');
+  const [toolReceipt, setToolReceipt] = useState('');
   // Bloat lives behind this one settings icon; chat is the only
   // thing on the page until Afraz opens it.
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -39,6 +46,12 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
   useEffect(() => { save(appKey, approvals); }, [appKey, approvals]);
   useEffect(() => { save(chatKey, chat); }, [chatKey, chat]);
   useEffect(() => { chatEndRef.current?.scrollIntoView({ block: 'nearest' }); }, [chat, busy]);
+  useEffect(() => {
+    if (!busy) { setElapsed(0); return; }
+    const started = Date.now();
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 250);
+    return () => clearInterval(id);
+  }, [busy]);
   useEffect(() => {
     if (!settingsOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSettingsOpen(false); };
@@ -74,12 +87,14 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
     setApprovals(r.approvals); setNotice(r.note ?? 'Recorded.');
   }
 
-  async function sendChat() {
-    const text = input.trim();
+  async function sendChat(retryText?: string) {
+    const text = (retryText ?? input).trim();
     if (!text || busy) return;
-    const userMsg = createChatMessage({ id: uid(), role: 'user', text }).message!;
-    const history = appendChatMessage(chat, userMsg);
-    setChat(history); setInput(''); setNotice(null);
+    if (!retryText) {
+      const userMsg = createChatMessage({ id: uid(), role: 'user', text }).message!;
+      setChat(appendChatMessage(chat, userMsg));
+    }
+    setInput(''); setNotice(null); setFailedText(null);
     // Deterministic local tools first: memory / approvals / open chat.
     const local = runn4mLocalCommand({ text, memories, approvals, makeId: uid });
     if (local.handled) {
@@ -95,6 +110,7 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
     try {
       const data = await callFunction<{ message?: { content?: string } }>('chat', {
         signal: controller.signal,
+        timeoutMs: 35_000,
         body: {
           mode: 'n4m',
           // No model sent: n4m has one brain pinned server-side,
@@ -104,15 +120,70 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
       });
       const resolved = resolven4mReply(data);
       if (!resolved.ok) throw new Error(`${resolved.error} No reply was faked.`);
-      const content = resolved.text;
+      const parsed = parsen4mToolProposal(resolved.text);
+      const content = parsed.text || 'I have a tool proposal for you — check the card below.';
+      if (parsed.proposal) { setToolProposal(parsed.proposal); setToolState('idle'); setToolReceipt(''); }
+      else if (parsed.error) setNotice(parsed.error);
       const reply = createChatMessage({ id: uid(), role: 'assistant', text: content }).message!;
       setChat((c) => appendChatMessage(c, reply));
     } catch (err) {
-      setNotice(isAbortError(err)
-        ? 'Stopped. Your message is saved above; no reply was faked.'
-        : `n4m could not reply: ${err instanceof Error ? err.message : String(err)}`);
+      if (isAbortError(err)) {
+        setNotice('Stopped. Your message is saved above; no reply was faked.');
+      } else {
+        const kind = (err as BackendError)?.kind;
+        setNotice(kind === 'timeout'
+          ? 'n4m timed out — that took too long. No reply was faked. Tap Retry.'
+          : kind === 'network'
+            ? 'n4m could not reach Axlion — check your connection. No reply was faked. Tap Retry.'
+            : `n4m could not reply: ${err instanceof Error ? err.message : String(err)}`);
+        setFailedText(text);
+      }
     } finally {
       setBusy(false); abortRef.current = null;
+    }
+  }
+
+
+  async function runToolProposal() {
+    const prop = toolProposal;
+    if (!prop || toolState === 'working') return;
+    setToolState('working'); setToolReceipt('');
+    try {
+      let receipt = '';
+      if (prop.tool === 'browser.read') {
+        const target = prop.target!;
+        const url = /^[a-z][a-z0-9+.-]*:/i.test(target) ? target
+          : target.includes('.') && !target.includes(' ') ? `https://${target}`
+          : `https://www.bing.com/search?q=${encodeURIComponent(target)}`;
+        const data = await callFunction<{ url: string; title: string; text: string }>('browse', {
+          body: { url, action: 'goto' }, timeoutMs: 55_000,
+        });
+        receipt = `Done — read ${data.title || data.url} (${data.url}). ${String(data.text ?? '').replace(/\s+/g, ' ').slice(0, 600)}`;
+      } else if (prop.tool === 'grolo.clip') {
+        const data = await callFunction<{ jobId: string }>('grolo-submit', {
+          body: { prompt: prop.prompt, durationSeconds: prop.seconds, steps: 4, dialogue: '',
+            watermark: true, preview240: true, stage: 'preview240' },
+          timeoutMs: 35_000,
+        });
+        receipt = `Done — Grolo preview job ${data.jobId} queued. It stops at the 240p preview for your approval before any refine burn.`;
+      } else {
+        const roster = [{ id: 'webi', name: 'Webi', specialty: 'search + email' }];
+        const fam = await loadFamilyComputer(ownerId, roster);
+        const tool = prop.tool === 'arkon.task' ? 'web.search' : prop.computerTool!;
+        const args = prop.tool === 'arkon.task' ? { query: prop.task } : (prop.args ?? {});
+        const out = await proposeFamilyJob(fam.mode, ownerId, fam.state, {
+          neoiId: 'webi', tool, args, roster,
+          reason: prop.why || `n4m proposal: ${prop.action}`,
+        });
+        receipt = `Done — job ${out.job.id} proposed on the family computer (${fam.mode}). ` +
+          `Nothing has run yet: approve or reject it in Arkons. ${fam.reason ?? ''}`.trim();
+      }
+      setToolState('done'); setToolReceipt(receipt);
+      const reply = createChatMessage({ id: uid(), role: 'assistant', text: receipt }).message!;
+      setChat((c) => appendChatMessage(c, reply));
+    } catch (err) {
+      setToolState('attention');
+      setToolReceipt(`Needs attention — ${err instanceof Error ? err.message : String(err)} Nothing was faked.`);
     }
   }
 
@@ -142,11 +213,36 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
               <p>{msg.text}</p>
             </div>
           ))}
-          {busy && <p className="muted small">n4m is thinking…</p>}
+          {busy && <p className="muted small" role="status">Working — n4m is thinking… {elapsed}s</p>}
           <div ref={chatEndRef} />
         </div>
 
-        {notice && !settingsOpen && <p className="notice" role="status">{notice}</p>}
+        {notice && !settingsOpen && (
+          <p className="notice" role="status">{notice}
+            {failedText && !busy && (
+              <> <button type="button" className="ghost-button"
+                onClick={() => void sendChat(failedText)}>Retry</button></>
+            )}
+          </p>
+        )}
+        {toolProposal && (
+          <section className="notice" aria-label="n4m tool approval">
+            <p><strong>n4m wants to:</strong> {toolProposal.action}</p>
+            {toolProposal.why && <p className="muted small">Why: {toolProposal.why}</p>}
+            <p className="muted small">Will touch: {toolProposal.willTouch}</p>
+            <p className="muted small">Will not touch: {toolProposal.willNotTouch}</p>
+            <p className="muted small">Reversible: {toolProposal.reversible}</p>
+            <p className="muted small">Nothing happens without your tap.</p>
+            {toolState === 'working' && <p role="status">Working — running the approved tool…</p>}
+            {toolReceipt && <p role="status">{toolReceipt}</p>}
+            <div className="n4m-row">
+              <button type="button" className="primary-button" disabled={toolState === 'working'}
+                onClick={() => void runToolProposal()}>Approve once</button>
+              <button type="button" className="ghost-button" disabled={toolState === 'working'}
+                onClick={() => { setToolProposal(null); setToolReceipt(''); setNotice('Rejected. Nothing ran.'); }}>Reject</button>
+            </div>
+          </section>
+        )}
         <div className="n4m-row n4m-composer">
           <textarea value={input} onChange={(e) => setInput(e.target.value)}
             placeholder="message n4m…" aria-label="message n4m" rows={2} className="n4m-textbox"

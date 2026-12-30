@@ -373,13 +373,20 @@ export function save(key: string, value: unknown): void {
   }
 }
 
+// User-facing only: plain English, no dev-server instructions, no
+// secret env names (Afraz screenshot 2026-12-30 showed both on the
+// deployed site when a slow request died).
 export const BACKEND_UNREACHABLE_MESSAGE =
-  'Could not reach the Axlion backend functions (/api/*). ' +
-  'If you are running plain `npm run dev`, the functions are not served — ' +
-  'run `netlify dev` / `vercel dev` instead, or use the deployed site. ' +
-  'The server needs these secret names set in the host environment: GROQ_API_KEY, ' +
-  'ELEVENLABS_API_KEY, KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY). ' +
-  'No reply was faked.';
+  'Could not reach Axlion just now — check your connection and tap Retry. No reply was faked.';
+
+export type BackendErrorKind = 'timeout' | 'network' | 'server';
+export interface BackendError extends Error { kind?: BackendErrorKind; status?: number }
+export function backendError(message: string, kind: BackendErrorKind, status?: number): BackendError {
+  const err = new Error(message) as BackendError;
+  err.kind = kind;
+  if (status !== undefined) err.status = status;
+  return err;
+}
 
 /** Fired when the in-memory security code stops working: App shows the lock screen. */
 export const LOCK_EVENT = 'axlion:lock';
@@ -485,9 +492,10 @@ export async function callFunction<T>(
       if (options.signal.aborted) controller.abort();
       else options.signal.addEventListener('abort', onCallerAbort, { once: true });
     }
-    const timeoutError = () => new Error(
-      `Backend function ${name} timed out after ${Math.round((options.timeoutMs ?? 0) / 1000)}s ` +
-      'with no answer. Nothing was faked — tap Retry (warm Chromium is faster).',
+    const timeoutError = () => backendError(
+      `That timed out after ${Math.round((options.timeoutMs ?? 0) / 1000)}s with no answer. ` +
+      'Nothing was faked — tap Retry.',
+      'timeout',
     );
     let res: Response;
     try {
@@ -507,7 +515,7 @@ export async function callFunction<T>(
       options.signal?.removeEventListener('abort', onCallerAbort);
       if (timedOut) throw timeoutError();
       if (options.signal?.aborted || isAbortError(err)) throw abortError();
-      throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+      throw backendError(BACKEND_UNREACHABLE_MESSAGE, 'network');
     }
     let text: string;
     try {
@@ -515,7 +523,7 @@ export async function callFunction<T>(
     } catch (err) {
       if (timedOut) throw timeoutError();
       if (options.signal?.aborted || isAbortError(err)) throw abortError();
-      throw new Error(BACKEND_UNREACHABLE_MESSAGE);
+      throw backendError(BACKEND_UNREACHABLE_MESSAGE, 'network');
     } finally {
       if (timer) clearTimeout(timer);
       options.signal?.removeEventListener('abort', onCallerAbort);
@@ -527,14 +535,15 @@ export async function callFunction<T>(
       // payload-too-large, timeout, Vite dev index.html). Say exactly
       // that with the status — never mask it as unreachable.
       const snippet = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
-      throw new Error(
-        `Backend function ${name} returned HTTP ${res.status} (not JSON)` +
+      throw backendError(
+        `Axlion hit a server problem (HTTP ${res.status})` +
           (snippet ? `: ${snippet}` : '.') +
           (res.status === 413
             ? ' The page/response was too large for the host limit — try a lighter page.'
             : res.status === 504
-              ? ' The function timed out — try again (warm Chromium is faster).'
+              ? ' It timed out — tap Retry.'
               : ''),
+        res.status === 504 ? 'timeout' : 'server', res.status,
       );
     }
   };
@@ -551,8 +560,8 @@ export async function callFunction<T>(
   if (!res.ok) {
     const message =
       (data as { error?: string })?.error ||
-      `Backend function ${name} failed with status ${res.status}.`;
-    throw new Error(message);
+      `Axlion hit a server problem (HTTP ${res.status}). Tap Retry.`;
+    throw backendError(message, res.status === 504 ? 'timeout' : 'server', res.status);
   }
   return data as T;
 }

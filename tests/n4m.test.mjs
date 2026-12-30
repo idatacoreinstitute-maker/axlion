@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { n4mLabel, n4mVersion, n4mTools, n4mHonestNote, createMemory, searchMemories, forgetMemory, createApproval, decideApproval, pendingApprovals, createChatMessage, appendChatMessage, buildn4mPrompt, extractn4mReply, resolven4mReply, runn4mLocalCommand, executeApprovedLocal } from '../shared/n4m.mjs';
-import { buildn4mRequest, n4mBrainModel, n4mSystemPrompt } from '../netlify/functions/chat.mjs';
+import { buildn4mRequest, n4mBrainModel, n4mSystemPrompt, n4mTimeoutMs } from '../netlify/functions/chat.mjs';
+import { BACKEND_UNREACHABLE_MESSAGE } from '../src/lib.ts';
 import { SIDEBAR_VIEWS } from '../src/lib.ts';
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const panel = readFileSync(new URL('../src/n4m.tsx', import.meta.url), 'utf8');
@@ -91,27 +92,39 @@ test('chat history caps and prompt carries memory + pending approvals', () => {
   assert.match(prompt, /likes phonk music/);
   assert.match(prompt, /post somewhere/);
   assert.match(prompt, /never invent a memory/i);
-  assert.ok(prompt.length <= 10000);
+  assert.ok(prompt.length <= 6000);
 });
 
-test('n4m brain: one pinned model internal only, UI shows only n4m', () => {
-  assert.equal(n4mBrainModel, 'gemini-helium');
-  // Request builder always pins the one brain, whatever a caller passes.
-  assert.equal(buildn4mRequest({ prompt: 'hi' }).model, 'gemini-helium');
-  assert.equal(buildn4mRequest({ model: 'openai/gpt-oss-20b', prompt: 'hi' }).model, 'gemini-helium');
-  // Thinking tokens count against the cap: high default effort with
-  // a 900 cap returned empty replies. Low effort + room to answer,
-  // retry minimal + larger cap.
+test('n4m brain: one pinned Groq speed model internal only, UI shows only n4m', () => {
+  // Speed fix 2026-12-30: Groq 20B, not Gemini thinking latency.
+  assert.equal(n4mBrainModel, 'openai/gpt-oss-20b');
+  assert.equal(buildn4mRequest({ prompt: 'hi' }).model, 'openai/gpt-oss-20b');
+  assert.equal(buildn4mRequest({ model: 'gemini-helium', prompt: 'hi' }).model, 'openai/gpt-oss-20b');
+  // Groq gpt-oss accepts low/medium/high only; 'minimal' would 400.
   assert.equal(buildn4mRequest({ prompt: 'hi' }).reasoning_effort, 'low');
-  assert.ok(buildn4mRequest({ prompt: 'hi' }).max_tokens >= 3000);
-  assert.equal(buildn4mRequest({ prompt: 'hi', retry: true }).reasoning_effort, 'minimal');
-  assert.ok(buildn4mRequest({ prompt: 'hi', retry: true }).max_tokens > buildn4mRequest({ prompt: 'hi' }).max_tokens);
+  assert.equal(buildn4mRequest({ prompt: 'hi' }).max_tokens, 1200);
+  assert.equal(buildn4mRequest({ prompt: 'hi', retry: true }).reasoning_effort, 'low');
+  assert.equal(buildn4mRequest({ prompt: 'hi', retry: true }).max_tokens, 2000);
+  assert.equal(buildn4mRequest({ prompt: 'hi' }).temperature, 0.6);
+  assert.equal(n4mTimeoutMs, 15_000);
   // Client sends no model and names no brain anywhere in the panel.
   assert.doesNotMatch(panel, /model:/);
   assert.doesNotMatch(panel, /helium|gpt|gemini|nemo|spark|hydrogen/i);
   const chat = readFileSync(new URL('../netlify/functions/chat.mjs', import.meta.url), 'utf8');
   assert.match(chat, /exactModelOnly: true/);
   assert.match(chat, /n4m brain is unavailable right now/);
+  // Retry only on empty reply; generic errors fail fast.
+  assert.match(chat, /emptyReply/);
+  assert.match(chat, /if \(!emptyReply\) break;/);
+  assert.doesNotMatch(chat, /timeoutMs: 40_000,\n        buildBody: \(\) => buildn4mRequest/);
+  // Working state with elapsed + honest classified errors + Retry.
+  assert.match(panel, /Working — n4m is thinking… \{elapsed\}s/);
+  assert.match(panel, /n4m timed out/);
+  assert.match(panel, /sendChat\(failedText\)/);
+  assert.match(panel, />Retry<\/button>/);
+  // No dev instructions / secret names in user-facing error.
+  assert.doesNotMatch(BACKEND_UNREACHABLE_MESSAGE, /GROQ_API_KEY|ELEVENLABS|KAGGLE|npm run dev|netlify dev|vercel dev/);
+  assert.doesNotMatch(panel, /GROQ_API_KEY|npm run dev/);
 });
 
 test('n4m clean: only chat on page, bloat behind one settings icon', () => {
@@ -170,7 +183,7 @@ test('prompt budget never deletes the last question or the reply instruction', (
   }
   const mem = createMemory({ id: 'm1', text: 'likes phonk music' }).memory;
   const prompt = buildn4mPrompt({ messages: msgs, memories: [mem], approvals: [], text: 'FINAL-QUESTION-XYZ what music?' });
-  assert.ok(prompt.length <= 10000);
+  assert.ok(prompt.length <= 6000);
   assert.match(prompt, /FINAL-QUESTION-XYZ/);
   assert.ok(prompt.trimEnd().endsWith('Reply as n4m to the last afraz message only.'));
   // Retry with the user message already saved does not duplicate it.
@@ -218,4 +231,28 @@ test('corrupt storage and stale decisions degrade honestly, never crash', () => 
   assert.equal(ex.executed, false);
   assert.equal(ex.memories.length, 1);
   assert.match(ex.note, /does not name a memory/);
+});
+
+test('n4m tools: proposals parse, validate, never execute without approval', async () => {
+  const { parsen4mToolProposal, validaten4mTool } = await import('../shared/n4mTools.mjs');
+  const r = parsen4mToolProposal('On it bro.\n[[n4m-tool]]{"tool":"browser.read","target":"example.com","why":"check"}[[/n4m-tool]]');
+  assert.equal(r.text, 'On it bro.');
+  assert.equal(r.proposal.tool, 'browser.read');
+  assert.match(r.proposal.willNotTouch, /No sign-in/);
+  // Grolo burn always gated + capped.
+  const g = validaten4mTool({ tool: 'grolo.clip', prompt: 'cat dance', seconds: 99 });
+  assert.equal(g.proposal.seconds, 20);
+  assert.match(g.proposal.willTouch, /GPU-burn tap/);
+  assert.match(g.proposal.reversible, /not reversible/);
+  // Unknown tools / raw shell / email send rejected.
+  assert.ok(validaten4mTool({ tool: 'shell.run', command: 'rm' }).error);
+  assert.ok(validaten4mTool({ tool: 'computer.tool', computerTool: 'email.send' }).error);
+  assert.ok(parsen4mToolProposal('[[n4m-tool]]not json[[/n4m-tool]]').error);
+  assert.equal(parsen4mToolProposal('plain reply').proposal, null);
+  // Panel: approval card gates execution, receipts return to chat.
+  assert.match(panel, /Nothing happens without your tap/);
+  assert.match(panel, /Approve once/);
+  assert.match(panel, /runToolProposal/);
+  assert.match(panel, /grolo-submit/);
+  assert.match(panel, /proposeFamilyJob/);
 });

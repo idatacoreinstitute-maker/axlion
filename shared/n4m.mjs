@@ -4,6 +4,8 @@
 // only record Afraz's decision — approving never silently runs an
 // external action, sends anything, or spends quota/money.
 
+import { n4mToolPromptNote } from './n4mTools.mjs';
+
 export const n4mLabel = 'n4m';
 export const n4mVersion = '1.1';
 export const n4mHonestNote =
@@ -113,7 +115,7 @@ export function pendingApprovals(approvals) {
 // executes tools itself and can never claim an external action ran.
 
 export const n4mChatCap = 60;
-export const n4mPromptCap = 10000;
+export const n4mPromptCap = 6000; // speed: recent+relevant first, less prefill
 
 export function createChatMessage({ id, role, text, now = Date.now() } = {}) {
   const body = cleanCapped(text, 4000);
@@ -175,6 +177,7 @@ export function buildn4mPrompt({ messages = [], memories = [], approvals = [], t
     'You are n4m (all lowercase), Afraz personal agent inside Axlion. Not corporate. Be direct, warm, exact.',
     'Plain text, answer first, no markdown emphasis, no parenthetical asides.',
     'Device memories below are real local memories Afraz saved. Use them when relevant; never invent a memory that is not listed.',
+    n4mToolPromptNote,
     'Local tools already run in code before you: remember/search memory, forget via approval, propose/list approvals, open chat. If Afraz asks for an external action (send, post, buy, deploy, burn GPU), tell him to say "propose approval: ..." and that approval alone executes nothing. Never claim anything external ran, sent, or spent.',
   ].join('\n\n');
   const memSection = mem.length

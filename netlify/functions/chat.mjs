@@ -765,21 +765,22 @@ export const n4mSystemPrompt =
 // only; the client sends no model and the UI shows only n4m. No other
 // model may answer as n4m (exactModelOnly), so a brain outage is an
 // honest error, never a silent swap.
-export const n4mBrainModel = 'gemini-helium';
+export const n4mBrainModel = 'openai/gpt-oss-20b';
+// Speed (Afraz 2026-12-30): 15s per attempt; retry only on an
+// empty reply, so worst case is 2 x 15s = 30s, never ~80s.
+export const n4mTimeoutMs = 15_000;
 export function buildn4mRequest({ prompt, retry = false } = {}) {
   return {
     model: n4mBrainModel,
     messages: [
       { role: 'system', content: n4mSystemPrompt },
-      { role: 'user', content: trimNeoisPrompt(prompt, 10000) },
+      { role: 'user', content: trimNeoisPrompt(prompt, 6000) },
     ],
-    // The pinned brain thinks at high effort by default and thinking
-    // tokens count against max_tokens: the old 900 cap was spent
-    // entirely on thinking, returning empty replies (n4m errors,
-    // 2026-12-22). Pin low effort and leave room for the answer;
-    // the retry drops to minimal with a larger cap.
-    reasoning_effort: retry ? 'minimal' : 'low',
-    max_tokens: retry ? 4000 : 3000,
+    // Groq gpt-oss accepts low/medium/high only ('minimal' 400s);
+    // low is the floor. Thinking tokens count against max_tokens,
+    // so caps carry headroom but stay right-sized for agent replies.
+    reasoning_effort: 'low',
+    max_tokens: retry ? 2000 : 1200,
     temperature: 0.6,
   };
 }
@@ -789,19 +790,25 @@ async function handlen4m(event, body) {
   }
   const blocked = await accessGate(event);
   if (blocked) return blocked;
-  // One retry on an empty/thinking-only reply, same pinned brain,
-  // minimal effort + larger cap. Never another model, never faked.
+  // One retry ONLY on an empty/thinking-only reply, same pinned
+  // brain, larger cap. Generic errors/timeouts fail fast instead
+  // of double-waiting. Never another model, never faked.
   let lastErr = null;
   for (const retry of [false, true]) {
     try {
       const out = await runProviderChain({
         requestedModel: n4mBrainModel,
         exactModelOnly: true,
-        timeoutMs: 40_000,
+        timeoutMs: n4mTimeoutMs,
+        totalBudgetMs: n4mTimeoutMs,
         buildBody: () => buildn4mRequest({ prompt: body.prompt, retry }),
       });
       const content = cleanAssistantText(stripReasoningLeak(out.message?.content ?? ''));
-      if (!content) throw new Error('empty reply after stripping thinking');
+      if (!content) {
+        const empty = new Error('empty reply after stripping thinking');
+        empty.emptyReply = true;
+        throw empty;
+      }
       // No model/provider/attempts in the response: UI shows only n4m.
       return json(200, { message: { role: 'assistant', content }, mode: 'n4m' });
     } catch (err) {
@@ -810,7 +817,9 @@ async function handlen4m(event, body) {
       // error hid the real cause from runtime logs before.
       console.error('n4m attempt failed', retry ? 'retry' : 'first',
         err?.message ?? err, err?.attempts ?? []);
-      if (err.noProvider) break;
+      const emptyReply = err.emptyReply
+        || /returned an empty reply/.test((err.attempts ?? []).join(' '));
+      if (!emptyReply) break;
     }
   }
   // Generic error only: provider/model names never reach the n4m UI.

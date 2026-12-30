@@ -54,7 +54,7 @@ test('callFunction reports non-JSON status exactly, not unreachable', async () =
     globalThis.fetch = async () => new Response('<html>FUNCTION_PAYLOAD_TOO_LARGE</html>', { status: 413 });
     await assert.rejects(
       callFunction('browse', { body: { url: 'https://example.com' } }),
-      /Backend function browse returned HTTP 413 \(not JSON\).*too large/,
+      /Axlion hit a server problem \(HTTP 413\).*too large/,
     );
   } finally {
     globalThis.fetch = originalFetch;

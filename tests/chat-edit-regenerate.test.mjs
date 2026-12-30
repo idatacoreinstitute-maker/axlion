@@ -172,7 +172,7 @@ test('callFunction passes the abort signal and rethrows aborts honestly', async 
     globalThis.fetch = async () => { throw new Error('socket gone'); };
     await assert.rejects(
       callFunction('chat', { body: {} }),
-      /Could not reach the Axlion backend/,
+      /Could not reach Axlion just now/,
     );
   } finally {
     globalThis.fetch = originalFetch;
