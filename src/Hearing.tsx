@@ -9,6 +9,7 @@ import { callFunction } from './lib';
 import { classifyHearingUrl, blockedPlatformMessage } from '../shared/hearingUrl.mjs';
 import { HEARING_FILE_ACCEPT } from '../shared/hearingMedia.mjs';
 import { sectionEnergies, buildFeelPrompt, danceProfile } from '../shared/hearingFeel.mjs';
+import TastePanel from './TastePanel';
 
 // Astra 1.0 (everyday model). Route model must match the branded
 // registry entry axlion-astra-1-0 or the server will not apply
@@ -43,6 +44,8 @@ export default function Hearing({
   const [feelElapsed, setFeelElapsed] = useState(0);
   const [dancing, setDancing] = useState(true);
   const [danceSection, setDanceSection] = useState(0);
+  const tasteContextRef = useRef<{ summary: string; predicted: number | null }>(
+    { summary: '', predicted: null });
   const micRef = useRef<MicHearing | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const speechAvailable = useMemo(() => {
@@ -90,25 +93,31 @@ export default function Hearing({
     return () => window.clearInterval(id);
   }, [feelStatus]);
 
+  async function callAstra(prompt: string): Promise<string> {
+    const data = await callFunction<{
+      message?: { content?: string | null }; fallback?: boolean;
+    }>('chat', {
+      body: {
+        model: ASTRA_ROUTE_MODEL, brandedModel: ASTRA_BRANDED_ID,
+        messages: [{ role: 'user', content: prompt }],
+      },
+      timeoutMs: 90000,
+    });
+    const text = (data.message?.content ?? '').trim();
+    if (!text) throw new Error('Astra returned an empty reaction.');
+    return text;
+  }
+
   async function feelItWithAstra() {
     if (!analysis || !representation || feelStatus === 'working') return;
     setFeelStatus('working'); setFeelError(''); setFeelText('');
     try {
       const prompt = buildFeelPrompt(analysis, representation.text, {
         sections: feelSections, hasTranscript: representation.hasTranscript,
+        tasteSummary: tasteContextRef.current.summary || undefined,
+        predictedDopamine: tasteContextRef.current.predicted,
       });
-      const data = await callFunction<{
-        message?: { content?: string | null }; fallback?: boolean;
-      }>('chat', {
-        body: {
-          model: ASTRA_ROUTE_MODEL, brandedModel: ASTRA_BRANDED_ID,
-          messages: [{ role: 'user', content: prompt }],
-        },
-        timeoutMs: 90000,
-      });
-      const text = (data.message?.content ?? '').trim();
-      if (!text) throw new Error('Astra returned an empty reaction.');
-      setFeelText(text);
+      setFeelText(await callAstra(prompt));
       setFeelStatus('done');
     } catch (err) {
       setFeelError(err instanceof Error ? err.message
@@ -286,6 +295,18 @@ export default function Hearing({
             </span>
           </div>
         )}
+        <TastePanel
+          analysis={analysis}
+          sections={feelSections}
+          sourceName={sourceName}
+          onTasteContext={(summary, predicted) => {
+            tasteContextRef.current = { summary, predicted };
+          }}
+          onReactionAnalysis={(result, name) => {
+            setSourceName(name); setTranscript([]); applyResult(result);
+          }}
+          callAstra={callAstra}
+        />
         {analysis && (
           <>
             <p className="muted small">

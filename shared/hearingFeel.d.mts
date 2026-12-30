@@ -14,6 +14,6 @@ export function sectionEnergies(analysis: AudioAnalysis, count?: number): FeelSe
 export function formatSectionReading(sections: FeelSection[]): string;
 export function buildFeelPrompt(
   analysis: AudioAnalysis, representationText: string,
-  opts?: { sections?: FeelSection[]; hasTranscript?: boolean },
+  opts?: { sections?: FeelSection[]; hasTranscript?: boolean; tasteSummary?: string; predictedDopamine?: number | null },
 ): string;
 export function danceProfile(analysis: AudioAnalysis, sections?: FeelSection[]): DanceProfile;

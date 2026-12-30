@@ -128,6 +128,13 @@ export function buildFeelPrompt(analysis, representationText, opts = {}) {
         ? 'A transcript is included; you may react to those exact words only.'
         : 'There is NO transcript: never invent lyrics, words, a singer, or a song title. React to sound-shape only.'),
     'Ground every claim in the numbers: timestamps, BPM, bass/mid/high energy, quiet/build/drop sections. If tempo was not detected, say the beat is hiding and dance to the energy instead — do not invent a BPM.',
+    ...(opts.tasteSummary ? [
+      '',
+      `Listener taste (learned on-device from their own ratings — an estimate, not mind-reading): ${opts.tasteSummary}` +
+        (opts.predictedDopamine != null
+          ? ` Audion predicts dopamine ~${opts.predictedDopamine}/10 for this listener on this track. React personally: name where this track matches or fights their taste ("this is your kind of bass" only when the numbers support it), and treat the prediction as a guess their rating will correct.`
+          : ''),
+    ] : []),
     '',
     `Tempo: ${bpm ? `${bpm} BPM (confidence ${analysis.tempo.confidence})` : 'none detected'} · duration ${analysis?.durationSeconds ?? '?'}s · key estimate ${analysis?.key ?? 'unknown'} · kind ${analysis?.classification?.kind ?? 'sound'}`,
     '',

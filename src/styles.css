@@ -1135,6 +1135,17 @@ h3 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
   .hearing-dancer .dancer-body, .hearing-dancer .dancer-arm, .hearing-dancer .dancer-leg { animation: none !important; }
 }
 
+/* Audion taste training: profiles, rating, trade, blend, invent. */
+.taste-panel h3, .taste-panel h4 { margin: 0.5rem 0; }
+.taste-panel select { font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: inherit; max-width: 100%; }
+.taste-name { flex: 1 1 180px; }
+.taste-rate { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 0.75rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.taste-rate label { display: flex; flex-direction: column; gap: 0.3rem; }
+.taste-rate input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px; }
+.taste-trade { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem; background: var(--bg); color: inherit; font: inherit; font-size: 0.8rem; }
+.taste-blend { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.15rem 1rem; }
+.taste-blend p { margin: 0.15rem 0; }
+
 /* ⌘K Quick jump + smoother motion (2026-12-17). Calm, short,
    and fully off for reduced-motion. */
 .quick-jump {
