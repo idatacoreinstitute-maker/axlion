@@ -23,7 +23,7 @@ test('cost math exact', () => {
   assert.equal(cloudEstimate(GROLO_CLOUD_RATES[4], 4).usd, 0.32);
   assert.equal(cloudEstimate(GROLO_CLOUD_RATES[4], 10).label, '$0.80');
   assert.equal(cloudEstimate(GROLO_CLOUD_RATES[4], 20).label, '$1.60');
-  assert.equal(allCloudEstimates(10).length, 5);
+  assert.equal(allCloudEstimates(10).length, 6);
   assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 10).credits, 143); // Seedance Mini 480p ceil(14.25x10)
   assert.equal(cloudEstimate(GROLO_CLOUD_RATES[1], 20).credits, 370); // Flash 480p 18.5x20
 });
@@ -205,4 +205,60 @@ test('cloud network throw and accepted-but-no-job-id become honest 502s', async 
     mockFetch([{ match: 'apihub.agnes-ai.com/v1/videos', status: 200, body: { status: 'pending' } }]));
   assert.equal(noId.ok, false); assert.equal(noId.httpStatus, 502); assert.equal(noId.upstreamStatus, 200);
   assert.match(noId.error, /returned no job id/);
+});
+
+test('cosmos free-endpoint lane: quote, request shape, b64 decode, dedupe, poll/content', async () => {
+  const env = { NVIDIA_API_KEY: 'k', AGNES_API_KEY: 'k2' };
+  assert.equal(pickCloudProvider(env).provider, 'cosmos'); // free endpoint first
+  assert.equal(pickCloudProvider(env, 'primary', 15), null); // cosmos<=10 + agnes<=12 both skip 15s
+  assert.equal(pickCloudProvider({ ...env, SEEDANCE_API_KEY: 'k' }, 'primary', 15).provider, 'seedance');
+  const q = cloudQuote(env, 10);
+  assert.equal(q.estimate.label, '$0 (free endpoint)');
+  assert.match(q.note, /7\.9s.*fictional\/drawn prompts only.*never bills/);
+  assert.doesNotMatch(q.note + q.estimate.label, /nvidia|cosmos/i);
+  const mp4 = Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypisom'), Buffer.alloc(32)]);
+  const v = validateGroloCloudRequest({ ...base, idempotencyKey: 'job-cosmos-001', confirmSpend: true,
+    confirmedLabel: '$0 (free endpoint)' }, chosen(env)).value;
+  assert.equal(v.provider, 'cosmos');
+  const routes = [{ match: 'ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano', status: 200,
+    body: { b64_video: mp4.toString('base64') } }];
+  const sub = await submitCloudJob(v, env, mockFetch(routes));
+  assert.equal(sub.ok, true); assert.equal(sub.status, 'Done'); assert.equal(sub.creditsCharged, 0);
+  assert.match(sub.videoUrl, /^data:video\/mp4;base64,/);
+  assert.match(sub.note, /Grolo Cloud free-endpoint lane.*7\.9s/);
+  assert.doesNotMatch(sub.note, /nvidia|cosmos/i);
+  const sent = JSON.parse(routes[0].seen.opts.body);
+  assert.deepEqual(sent, { model_mode: 'text2video', prompt: base.prompt, resolution: '720_16_9',
+    num_frames: 189, num_inference_steps: 35, fps: 24 });
+  assert.ok(routes[0].seen.opts.signal, 'timeout signal set');
+  const again = await submitCloudJob(v, env, async () => { throw new Error('must not fetch'); });
+  assert.equal(again.jobId, sub.jobId);
+  const poll = await pollCloudJob(sub, env, mockFetch([]));
+  assert.equal(poll.status, 'Done'); assert.match(poll.videoUrl, /__proxy__:/);
+});
+
+test('cosmos missing key / 402 / 403 / 429 / daily cap / bad b64 hard-stop, no paid fallback', async () => {
+  const v = validateGroloCloudRequest({ ...base, idempotencyKey: 'job-cosmos-err1', confirmSpend: true,
+    confirmedLabel: '$0 (free endpoint)' }, chosen({ NVIDIA_API_KEY: 'k' })).value;
+  const noKey = await submitCloudJob(v, {}, mockFetch([]));
+  assert.equal(noKey.ok, false); assert.equal(noKey.httpStatus, 503);
+  assert.match(noKey.error, /Needs attention.*key is not set.*Nothing was submitted/);
+  for (const code of [402, 403, 429]) {
+    const r = await submitCloudJob({ ...v, idempotencyKey: `job-cosmos-e${code}` },
+      { NVIDIA_API_KEY: 'k' },
+      mockFetch([{ match: 'ai.api.nvidia.com', status: code, body: { detail: 'NVIDIA Cosmos quota' } }]));
+    assert.equal(r.ok, false); assert.equal(r.httpStatus, code);
+    assert.match(r.error, /stopped instead of billing.*Nothing was charged.*No paid fallback/);
+    assert.doesNotMatch(r.error, /nvidia|cosmos/i);
+  }
+  const capped = await submitCloudJob({ ...v, idempotencyKey: 'job-cosmos-cap1' },
+    { NVIDIA_API_KEY: 'k', NVIDIA_DAILY_CLIP_CAP: '0' }, mockFetch([]));
+  assert.equal(capped.ok, false); assert.match(capped.error, /daily safety cap \(20 clips\)/);
+  const bad = await submitCloudJob({ ...v, idempotencyKey: 'job-cosmos-bad1' },
+    { NVIDIA_API_KEY: 'k' },
+    mockFetch([{ match: 'ai.api.nvidia.com', status: 200, body: { b64_video: Buffer.from('notmp4').toString('base64') } }]));
+  assert.equal(bad.ok, false); assert.match(bad.error, /could not be decoded as MP4/);
+  const long = await submitCloudJob({ ...v, durationSeconds: 15, idempotencyKey: 'job-cosmos-long' },
+    { NVIDIA_API_KEY: 'k' }, mockFetch([]));
+  assert.equal(long.ok, false); assert.match(long.error, /up to about 7\.9s/);
 });

@@ -30,6 +30,9 @@ import { cloudHttpErrorCopy, cloudStatusCopy, cloudEstimate, allCloudEstimates, 
 // then Muse Video 2 lanes. Engine 'lite' = Veo 3.1 Lite via Reviral
 // (veo-3.1-lite, flat 12 credits, 8s only, no sound).
 export const CLOUD_PROVIDERS = [
+  // Free-endpoint video lane first when NVIDIA_API_KEY is set
+  // (parent-owned account; synchronous text2video, b64 MP4 back).
+  { id: 'cosmos', envKey: 'NVIDIA_API_KEY', rate: GROLO_CLOUD_RATES[5] },
   { id: 'agnes', envKey: 'AGNES_API_KEY', rate: GROLO_CLOUD_RATES[0] },
   { id: 'seedance', envKey: 'SEEDANCE_API_KEY', rate: GROLO_CLOUD_RATES[1] },
   { id: 'reviral', envKey: 'REVIRAL_API_KEY', rate: GROLO_CLOUD_RATES[2] },
@@ -56,13 +59,14 @@ export function cloudQuote(env, durationSeconds, engine = 'primary') {
     estimates: allCloudEstimates(durationSeconds) };
   return { configured: true, status: 'Ready', estimate: chosen.estimateFor(durationSeconds),
     ...(engine === 'lite' ? { note: 'Grolo Cloud Lite makes one fixed 8s clip, no sound, flat 12 credits.' }
+      : chosen.provider === 'cosmos' ? { note: 'Grolo Cloud free-endpoint lane: 720p, one clip up to about 7.9s, fictional/drawn prompts only. The provider watermark is burned in; the Grolo label still shows over the player per your toggle. If the trial ends this lane stops — it never bills silently.' }
       : chosen.provider === 'agnes' ? { note: 'Grolo Cloud $0 trial lane: 720p, up to 12s, limited-time free. If the trial ends this lane stops — it never bills silently.' }
       : env.AGNES_API_KEY && durationSeconds > 12 ? { note: 'The $0 trial lane caps at 12s, so this longer clip uses the next cloud lane.' } : {}),
     estimates: allCloudEstimates(durationSeconds) };
 }
 
 const MODELS = { agnes: 'agnes-video-2.5-flash', reviral: 'muse-video-2-720p', 'reviral-veo': 'veo-3.1-lite', toapis: 'muse-video-2', openrouter: 'meta/muse-video-2' };
-const ENV_KEYS = { agnes: 'AGNES_API_KEY', seedance: 'SEEDANCE_API_KEY', reviral: 'REVIRAL_API_KEY', 'reviral-veo': 'REVIRAL_API_KEY', toapis: 'TOAPIS_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
+const ENV_KEYS = { cosmos: 'NVIDIA_API_KEY', agnes: 'AGNES_API_KEY', seedance: 'SEEDANCE_API_KEY', reviral: 'REVIRAL_API_KEY', 'reviral-veo': 'REVIRAL_API_KEY', toapis: 'TOAPIS_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
 
 function safeUpstreamDetail(value) {
   const raw = typeof value === 'string' ? value
@@ -73,6 +77,8 @@ function safeUpstreamDetail(value) {
     .replace(/Bearer\s+[^\s"']+/gi, 'Bearer [redacted]')
     .replace(/\b(?:sk|api)[-_][A-Za-z0-9_-]{8,}\b/g, '[redacted]')
     .replace(/agnes(?:[-_ ]?ai|[-_ ]video[-_ ]2\.5(?:[-_ ]flash)?)?/gi, 'cloud lane')
+    .replace(/nvidia|cosmos3?(?:[-_ ]?nano)?/gi, 'cloud lane')
+    .replace(/\bnvapi-[A-Za-z0-9_-]+\b/g, '[redacted]')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 240);
@@ -82,7 +88,7 @@ async function call(fetchFn, url, key, opts = {}) {
   let res;
   try {
     res = await fetchFn(url, { ...opts, headers: {
-      Authorization: `Bearer ${key}`, 'content-type': 'application/json', ...(opts.headers || {}) } });
+      Authorization: `Bearer ${key}`, 'content-type': 'application/json', Accept: 'application/json', ...(opts.headers || {}) } });
   } catch (err) {
     return { httpStatus: 502, ok: false, data: null,
       detail: safeUpstreamDetail(`network error: ${err?.name || 'Error'} ${err?.message || ''}`) };
@@ -119,15 +125,64 @@ export function agnesDailyCap(env = process.env) {
   const n = Number(env.AGNES_DAILY_CLIP_CAP);
   return Number.isInteger(n) && n >= 0 ? n : AGNES_DAILY_CLIP_CAP_DEFAULT;
 }
+export const COSMOS_DAILY_CLIP_CAP_DEFAULT = 20;
+const cosmosDay = { date: '', count: 0 };
+const cosmosJobs = new Map(); // jobId -> {bytes, result} same-instance poll/content fallback
+export function cosmosDailyCap(env = process.env) {
+  const n = Number(env.NVIDIA_DAILY_CLIP_CAP);
+  return Number.isInteger(n) && n >= 0 ? n : COSMOS_DAILY_CLIP_CAP_DEFAULT;
+}
 function agnesToday() { return new Date().toISOString().slice(0, 10); }
 
 export async function submitCloudJob(value, env = process.env, fetchFn = fetch) {
   const { provider, prompt, durationSeconds, estimate, idempotencyKey } = value;
   const key = env[ENV_KEYS[provider]];
   if (!key) return { ok: false, httpStatus: 503, ...cloudHttpErrorCopy(401),
-    error: 'No cloud video key is set on the server yet. Nothing was charged and your prompt is safe. Next: add REVIRAL_API_KEY in Vercel env vars, or use the free GPU lane.' };
+    error: provider === 'cosmos'
+      ? 'Needs attention: the Grolo Cloud free-endpoint key is not set on the server yet. Nothing was submitted or charged and your prompt is safe. Next: the account owner verifies and adds the key in Vercel env vars, or use the free GPU lane.'
+      : 'No cloud video key is set on the server yet. Nothing was charged and your prompt is safe. Next: add REVIRAL_API_KEY in Vercel env vars, or use the free GPU lane.' };
   let r;
-  if (provider === 'agnes') {
+  if (provider === 'cosmos') {
+    if (durationSeconds > 10) return { ok: false, provider, httpStatus: 400,
+      status: 'Needs your input',
+      error: 'The Grolo Cloud free-endpoint lane makes one clip up to about 7.9s. Nothing was submitted or charged. Pick 5s or 10s, or use the next cloud lane for longer clips.' };
+    const seen = idempotencyKey && cosmosJobs.get(`cloud-${idempotencyKey}`);
+    if (seen) return seen.result;
+    if (cosmosDay.date !== agnesToday()) { cosmosDay.date = agnesToday(); cosmosDay.count = 0; }
+    if (cosmosDay.count >= cosmosDailyCap(env)) return { ok: false, provider, httpStatus: 429,
+      status: 'Needs attention',
+      error: 'The Grolo Cloud free-endpoint lane hit its daily safety cap (20 clips). Nothing was submitted or charged and your prompt is safe. Next: try again tomorrow, or use the Macher alt lane (free, slower — about 72 min). Nothing switches automatically.' };
+    // Synchronous hosted generator: one POST returns the MP4 as
+    // b64_video. 720p/24fps; 10s request = 189 frames (~7.9s, the
+    // lane max), 5s = 121 frames. No audio track is promised, so
+    // send the raw prompt, not the dialogue/speech instruction.
+    r = await call(fetchFn, 'https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano', key, { method: 'POST',
+      signal: AbortSignal.timeout(55_000),
+      body: JSON.stringify({ model_mode: 'text2video', prompt: value.rawPrompt || prompt,
+        resolution: '720_16_9', num_frames: durationSeconds <= 5 ? 121 : 189,
+        num_inference_steps: 35, fps: 24 }) });
+    if (r.ok && typeof r.data?.b64_video === 'string' && r.data.b64_video) {
+      let bytes;
+      try { bytes = Buffer.from(r.data.b64_video, 'base64'); } catch { bytes = null; }
+      if (!bytes || bytes.length < 12 || bytes.subarray(4, 8).toString('latin1') !== 'ftyp') {
+        return { ok: false, provider, httpStatus: 502, status: 'Needs attention',
+          error: 'Grolo Cloud returned a clip that could not be decoded as MP4. Nothing was charged and your prompt is safe. Next: queue it again, or use the free GPU lane.' };
+      }
+      cosmosDay.count += 1;
+      const jobId = `cloud-${idempotencyKey || Date.now()}`;
+      const result = { ok: true, provider, jobId, status: 'Done', creditsCharged: 0, estimate,
+        videoUrl: `data:video/mp4;base64,${bytes.toString('base64')}`,
+        note: 'Done — Grolo Cloud free-endpoint lane, 720p, about ' + (durationSeconds <= 5 ? '5s' : '7.9s') + '. Provider watermark is burned into the file; the Grolo label shows over the player per your watermark toggle.' };
+      cosmosJobs.set(jobId, { bytes, result });
+      if (cosmosJobs.size > 4) cosmosJobs.delete(cosmosJobs.keys().next().value);
+      return result;
+    }
+    if ([402, 403, 429].includes(r.httpStatus)) {
+      const failure = upstreamFailure(provider, r);
+      return { ...failure, httpStatus: r.httpStatus, status: 'Needs attention',
+        error: `The Grolo Cloud free-endpoint trial stopped this clip (${r.httpStatus === 429 ? 'rate limit / quota' : 'trial ended or key not verified'}), so Grolo stopped instead of billing. Nothing was charged and your prompt is safe. No paid fallback exists on this lane. Next: use the Macher alt lane (free, slower — about 72 min), or try again tomorrow.${r.detail ? ` Provider detail: ${r.detail}` : ''}` };
+    }
+  } else if (provider === 'agnes') {
     if (durationSeconds < 4 || durationSeconds > 12) return { ok: false, provider, httpStatus: 400,
       status: 'Needs your input',
       error: 'The $0 trial lane makes 4-12s clips. Nothing was submitted or charged. Pick 5s or 10s, or use the next cloud lane for longer clips.' };
@@ -206,6 +261,13 @@ function safePollUrl(provider, jobId, statusUrl) {
 }
 
 export async function pollCloudJob({ provider, jobId, statusUrl }, env = process.env, fetchFn = fetch) {
+  if (provider === 'cosmos') {
+    const hit = cosmosJobs.get(jobId);
+    if (hit) return { ok: true, provider, jobId, status: 'Done', note: hit.result.note,
+      videoUrl: `__proxy__:${jobId}` };
+    return { ok: true, provider, jobId, status: 'Needs attention',
+      error: 'That Grolo Cloud clip is no longer held on the server (free-endpoint clips return directly on submit). Your prompt is safe — queue it again.' };
+  }
   const key = env[ENV_KEYS[provider]];
   if (!key) return { ok: false, httpStatus: 503, ...cloudHttpErrorCopy(401) };
   const r = await call(fetchFn, safePollUrl(provider, jobId, statusUrl), key, { method: 'GET' });
@@ -227,7 +289,8 @@ export async function pollCloudJob({ provider, jobId, statusUrl }, env = process
 }
 
 /** Download bytes for OpenRouter unsigned content (key stays server-side). */
-export async function downloadCloudContent(jobId, env = process.env, fetchFn = fetch) {
+export async function downloadCloudContent(jobId, env = process.env, fetchFn = fetch, provider = null) {
+  if (provider === 'cosmos') return cosmosJobs.get(jobId)?.bytes || null;
   const key = env.OPENROUTER_API_KEY;
   if (!key || !/^[A-Za-z0-9_-]+$/.test(jobId)) return null;
   const res = await fetchFn(`https://openrouter.ai/api/v1/videos/${encodeURIComponent(jobId)}/content?index=0`,

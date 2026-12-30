@@ -23,11 +23,12 @@ export async function handler(event) {
     { error: result.error, status: result.status, upstreamStatus: result.upstreamStatus || null,
       upstreamDetail: result.upstreamDetail || null, upstreamRequestId: result.upstreamRequestId || null });
   return json(202, { jobId: result.jobId, provider: result.provider, statusUrl: result.statusUrl || null,
-    status: 'Waiting', lane: GROLO_CLOUD_LABEL, estimate: result.estimate,
+    status: result.status || 'Waiting', lane: GROLO_CLOUD_LABEL, estimate: result.estimate,
+    ...(result.videoUrl ? { videoUrl: result.videoUrl } : {}),
     creditsCharged: result.creditsCharged ?? null,
     watermark: checked.value.watermark,
     watermarkNote: checked.value.watermark
       ? 'Watermark toggle is on, but cloud clips cannot have the pill burned in yet — Axlion shows the Grolo label over the player instead. The downloaded file itself has no burned-in pill.'
       : 'Watermark off for this clip.',
-    note: 'Grolo Cloud is rendering (usually about a minute). Poll grolo-cloud-status.' });
+    note: result.note || 'Grolo Cloud is rendering (usually about a minute). Poll grolo-cloud-status.' });
 }

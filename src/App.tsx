@@ -996,13 +996,21 @@ export default function App() {
         await new Promise((r) => setTimeout(r, 30));
         try {
           if (next.lane === 'cloud') {
-            const data = await callFunction<{ jobId: string; provider: string; statusUrl?: string; watermarkNote?: string }>('grolo-cloud-submit', {
+            const data = await callFunction<{ jobId: string; provider: string; statusUrl?: string; watermarkNote?: string; status?: string; videoUrl?: string; note?: string }>('grolo-cloud-submit', {
               body: { prompt: next.prompt, durationSeconds: next.durationSeconds, dialogue: next.dialogue,
                 watermark: next.watermark !== false, confirmSpend: true,
                 confirmedLabel: next.costLabel, idempotencyKey: next.id, engine: next.cloudEngine || 'primary' },
             });
             updateGroloJob(next.id, { backendJobId: data.jobId, cloudProvider: data.provider,
-              cloudStatusUrl: data.statusUrl || undefined, cloudNote: data.watermarkNote });
+              cloudStatusUrl: data.statusUrl || undefined, cloudNote: data.note || data.watermarkNote });
+            // Synchronous free-endpoint lane: clip bytes come back on submit.
+            if (data.status === 'Done' && data.videoUrl) {
+              updateGroloJob(next.id, { status: 'done', videoUrl: data.videoUrl, stage: 'final', cloudNote: data.note });
+              setFiles((prev) => [{ id: uid(), ownerId: next.ownerId ?? profileRef.current.ownerId,
+                name: `Grolo — ${next.prompt.slice(0, 48)}`, kind: 'video' as const,
+                content: next.prompt, createdAt: Date.now(), videoUrl: data.videoUrl }, ...prev]);
+              continue;
+            }
             let done = false;
             for (let attempt = 0; attempt < 80 && !done; attempt++) {
               await new Promise((r) => setTimeout(r, 15_000));
@@ -3155,7 +3163,7 @@ export default function App() {
                 <label className="field">
                   <span>Cloud engine</span>
                   <select value={cloudEngine} onChange={(e) => { setCloudEngine(e.target.value as 'primary' | 'lite'); setCloudConfirm(false); }}>
-                    <option value="primary">Grolo Cloud — $0 trial lane first (up to 12s, 720p), then daily free credits, synced audio</option>
+                    <option value="primary">Grolo Cloud — $0 free lanes first (720p), then daily free credits</option>
                     <option value="lite">Grolo Cloud Lite — one fixed 8s clip, no sound, flat 12 credits</option>
                   </select>
                 </label>
@@ -3164,7 +3172,8 @@ export default function App() {
                 <p className="muted">
                   {cloudQuote?.configured && cloudQuote.estimate
                     ? <>Exact cost for {groloLength}s: <strong>{cloudQuote.estimate.label}</strong>
-                        {cloudQuote.estimate.kind === 'free-trial' ? ' — limited-time free trial; this lane stops rather than ever billing if the trial ends.'
+                        {cloudQuote.estimate.kind === 'free-endpoint' ? ' — free-endpoint lane, 720p, one clip up to about 7.9s, fictional/drawn prompts only; this lane stops rather than ever billing if the trial ends.'
+                          : cloudQuote.estimate.kind === 'free-trial' ? ' — limited-time free trial; this lane stops rather than ever billing if the trial ends.'
                           : cloudQuote.estimate.kind === 'free-credits' ? ' from free credits — $0 while they last.' : ' paid — no free allowance on this lane.'}
                         {' '}Nothing is submitted until you confirm that exact cost. Failed jobs are not charged.</>
                     : <>Cloud cost for {groloLength}s: {allCloudEstimates(groloLength).map((e) => e.label).join(' / ')} depending on which key is set (free credits first).

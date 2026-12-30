@@ -25,6 +25,10 @@ export const GROLO_CLOUD_RATES = [
   { kind: 'free-credits', creditsPerSecond: 2.4, usdPerSecond: 0.03 },
   { kind: 'free-credits', creditsPerSecond: 2.4, usdPerSecond: 0.012 },
   { kind: 'paid', creditsPerSecond: null, usdPerSecond: 0.08 },
+  // Free-endpoint lane (server picks it first when its key is set):
+  // 720p, one clip up to ~7.9s, $0 trial terms, hard-stops on
+  // 402/403/429, never a paid fallback.
+  { kind: 'free-endpoint', creditsPerSecond: null, usdPerSecond: 0, maxSeconds: 10 },
 ];
 // Server hard cap: never submit a clip estimated above this, whatever
 // the client confirmed. 20s paid worst case is $1.60.
@@ -37,6 +41,7 @@ export function cloudEstimate(rate, durationSeconds) {
   const usd = Math.round(rate.usdPerSecond * durationSeconds * 100) / 100;
   return { kind: rate.kind, durationSeconds, credits, usd,
     label: rate.kind === 'free-trial' ? '$0 (limited-time free trial)'
+      : rate.kind === 'free-endpoint' ? '$0 (free endpoint)'
       : credits != null ? `${credits} credits` : `$${usd.toFixed(2)}` };
 }
 export function allCloudEstimates(durationSeconds) {
