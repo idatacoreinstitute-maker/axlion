@@ -1,7 +1,7 @@
 export interface n4mToolProposal {
   tool: string; why: string; action: string; willTouch: string;
   willNotTouch: string; reversible: string;
-  target?: string; prompt?: string; seconds?: number; task?: string;
+  target?: string; prompt?: string; seconds?: number; credits?: number; task?: string;
   computerTool?: string; args?: Record<string, unknown>;
 }
 export const n4mToolNames: string[];

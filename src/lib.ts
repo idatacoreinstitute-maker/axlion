@@ -146,7 +146,7 @@ export interface GroloJob {
   /** Exact confirmed cost label, e.g. '24 credits' or '$0.80'. */
   costLabel?: string;
   cloudNote?: string;
-  cloudEngine?: 'primary' | 'lite';
+  cloudEngine?: 'primary' | 'lite' | 'flow';
 }
 
 export interface Preferences {

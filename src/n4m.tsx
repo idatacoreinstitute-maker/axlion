@@ -159,6 +159,12 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
           body: { url, action: 'goto' }, timeoutMs: 55_000,
         });
         receipt = `Done — read ${data.title || data.url} (${data.url}). ${String(data.text ?? '').replace(/\s+/g, ' ').slice(0, 600)}`;
+      } else if (prop.tool === 'flow.clip') {
+        // Semi-auto: approval tap opens Flow + copies prompt; Afraz
+        // pastes and taps Generate himself. Nothing auto-generates.
+        try { await navigator.clipboard?.writeText(prop.prompt!); } catch { /* copy button in Grolo panel */ }
+        window.open('https://flow.google.com/', '_blank', 'noopener');
+        receipt = `Working — Flow opened in a new tab, prompt copied: "${prop.prompt}". Check Video 16:9 8s 720p x1, paste, tap Generate yourself (10 credits), download, then bring the clip back in Grolo Cloud Flow lane. Nothing was generated or spent by n4m.`;
       } else if (prop.tool === 'grolo.clip') {
         const data = await callFunction<{ jobId: string }>('grolo-submit', {
           body: { prompt: prop.prompt, durationSeconds: prop.seconds, steps: 4, dialogue: '',

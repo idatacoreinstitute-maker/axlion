@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { extractWebsiteHtml, planDextramPublish, websiteNameFromHtml } from '../shared/dextramPublish.mjs';
 import { GROLO_CLOUD_LABEL, allCloudEstimates } from '../shared/groloCloud.mjs';
+import { prepareFlowClip, approveFlowClip, flowImportReceipt, FLOW_URL } from '../shared/flowLane.mjs';
 import { sanitizeChats, sanitizeProviderLabel } from '../shared/providerLabel.mjs';
 import {
   ALTA_EMAIL_SELECTOR,
@@ -355,11 +356,13 @@ export default function App() {
   const [groloLane, setGroloLane] = useState<'cloud' | 'free'>('cloud');
   const [cloudQuote, setCloudQuote] = useState<{ configured: boolean; status: string; error?: string; estimate?: { label: string; kind: string } } | null>(null);
   const [cloudConfirm, setCloudConfirm] = useState(false);
-  const [cloudEngine, setCloudEngine] = useState<'primary' | 'lite'>('primary');
+  const [cloudEngine, setCloudEngine] = useState<'primary' | 'lite' | 'flow'>('primary');
+  const [flowClip, setFlowClip] = useState<any>(null);
+  const [flowNote, setFlowNote] = useState('');
   useEffect(() => {
     if (groloLane !== 'cloud' || gate !== 'unlocked') return;
     let live = true;
-    callFunction<typeof cloudQuote>('grolo-cloud-status', { query: `?action=quote&durationSeconds=${groloLength}&engine=${cloudEngine}` })
+    callFunction<typeof cloudQuote>('grolo-cloud-status', { query: `?action=quote&durationSeconds=${groloLength}&engine=${cloudEngine === 'lite' ? 'lite' : 'primary'}` })
       .then((q) => { if (live) setCloudQuote(q); })
       .catch(() => { if (live) setCloudQuote(null); });
     return () => { live = false; };
@@ -999,7 +1002,7 @@ export default function App() {
             const data = await callFunction<{ jobId: string; provider: string; statusUrl?: string; watermarkNote?: string; status?: string; videoUrl?: string; note?: string }>('grolo-cloud-submit', {
               body: { prompt: next.prompt, durationSeconds: next.durationSeconds, dialogue: next.dialogue,
                 watermark: next.watermark !== false, confirmSpend: true,
-                confirmedLabel: next.costLabel, idempotencyKey: next.id, engine: next.cloudEngine || 'primary' },
+                confirmedLabel: next.costLabel, idempotencyKey: next.id, engine: next.cloudEngine === 'lite' ? 'lite' : 'primary' },
             });
             updateGroloJob(next.id, { backendJobId: data.jobId, cloudProvider: data.provider,
               cloudStatusUrl: data.statusUrl || undefined, cloudNote: data.note || data.watermarkNote });
@@ -1120,7 +1123,7 @@ export default function App() {
   }, [updateGroloJob]);
 
   const enqueueGrolo = useCallback(
-    (prompt: string, durationSeconds: number, steps: number, dialogue: string, preview240 = true, lane: 'cloud' | 'free' = 'free', costLabel?: string, cloudEngine?: 'primary' | 'lite') => {
+    (prompt: string, durationSeconds: number, steps: number, dialogue: string, preview240 = true, lane: 'cloud' | 'free' = 'free', costLabel?: string, cloudEngine?: 'primary' | 'lite' | 'flow') => {
       if (durationSeconds > GROLO_MAX_DURATION_SECONDS) {
         throw new Error(GROLO_OVER_LIMIT_MESSAGE);
       }
@@ -1164,6 +1167,12 @@ export default function App() {
     setGroloError(null);
     if (!groloPrompt.trim()) {
       setGroloError('Describe the clip first — one sentence is enough to start.');
+      return;
+    }
+    if (groloLane === 'cloud' && cloudEngine === 'flow') {
+      const prep = prepareFlowClip(groloPrompt);
+      if (prep.error) { setGroloError(prep.error); return; }
+      setFlowClip(prep); setFlowNote('Waiting — approve the exact prompt + credit cost below. Nothing opened yet.');
       return;
     }
     if (groloLane === 'cloud' && !cloudConfirm) { setCloudConfirm(true); return; }
@@ -3162,9 +3171,10 @@ export default function App() {
               {groloLane === 'cloud' && (
                 <label className="field">
                   <span>Cloud engine</span>
-                  <select value={cloudEngine} onChange={(e) => { setCloudEngine(e.target.value as 'primary' | 'lite'); setCloudConfirm(false); }}>
+                  <select value={cloudEngine} onChange={(e) => { setCloudEngine(e.target.value as 'primary' | 'lite' | 'flow'); setCloudConfirm(false); setFlowClip(null); setFlowNote(''); }}>
                     <option value="primary">Grolo Cloud — $0 free lanes first (720p), then daily free credits</option>
                     <option value="lite">Grolo Cloud Lite — one fixed 8s clip, no sound, flat 12 credits</option>
+                    <option value="flow">Grolo Cloud Flow lane — semi-auto, your tap per clip (10 credits, 8s, 720p)</option>
                   </select>
                 </label>
               )}
@@ -3186,6 +3196,52 @@ export default function App() {
                   Confirm: spend exactly {cloudQuote.estimate.label} for this {groloLength}s clip?
                   Tap “Yes, spend {cloudQuote.estimate.label}” below to submit, or change lane/length to cancel.
                 </p>
+              )}
+              {groloLane === 'cloud' && cloudEngine === 'flow' && (
+                <div className="notice" aria-label="Grolo Cloud Flow lane">
+                  <p><strong>Grolo Cloud Flow lane — semi-auto, your tap per clip.</strong> Grolo prepares the prompt; you approve, paste in Flow, and tap Generate yourself. No bot, no credentials, no auto-generate.</p>
+                  {flowNote && <p className="muted small" role="status">{flowNote}</p>}
+                  {flowClip?.stage === 'approval' && (
+                    <>
+                      <p>Exact prompt: “{flowClip.prompt}”</p>
+                      <p className="muted small">{flowClip.note} Settings: {flowClip.settings}.</p>
+                      <div className="field-row">
+                        <button type="button" className="primary-button" onClick={() => {
+                          const ok = approveFlowClip(flowClip, true);
+                          setFlowClip(ok); setFlowNote('Working — approved. Copy the prompt, open Flow, generate it yourself, then bring the clip back.');
+                        }}>Approve once — {flowClip.costLabel}</button>
+                        <button type="button" className="ghost-button" onClick={() => { setFlowClip(null); setFlowNote('Rejected. Nothing opened, nothing spent.'); }}>Reject</button>
+                      </div>
+                    </>
+                  )}
+                  {flowClip?.stage === 'generate' && (
+                    <>
+                      <ol>{flowClip.checklist.map((c: string) => <li key={c}>{c}</li>)}</ol>
+                      <div className="field-row">
+                        <button type="button" className="ghost-button" onClick={() => { void navigator.clipboard?.writeText(flowClip.prompt); setFlowNote('Working — prompt copied. Paste it in Flow and tap Generate yourself.'); }}>Copy prompt</button>
+                        <a className="ghost-button" href={FLOW_URL} target="_blank" rel="noopener noreferrer">Open Flow</a>
+                        <label className="ghost-button">Bring the clip back
+                          <input type="file" accept="video/*,.mp4,.mov,.webm" hidden onChange={(e) => {
+                            const f = e.target.files?.[0]; if (!f) return;
+                            const r = flowImportReceipt({ prompt: flowClip.prompt, fileName: f.name, fileSize: f.size,
+                              watermark: prefsRef.current.groloWatermark !== false });
+                            if (r.error) { setFlowNote(`${r.status} — ${r.error}`); return; }
+                            const url = URL.createObjectURL(f);
+                            const job: GroloJob = { id: uid(), ownerId: profileRef.current.ownerId, prompt: flowClip.prompt,
+                              durationSeconds: 8, steps: 4, dialogue: '', watermark: r.watermark, lane: 'cloud',
+                              costLabel: '10 Flow credits', cloudEngine: 'flow', preview240: false, stage: 'final',
+                              status: 'done', createdAt: Date.now(), videoUrl: url, cloudNote: r.receipt };
+                            jobsRef.current = [job, ...jobsRef.current]; setJobs(jobsRef.current);
+                            setFiles((prev) => [{ id: uid(), ownerId: profileRef.current.ownerId,
+                              name: `Grolo — ${flowClip.prompt.slice(0, 48)}`, kind: 'video' as const,
+                              content: flowClip.prompt, createdAt: Date.now(), videoUrl: url }, ...prev]);
+                            setFlowNote(r.receipt); setFlowClip(null);
+                          }} />
+                        </label>
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
               <label className="field">
                 <span>Prompt</span>
@@ -3230,7 +3286,8 @@ export default function App() {
                 </label>)}
                 <button className="primary-button" onClick={submitGroloComposer}>
                   {groloLane === 'cloud'
-                    ? cloudConfirm && cloudQuote?.estimate ? `Yes, spend ${cloudQuote.estimate.label}` : `Queue Grolo Cloud clip${cloudQuote?.estimate ? ` — ${cloudQuote.estimate.label}` : ''}`
+                    ? cloudEngine === 'flow' ? 'Prepare Flow clip — 10 credits, my tap'
+                      : cloudConfirm && cloudQuote?.estimate ? `Yes, spend ${cloudQuote.estimate.label}` : `Queue Grolo Cloud clip${cloudQuote?.estimate ? ` — ${cloudQuote.estimate.label}` : ''}`
                     : 'Queue Grolo clip (free)'}
                 </button>
               </div>

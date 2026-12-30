@@ -3,7 +3,7 @@
 // A proposal NEVER executes by itself: the client shows an approval
 // card (exact action / will touch / will not touch / reversible)
 // and only Afraz's Approve tap runs the existing surface.
-export const n4mToolNames = ['browser.read', 'grolo.clip', 'arkon.task', 'computer.tool'];
+export const n4mToolNames = ['browser.read', 'grolo.clip', 'flow.clip', 'arkon.task', 'computer.tool'];
 const COMPUTER_TOOLS = ['files.list', 'files.read', 'files.write', 'files.delete',
   'web.search', 'web.fetch', 'email.draft', 'text.transform', 'computer.status'];
 const clean = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -30,6 +30,15 @@ export function validaten4mTool(raw) {
       willTouch: 'Grolo GPU lane — this approval IS the GPU-burn tap; 240p preview first, refine stops for another approval',
       willNotTouch: 'No spending, no publishing, no refine without a second approval',
       reversible: 'The burn is not reversible; the clip can be deleted' } };
+  }
+  if (tool === 'flow.clip') {
+    const prompt = clean(raw.prompt, 600);
+    if (!prompt) return { error: 'flow.clip needs a prompt.' };
+    return { proposal: { tool, prompt, credits: 10, why: clean(raw.why, 200),
+      action: `Semi-auto Flow clip (8s, 720p, 10 Flow credits): ${prompt}`,
+      willTouch: 'Opens Flow in a new tab and copies the prompt; YOU paste and tap Generate yourself, then bring the clip back in Grolo',
+      willNotTouch: 'No auto-generate, no credentials, no account reuse, nothing spends from this card',
+      reversible: 'Yes until you tap Generate in Flow; credits spend only on your Generate tap' } };
   }
   if (tool === 'arkon.task') {
     const task = clean(raw.task, 500);
@@ -71,5 +80,5 @@ export function parsen4mToolProposal(reply) {
 export const n4mToolPromptNote =
   'Tools: when Afraz asks you to browse/read a page, make a Grolo clip, hand work to an Arkon, or use the family computer, ' +
   'end your reply with exactly one block [[n4m-tool]]{"tool":"browser.read","target":"...","why":"..."}[[/n4m-tool]] ' +
-  '(tools: browser.read {target}, grolo.clip {prompt,seconds}, arkon.task {task}, computer.tool {computerTool,args}). ' +
+  '(tools: browser.read {target}, grolo.clip {prompt,seconds}, flow.clip {prompt} semi-auto Flow lane his tap per clip, arkon.task {task}, computer.tool {computerTool,args}). ' +
   'The block only PROPOSES; Afraz approves on a card before anything runs. Never claim a tool already ran.';
