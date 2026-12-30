@@ -44,7 +44,7 @@ async function fetchCapped(url, fetchFn, maxBytes) {
         // Live streams never end: keep the capped prefix (mp3/ogg
         // decode fine truncated) instead of failing the hear.
         const ct = res.headers.get('content-type') || '';
-        if (isAudioContentType(ct)) {
+        if (isAudioContentType(ct) && !ct.toLowerCase().startsWith('video/')) {
           chunks.push(Buffer.from(value));
           return { buf: Buffer.concat(chunks).subarray(0, maxBytes), contentType: ct, finalUrl: checked.url, truncated: true };
         }
@@ -59,7 +59,7 @@ async function fetchCapped(url, fetchFn, maxBytes) {
 function tooBig() {
   return Object.assign(new Error(
     `Audio is over the ${Math.round(HEARING_URL_MAX_BYTES / 1048576)} MB server-proxy limit. ` +
-    'Try a shorter clip, or download it and use "Hear an audio file" (no size limit there).'),
+    'Try a shorter clip, or download it and use "Hear an audio or video file" (no size limit there).'),
   { status: 413 });
 }
 
@@ -84,11 +84,11 @@ export async function fetchHearingAudio(rawUrl, fetchFn = fetch, depth = 0) {
     if (!buf.length) throw Object.assign(new Error('That URL returned empty audio.'), { status: 422 });
     return { base64: buf.toString('base64'), contentType: contentType || 'audio/mpeg', sourceUrl: finalUrl, bytes: buf.length, truncated: Boolean(truncated) };
   }
-  if (contentType.toLowerCase().includes('text/html') || cls.kind === 'page') {
+  if (cls.kind === 'page' || (contentType.toLowerCase().includes('text/html') && cls.kind !== 'video')) {
     const embedded = extractEmbeddedAudio(buf.toString('utf8'), finalUrl);
     if (!embedded) throw Object.assign(new Error(
       'No audio found on that page (no embedded <audio> or og:audio). ' +
-      'Paste a direct audio-file/stream link, or download the audio and use "Hear an audio file".'), { status: 422 });
+      'Paste a direct audio-file/stream link, or download the audio and use "Hear an audio or video file".'), { status: 422 });
     if (depth >= MAX_DEPTH) throw Object.assign(new Error('Embedded-audio nesting too deep.'), { status: 422 });
     return fetchHearingAudio(embedded, fetchFn, depth + 1);
   }

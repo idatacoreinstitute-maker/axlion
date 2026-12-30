@@ -5,9 +5,11 @@
 import {
   analyzeAudio,
   analyzeFrame,
+  HEARING_MAX_SECONDS,
   type AudioAnalysis,
   type TranscriptSegment,
 } from '../shared/audioHearing.mjs';
+import { isVideoFile, videoMimeForName } from '../shared/hearingMedia.mjs';
 
 export type { AudioAnalysis, TranscriptSegment };
 
@@ -28,25 +30,279 @@ export function bufferToMono(buffer: AudioBuffer): Float32Array {
   return out;
 }
 
-export async function analyzeAudioFile(file: File): Promise<AudioAnalysis> {
+export type HearingStatus = (message: string) => void;
+
+const DECODE_FAIL =
+  'Could not decode that file in this browser. Audion hears WAV, MP3, M4A, OGG, ' +
+  'and the audio track of MOV/MP4/M4V/WebM video — try one of those, or a shorter clip.';
+
+/**
+ * Extract a video's audio track entirely on-device: play the blob
+ * through a detached <video> routed into Web Audio
+ * (MediaElementSource; captureStream fallback), tap PCM with a
+ * ScriptProcessor, and silence the output with a zero-gain node —
+ * element.muted can starve capture in some browsers, gain-0 cannot.
+ * Plays in real time, capped at HEARING_MAX_SECONDS analyzed.
+ * Nothing is uploaded.
+ */
+export async function extractVideoAudio(
+  blob: Blob,
+  onStatus?: HearingStatus,
+): Promise<{ samples: Float32Array; sampleRate: number; truncated: boolean }> {
+  const ctx = audioContext();
+  const url = URL.createObjectURL(blob);
+  const video = document.createElement('video');
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.src = url;
+  const chunks: Float32Array[] = [];
+  let captured = 0;
+  const maxSamples = Math.floor(HEARING_MAX_SECONDS * ctx.sampleRate);
+  let processor: ScriptProcessorNode | null = null;
+  let source: AudioNode | null = null;
+  let stream: MediaStream | null = null;
+  try {
+    onStatus?.('Extracting the audio track…');
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('That video took too long to open. Try a shorter clip.')),
+        20_000,
+      );
+      video.onloadedmetadata = () => { clearTimeout(timer); resolve(); };
+      video.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error(
+          'This browser could not open that video file. iPhone MOV/MP4 should work — ' +
+          'if it is HEVC/H.265 from a newer iPhone, try Settings → Camera → Formats → Most Compatible, or export as MP4.',
+        ));
+      };
+    });
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    if (duration > 0 && duration < 0.2) {
+      throw new Error('That video is too short to hear (under 0.2 seconds).');
+    }
+    await ctx.resume().catch(() => undefined);
+    try {
+      source = ctx.createMediaElementSource(video);
+    } catch {
+      const capture = (video as unknown as {
+        captureStream?: () => MediaStream;
+        mozCaptureStream?: () => MediaStream;
+      });
+      const fn = capture.captureStream ?? capture.mozCaptureStream;
+      if (!fn) throw new Error('This browser cannot extract audio from video. Try downloading the audio track as M4A/MP3 instead.');
+      stream = fn.call(video);
+      if (!stream.getAudioTracks().length) {
+        throw new Error('That video has no audio track Audion can hear.');
+      }
+      source = ctx.createMediaStreamSource(stream);
+    }
+    processor = ctx.createScriptProcessor(4096, 2, 1);
+    const silent = ctx.createGain();
+    silent.gain.value = 0;
+    processor.onaudioprocess = (e) => {
+      if (captured >= maxSamples) return;
+      const left = e.inputBuffer.getChannelData(0);
+      const right = e.inputBuffer.numberOfChannels > 1
+        ? e.inputBuffer.getChannelData(1) : left;
+      const n = Math.min(left.length, maxSamples - captured);
+      const mono = new Float32Array(n);
+      for (let i = 0; i < n; i++) mono[i] = (left[i] + right[i]) / 2;
+      chunks.push(mono);
+      captured += n;
+    };
+    source.connect(processor);
+    processor.connect(silent);
+    silent.connect(ctx.destination);
+
+    const analyzeSeconds = Math.min(duration || HEARING_MAX_SECONDS, HEARING_MAX_SECONDS);
+    onStatus?.(
+      `Extracting the audio track — playing through once (${Math.ceil(analyzeSeconds)}s, nothing uploaded)…`,
+    );
+    const progress = setInterval(() => {
+      onStatus?.(
+        `Extracting the audio track — ${Math.min(Math.floor(video.currentTime), HEARING_MAX_SECONDS)}s` +
+        `${duration ? ` of ${Math.ceil(analyzeSeconds)}s` : ''}…`,
+      );
+    }, 1000);
+    try {
+      await video.play();
+    } catch {
+      clearInterval(progress);
+      throw new Error(
+        'The browser blocked Audion from playing that video to extract its audio. ' +
+        'Tap Hear again, or try a shorter MOV/MP4 clip.',
+      );
+    }
+    await new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(
+        () => resolve(), // stalled tail: analyze what was captured
+        (analyzeSeconds + 15) * 1000,
+      );
+      const done = () => { clearTimeout(deadline); resolve(); };
+      video.onended = done;
+      video.onerror = () => {
+        clearTimeout(deadline);
+        if (captured > ctx.sampleRate / 2) resolve();
+        else reject(new Error('Playback of that video failed before Audion could hear its audio track.'));
+      };
+      const watch = setInterval(() => {
+        if (video.currentTime >= HEARING_MAX_SECONDS || captured >= maxSamples) {
+          clearInterval(watch);
+          done();
+        } else if (video.ended) {
+          clearInterval(watch);
+          done();
+        }
+      }, 250);
+      const stopWatch = () => clearInterval(watch);
+      video.addEventListener('ended', stopWatch, { once: true });
+      setTimeout(stopWatch, (analyzeSeconds + 16) * 1000);
+    }).finally(() => clearInterval(progress));
+
+    if (!captured) {
+      throw new Error('That video has no audio track Audion can hear (nothing was captured).');
+    }
+    const samples = new Float32Array(captured);
+    let offset = 0;
+    let peak = 0;
+    for (const chunk of chunks) {
+      samples.set(chunk, offset);
+      offset += chunk.length;
+      for (const s of chunk) peak = Math.max(peak, Math.abs(s));
+    }
+    if (peak === 0) {
+      throw new Error('That video\'s audio track is silent or missing — Audion captured only silence.');
+    }
+    return {
+      samples,
+      sampleRate: ctx.sampleRate,
+      truncated: duration > HEARING_MAX_SECONDS,
+    };
+  } finally {
+    try { video.pause(); } catch { /* already stopped */ }
+    video.removeAttribute('src');
+    video.load();
+    stream?.getTracks().forEach((t) => t.stop());
+    try { processor?.disconnect(); } catch { /* noop */ }
+    try { source?.disconnect(); } catch { /* noop */ }
+    URL.revokeObjectURL(url);
+    void ctx.close().catch(() => undefined);
+  }
+}
+
+export interface HearingResult {
+  analysis: AudioAnalysis;
+  /** True when the source was a video whose audio track was
+   * extracted to WAV internally (no downloadable artifact). */
+  extractedFromVideo: boolean;
+}
+
+/** Wrap mono PCM in a lossless WAV blob (16-bit). Audion listens
+ * to this extracted WAV; it is internal only, never a download. */
+export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
+  const bytes = 44 + samples.length * 2;
+  const buffer = new ArrayBuffer(bytes);
+  const view = new DataView(buffer);
+  const writeAscii = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, bytes - 8, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+async function analyzeBlob(
+  blob: Blob,
+  name: string,
+  onStatus?: HearingStatus,
+): Promise<HearingResult> {
+  if (isVideoFile({ name, type: blob.type })) {
+    // Afraz's rule: a video file is not direct audio. Ignore the
+    // graphics, extract the audio track into WAV, hear that WAV.
+    onStatus?.('Video file spotted — ignoring the graphics');
+    try {
+      const { samples, sampleRate, truncated } = await extractVideoAudio(blob, onStatus);
+      onStatus?.('Extracting the audio track to WAV…');
+      const wav = encodeWav(samples, sampleRate);
+      onStatus?.('Hearing the extracted WAV…');
+      const ctx = audioContext();
+      let analysis: AudioAnalysis;
+      try {
+        const decoded = await ctx.decodeAudioData(await wav.arrayBuffer());
+        analysis = analyzeAudio(bufferToMono(decoded), decoded.sampleRate);
+      } finally {
+        void ctx.close().catch(() => undefined);
+      }
+      return {
+        analysis: truncated && !analysis.truncated
+          ? { ...analysis, truncated: true }
+          : analysis,
+        extractedFromVideo: true,
+      };
+    } catch (extractError) {
+      // Extraction can fail where plain decode works (odd codecs):
+      // hear the track directly rather than failing outright.
+      onStatus?.('Extraction hit a snag — hearing the audio track directly…');
+      const ctx = audioContext();
+      try {
+        const buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
+        return {
+          analysis: analyzeAudio(bufferToMono(buffer), buffer.sampleRate),
+          extractedFromVideo: true,
+        };
+      } catch {
+        throw extractError;
+      } finally {
+        void ctx.close().catch(() => undefined);
+      }
+    }
+  }
   const ctx = audioContext();
   try {
-    const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
-    return analyzeAudio(bufferToMono(buffer), buffer.sampleRate);
+    const buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
+    return {
+      analysis: analyzeAudio(bufferToMono(buffer), buffer.sampleRate),
+      extractedFromVideo: false,
+    };
+  } catch (decodeError) {
+    throw new Error(DECODE_FAIL, { cause: decodeError });
   } finally {
     void ctx.close().catch(() => undefined);
   }
 }
 
-/** Decode fetched audio bytes (URL hearing) and analyze. */
-export async function analyzeAudioArrayBuffer(data: ArrayBuffer): Promise<AudioAnalysis> {
-  const ctx = audioContext();
-  try {
-    const buffer = await ctx.decodeAudioData(data);
-    return analyzeAudio(bufferToMono(buffer), buffer.sampleRate);
-  } finally {
-    void ctx.close().catch(() => undefined);
-  }
+export async function analyzeAudioFile(
+  file: File,
+  onStatus?: HearingStatus,
+): Promise<HearingResult> {
+  return analyzeBlob(file, file.name, onStatus);
+}
+
+/** Decode fetched bytes (URL hearing) and analyze; video bytes go
+ * through the same extract-audio-to-WAV pipeline as video files. */
+export async function analyzeAudioArrayBuffer(
+  data: ArrayBuffer,
+  opts?: { name?: string; type?: string; onStatus?: HearingStatus },
+): Promise<HearingResult> {
+  const name = opts?.name ?? '';
+  const type = opts?.type || (isVideoFile({ name }) ? videoMimeForName(name) : '');
+  return analyzeBlob(new Blob([data], { type }), name, opts?.onStatus);
 }
 
 export interface LiveFrame {

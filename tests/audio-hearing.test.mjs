@@ -14,6 +14,7 @@ import {
   noteForHz,
   spectrogramAscii,
 } from '../shared/audioHearing.mjs';
+import { HEARING_FILE_ACCEPT, isVideoFile, videoMimeForName } from '../shared/hearingMedia.mjs';
 
 const sine = (hz, seconds, sr = 44100, amp = 0.5) => {
   const out = new Float32Array(Math.floor(seconds * sr));
@@ -109,4 +110,43 @@ test('hearing wiring: Web Audio mic/file, deep link, send to chat', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.match(app, /case 'hearing':/);
   assert.match(app, /onUseRepresentation/);
+});
+
+test('hearing video files: iPhone MOV detection + picker accept', () => {
+  assert.equal(isVideoFile({ name: 'IMG_7204.MOV', type: 'video/quicktime' }), true);
+  assert.equal(isVideoFile({ name: 'clip.mp4', type: '' }), true); // iOS picker: empty type
+  assert.equal(isVideoFile({ name: 'clip.m4v', type: 'video/x-m4v' }), true);
+  assert.equal(isVideoFile({ name: 'clip.webm', type: 'video/webm' }), true);
+  assert.equal(isVideoFile({ name: 'song.mp3', type: 'audio/mpeg' }), false);
+  assert.equal(isVideoFile({ name: 'voice.m4a', type: 'audio/mp4' }), false);
+  assert.equal(isVideoFile({ name: 'https://x.example.com/a.mov?dl=1', type: '' }), true);
+  assert.equal(isVideoFile(null), false);
+  assert.equal(videoMimeForName('IMG_1.MOV'), 'video/quicktime');
+  assert.equal(videoMimeForName('a.m4v'), 'video/x-m4v');
+  for (const part of ['audio/*', 'video/*', '.mov', '.mp4', '.m4v']) {
+    assert.ok(HEARING_FILE_ACCEPT.includes(part), part);
+  }
+});
+
+test('hearing wiring: video extraction fallback, never silent', () => {
+  const ts = readFileSync(new URL('../src/audioHearing.ts', import.meta.url), 'utf8');
+  assert.match(ts, /createMediaElementSource/);
+  assert.match(ts, /captureStream/); // fallback route
+  assert.match(ts, /silent\.gain\.value = 0/); // not element.muted
+  assert.doesNotMatch(ts, /\.muted = true/);
+  assert.match(ts, /HEARING_MAX_SECONDS/); // 120s cap
+  assert.match(ts, /no audio track/);
+  assert.match(ts, /Video file spotted — ignoring the graphics/);
+  assert.match(ts, /Extracting the audio track/);
+  assert.match(ts, /Extracting the audio track to WAV/);
+  assert.match(ts, /Hearing the extracted WAV/);
+  assert.match(ts, /encodeWav/);
+  assert.doesNotMatch(ts, /lamejs|encodeMp3/); // WAV internal, no MP3 encoder
+  assert.match(ts, /MOV\/MP4\/M4V\/WebM/);
+  const panel = readFileSync(new URL('../src/Hearing.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /Hear an audio or video file/);
+  assert.match(panel, /accept=\{HEARING_FILE_ACCEPT\}/);
+  assert.match(panel, /audio track only/);
+  assert.match(panel, /busyLabel/);
+  assert.doesNotMatch(panel, /Download extracted/); // no downloadable artifact
 });

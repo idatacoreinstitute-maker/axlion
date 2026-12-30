@@ -7,6 +7,7 @@ import {
 import { MicHearing, analyzeAudioFile, analyzeAudioArrayBuffer, type LiveFrame } from './audioHearing';
 import { callFunction } from './lib';
 import { classifyHearingUrl, blockedPlatformMessage } from '../shared/hearingUrl.mjs';
+import { HEARING_FILE_ACCEPT } from '../shared/hearingMedia.mjs';
 
 // Axlion hearing: Web Audio FFT analysis on-device. File or mic in;
 // loudness / pitch / tempo / spectrogram / key out, plus the compact
@@ -24,6 +25,7 @@ export default function Hearing({
   const [live, setLive] = useState<LiveFrame | null>(null);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('');
   const [error, setError] = useState('');
   const [sourceName, setSourceName] = useState('');
   const [url, setUrl] = useState('');
@@ -72,15 +74,20 @@ export default function Hearing({
     ctx.putImageData(img, 0, 0);
   }, [analysis]);
 
+  function applyResult(result: { analysis: AudioAnalysis }) {
+    setAnalysis(result.analysis);
+  }
+
   async function onFile(file: File | undefined) {
     if (!file) return;
-    setBusy(true); setError(''); setTranscript([]); setSourceName(file.name);
+    setBusy(true); setBusyLabel('Analyzing…'); setError(''); setTranscript([]); setSourceName(file.name);
     try {
-      setAnalysis(await analyzeAudioFile(file));
-    } catch {
-      setError('Could not decode that audio file in this browser. Try WAV, MP3, M4A, or OGG.');
+      applyResult(await analyzeAudioFile(file, setBusyLabel));
+    } catch (err) {
+      setError(err instanceof Error ? err.message
+        : 'Could not decode that file in this browser. Audion hears WAV, MP3, M4A, OGG, and the audio track of MOV/MP4 video.');
     } finally {
-      setBusy(false);
+      setBusy(false); setBusyLabel('');
     }
   }
 
@@ -90,12 +97,12 @@ export default function Hearing({
     const cls = classifyHearingUrl(target);
     if (cls.kind === 'blocked') { setError(blockedPlatformMessage(cls.platform || 'That platform')); return; }
     if (cls.kind === 'invalid') { setError('Enter a full URL like https://example.com/song.mp3.'); return; }
-    setBusy(true); setError(''); setTranscript([]); setSourceName(target);
+    setBusy(true); setBusyLabel('Fetching…'); setError(''); setTranscript([]); setSourceName(target);
     try {
       // Direct fetch first (no server, no size cap) when CORS allows;
       // otherwise the gated server proxy extracts it (3 MB cap).
       let data: ArrayBuffer | null = null;
-      if (cls.kind === 'audio') {
+      if (cls.kind === 'audio' || cls.kind === 'video') {
         try {
           const res = await fetch(target);
           if (res.ok) data = await res.arrayBuffer();
@@ -110,11 +117,11 @@ export default function Hearing({
         data = bytes.buffer;
         if (got.truncated) setSourceName(`${target} (first 3 MB of stream)`);
       }
-      setAnalysis(await analyzeAudioArrayBuffer(data));
+      applyResult(await analyzeAudioArrayBuffer(data, { name: target, onStatus: setBusyLabel }));
     } catch (err) {
       setError(err instanceof Error ? err.message
         : 'Could not hear that URL. Try a direct audio link or download + file hearing.');
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setBusyLabel(''); }
   }
 
   async function toggleMic() {
@@ -158,14 +165,15 @@ export default function Hearing({
             <p className="muted">
               Audion 1.0 hearing — Web Audio FFT on this device: loudness, pitch, tempo, spectrogram,
               key — and a representation the AI can reason over. Nothing is uploaded.
+              Video files (iPhone MOV, MP4): Audion hears the audio track only.
             </p>
           </div>
         </div>
         <div className="hearing-controls">
           <label className="ghost-button hearing-file">
-            {busy ? 'Analyzing…' : 'Hear an audio file'}
+            {busy ? (busyLabel || 'Analyzing…') : 'Hear an audio or video file'}
             <input
-              type="file" accept="audio/*" hidden disabled={busy || recording}
+              type="file" accept={HEARING_FILE_ACCEPT} hidden disabled={busy || recording}
               onChange={(e) => void onFile(e.target.files?.[0])}
             />
           </label>
@@ -182,16 +190,17 @@ export default function Hearing({
           <input className="hearing-url" type="url" value={url} disabled={busy || recording}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void onUrl(); }}
-            placeholder="Paste audio / stream / playlist URL to hear…" />
+            placeholder="Paste audio / video (MOV/MP4) / stream / playlist URL to hear…" />
           <button className="ghost-button" disabled={busy || recording || !url.trim()}
             onClick={() => void onUrl()}>
-            {busy ? 'Fetching…' : 'Hear URL'}
+            {busy ? (busyLabel || 'Fetching…') : 'Hear URL'}
           </button>
           <span className="muted small">
-            Direct audio, public streams, .m3u/.pls, pages with embedded audio.
+            Direct audio/video files, public streams, .m3u/.pls, pages with embedded audio.
             YouTube/Spotify/etc. block extraction — download + file hearing for those.
           </span>
         </div>
+        {busy && busyLabel && <p className="muted small" aria-live="polite">{busyLabel}</p>}
         {error && <p className="honest-note">{error}</p>}
         {recording && live && (
           <div className="hearing-live" aria-live="polite">

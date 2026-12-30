@@ -12,6 +12,9 @@ test('classify: blocked platforms named, audio/playlist/hls/page', () => {
   assert.deepEqual(classifyHearingUrl('https://www.youtube.com/watch?v=x'), { kind: 'blocked', platform: 'YouTube' });
   assert.equal(classifyHearingUrl('https://open.spotify.com/track/x').platform, 'Spotify');
   assert.equal(classifyHearingUrl('https://example.com/song.mp3').kind, 'audio');
+  assert.equal(classifyHearingUrl('https://example.com/IMG_7204.MOV').kind, 'video');
+  assert.equal(classifyHearingUrl('https://example.com/clip.m4v?dl=1').kind, 'video');
+  assert.equal(classifyHearingUrl('https://example.com/clip.mp4').kind, 'video'); // screen recording: extract, don't assume audio
   assert.equal(classifyHearingUrl('https://radio.example.com/live.m3u').kind, 'playlist');
   assert.equal(classifyHearingUrl('https://example.com/live.m3u8').kind, 'hls');
   assert.equal(classifyHearingUrl('https://example.com/episode').kind, 'page');
@@ -68,4 +71,14 @@ test('wiring: gated endpoint + UI URL input', () => {
   const ui = readFileSync(new URL('../src/Hearing.tsx', import.meta.url), 'utf8');
   assert.match(ui, /Hear URL/);
   assert.match(ui, /block extraction/);
+});
+
+test('fetch: MOV/MP4 video bytes pass through for on-device extraction', async () => {
+  const video = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
+  let r = await fetchHearingAudio('https://cdn.example.com/IMG_7204.MOV',
+    async () => fakeRes(video, 'video/quicktime'));
+  assert.equal(r.contentType, 'video/quicktime'); assert.equal(r.bytes, 8);
+  r = await fetchHearingAudio('https://cdn.example.com/clip.mp4',
+    async () => fakeRes(video, 'video/mp4'));
+  assert.equal(r.contentType, 'video/mp4');
 });

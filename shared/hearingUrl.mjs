@@ -25,12 +25,13 @@ const BLOCKED_PLATFORMS = [
   [/bandcamp\.com/, 'Bandcamp'],
 ];
 
-const AUDIO_EXT = /\.(mp3|wav|wave|ogg|oga|opus|m4a|aac|flac|webm|mp4)(\?|#|$)/i;
+const AUDIO_EXT = /\.(mp3|wav|wave|ogg|oga|opus|m4a|aac|flac|webm)(\?|#|$)/i;
+const VIDEO_EXT = /\.(mp4|mov|m4v)(\?|#|$)/i; // screen recordings etc: extract audio track, never assume direct audio
 const PLAYLIST_EXT = /\.(m3u|pls)(\?|#|$)/i;
 const HLS_EXT = /\.m3u8(\?|#|$)/i;
 
 /** Classify a hearing URL. Returns {kind, platform?} kind:
- * blocked | audio | playlist | hls | page */
+ * blocked | audio | video | playlist | hls | page */
 export function classifyHearingUrl(raw) {
   let url;
   try { url = new URL(String(raw ?? '').trim()); } catch { return { kind: 'invalid' }; }
@@ -40,14 +41,15 @@ export function classifyHearingUrl(raw) {
   }
   if (HLS_EXT.test(url.pathname)) return { kind: 'hls' };
   if (PLAYLIST_EXT.test(url.pathname)) return { kind: 'playlist' };
+  if (VIDEO_EXT.test(url.pathname)) return { kind: 'video' };
   if (AUDIO_EXT.test(url.pathname)) return { kind: 'audio' };
   return { kind: 'page' };
 }
 
 export function blockedPlatformMessage(platform) {
   return `${platform} blocks audio extraction, so Axlion can't hear that link directly. ` +
-    'Use a direct audio-file link (mp3/wav/ogg/m4a), a public stream/playlist URL, ' +
-    'or download the audio and use "Hear an audio file".';
+    'Use a direct audio/video-file link (mp3/wav/ogg/m4a/mov/mp4), a public stream/playlist URL, ' +
+    'or download it and use "Hear an audio or video file".';
 }
 
 /** First stream URL from an .m3u or .pls playlist body, resolved
@@ -95,6 +97,8 @@ export function extractEmbeddedAudio(html, baseUrl) {
 export function isAudioContentType(ct) {
   const t = String(ct ?? '').toLowerCase().split(';')[0].trim();
   return t.startsWith('audio/') || t === 'application/ogg' ||
+    t === 'video/quicktime' || t === 'video/mp4' || t === 'video/x-m4v' ||
+    t === 'video/webm' ||
     t === 'application/octet-stream' || t === 'binary/octet-stream';
 }
 export function isPlaylistContentType(ct) {
