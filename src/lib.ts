@@ -380,7 +380,17 @@ export const BACKEND_UNREACHABLE_MESSAGE =
   'Could not reach Axlion just now — check your connection and tap Retry. No reply was faked.';
 
 export type BackendErrorKind = 'timeout' | 'network' | 'server';
-export interface BackendError extends Error { kind?: BackendErrorKind; status?: number }
+export interface FreeLaneBudget {
+  used: number; limit: number; remaining: number;
+  mediaUsed: number; mediaCap: number;
+  chatWaitSeconds: number; mediaWaitSeconds: number;
+  label: string; bestEffort: boolean;
+}
+export interface BackendError extends Error {
+  kind?: BackendErrorKind; status?: number;
+  /** Shared free-lane budget Waiting state (countdown + meter). */
+  waitSeconds?: number; budget?: FreeLaneBudget; state?: string;
+}
 export function backendError(message: string, kind: BackendErrorKind, status?: number): BackendError {
   const err = new Error(message) as BackendError;
   err.kind = kind;
@@ -561,7 +571,12 @@ export async function callFunction<T>(
     const message =
       (data as { error?: string })?.error ||
       `Axlion hit a server problem (HTTP ${res.status}). Tap Retry.`;
-    throw backendError(message, res.status === 504 ? 'timeout' : 'server', res.status);
+    const err = backendError(message, res.status === 504 ? 'timeout' : 'server', res.status);
+    const d = data as { waitSeconds?: number; budget?: FreeLaneBudget; status?: string };
+    if (typeof d?.waitSeconds === 'number') err.waitSeconds = d.waitSeconds;
+    if (d?.budget) err.budget = d.budget;
+    if (d?.status) err.state = d.status;
+    throw err;
   }
   return data as T;
 }

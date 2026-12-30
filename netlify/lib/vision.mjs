@@ -9,6 +9,8 @@ export const VISION_URL = 'https://integrate.api.nvidia.com/v1/chat/completions'
 export const VISION_MAX_IMAGE_BYTES = 3_500_000; // after client downscale
 export const VISION_TIMEOUT_MS = 45_000;
 
+import { tryAcquireBudget, budgetWaitingCopy } from './nvidiaBudget.mjs';
+
 const scrub = (s) => String(s ?? '')
   .replace(/nemotron[-\w.]*/gi, 'vision lane')
   .replace(/nvidia/gi, 'cloud lane');
@@ -63,6 +65,14 @@ export async function runVision({ prompt, imageDataUrl }, env = process.env, fet
     return { ok: false, httpStatus: 429, status: 'Needs attention',
       error: 'Astra vision hit its daily free cap. It resets tomorrow — no reply was faked.' };
   }
+  // Shared 40/min budget, media lane: clips/vision/judge share 30,
+  // chatting keeps its guaranteed 10. Spent = honest Waiting.
+  const spend = tryAcquireBudget('media');
+  if (!spend.ok) {
+    return { ok: false, httpStatus: 429, status: 'Waiting',
+      waitSeconds: spend.waitSeconds, budget: spend.budget,
+      error: budgetWaitingCopy(spend.waitSeconds, 'Astra vision') };
+  }
   let res;
   try {
     res = await fetchFn(VISION_URL, {
@@ -95,7 +105,7 @@ export async function runVision({ prompt, imageDataUrl }, env = process.env, fet
       error: 'Astra vision returned an empty look. No reply was faked — tap Retry.' };
   }
   day.count += 1;
-  return { ok: true, status: 'Done', content, lane: 'Astra vision' };
+  return { ok: true, status: 'Done', content, lane: 'Astra vision', budget: spend.budget };
 }
 
 // ---------- Grolo clip judge ----------
@@ -145,6 +155,10 @@ export async function runClipJudge(input, env = process.env, fetchFn = fetch) {
   if (day.date !== today()) { day.date = today(); day.count = 0; }
   if (day.count >= visionDailyCap(env)) return { ok: false, httpStatus: 429, status: 'Needs attention',
     error: 'Clip judge hit its daily free cap. It resets tomorrow — no score was faked.' };
+  const spend = tryAcquireBudget('media');
+  if (!spend.ok) return { ok: false, httpStatus: 429, status: 'Waiting',
+    waitSeconds: spend.waitSeconds, budget: spend.budget,
+    error: budgetWaitingCopy(spend.waitSeconds, 'the clip judge') };
   let res;
   try {
     res = await fetchFn(VISION_URL, { method: 'POST',
@@ -164,6 +178,6 @@ export async function runClipJudge(input, env = process.env, fetchFn = fetch) {
   if (!parsed) return { ok: false, httpStatus: 502, status: 'Needs attention',
     error: 'Clip judge returned unreadable scores. No score was faked — tap Retry.' };
   day.count += 1;
-  return { ok: true, status: 'Done', ...parsed,
+  return { ok: true, status: 'Done', ...parsed, budget: spend.budget,
     label: 'First-judge estimate — your eyeball is final.' };
 }

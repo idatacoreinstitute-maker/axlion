@@ -6,6 +6,7 @@
 // enforced client-side). The browser never sees GROQ_API_KEY.
 import { json, parseBody, accessGate, GROQ_MODELS, CHAT_TEMPERATURE } from '../lib/shared.mjs';
 import { runProviderChain, CHAT_MODELS } from '../lib/providers.mjs';
+import { budgetWaitingCopy } from '../lib/nvidiaBudget.mjs';
 import { ANIMATUS_DETAIL_RULES, ANIMATUS_MAX_TOKENS, ANIMATUS_SYSTEM_PROMPT, ANIMATUS_TEMPERATURE } from '../../shared/animatusPrompt.mjs';
 import { runVexeno, stripReasoningLeak, vexenoQuestion, vexenoTier } from '../../shared/vexeno.mjs';
 import { runDextram, dextramTier } from '../../shared/dextramTiers.mjs';
@@ -852,6 +853,7 @@ export async function handlen4m(event, body, deps = {}) {
       return json(200, {
         message: { role: 'assistant', content },
         mode: 'n4m',
+        ...(out.budget ? { budget: out.budget } : {}),
         ...(switched ? { notice: 'n4m switched brains to stay alive.' } : {}),
       });
     } catch (err) {
@@ -862,6 +864,16 @@ export async function handlen4m(event, body, deps = {}) {
         || /returned an empty reply/.test((err.attempts ?? []).join(' '));
       if (!emptyReply) break;
     }
+  }
+  // Shared budget spent and no lane answered: honest Waiting with
+  // countdown; the client auto-retries once when a slot opens.
+  if (lastErr?.budgetWaitSeconds > 0) {
+    return json(429, {
+      status: 'Waiting',
+      waitSeconds: lastErr.budgetWaitSeconds,
+      budget: lastErr.budget,
+      error: budgetWaitingCopy(lastErr.budgetWaitSeconds, 'chatting'),
+    });
   }
   return json(lastErr?.noProvider ? 503 : 502, {
     error: n4mFailureMessage(lastErr?.attempts ?? [], lastErr?.noProvider === true),
@@ -1077,9 +1089,19 @@ error: `Unknown model. Pick a branded Axlion chat model in the picker.`,
       fallback: out.fallback,
       message,
       attempts: cleanAttempts(out.attempts),
+      ...(out.budget ? { budget: out.budget } : {}),
       tokenSaver: { summarized: compacted.summarized, savedTokens: compacted.savedTokens },
     });
   } catch (err) {
+    if (err.budgetWaitSeconds > 0) {
+      return json(429, {
+        status: 'Waiting',
+        waitSeconds: err.budgetWaitSeconds,
+        budget: err.budget,
+        error: budgetWaitingCopy(err.budgetWaitSeconds, 'chatting'),
+        attempts: cleanAttempts(err.attempts),
+      });
+    }
     return json(err.noProvider ? 503 : 502, {
       error: sanitizeProviderText(err.message),
       attempts: cleanAttempts(err.attempts),

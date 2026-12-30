@@ -21,6 +21,8 @@
 //      verified payment method); tried only if a key is set.
 // GitHub Models retired 2026-07-30 — deliberately not included.
 
+import { tryAcquireBudget, budgetSnapshot } from './nvidiaBudget.mjs';
+
 export const GROQ_MODELS = [
   'qwen/qwen3.8-27b',
   'openai/gpt-oss-120b',
@@ -304,6 +306,10 @@ export async function runProviderChain({
   // then weaker fallbacks. Its attempt gets the larger time slice.
   heavyVision = false,
   visionOnly = false,
+  // Shared free-lane budget lane for the NVIDIA-key provider:
+  // 'chat' (guaranteed slice) for chatting/n4m. Media lanes spend
+  // through vision/groloCloud directly, never through here.
+  budgetLane = 'chat',
 } = {}) {
   const kobiVariant = GEMINI_KOBI_MODELS.includes(requestedModel);
   const usableAll = PROVIDERS.filter((p) => providerUsable(p, env));
@@ -333,6 +339,10 @@ export async function runProviderChain({
   const deadline = nowImpl() + totalBudgetMs;
   const attempts = [];
   let budgetOut = false;
+  // Set when the NVIDIA lane was skipped because the shared
+  // 40/min free-lane budget is spent; surfaced on the final error
+  // so chat/n4m can show a Waiting countdown + auto-retry once.
+  let laneBudgetWait = 0;
 
   for (const provider of usable) {
     if (budgetOut) break;
@@ -362,6 +372,18 @@ export async function runProviderChain({
           break;
         }
         const attemptTimeout = Math.max(1_000, Math.min((heavyVision || visionOnly) && provider.id === 'nvidia' ? 25_000 : timeoutMs, remaining));
+        // Shared budget: every NVIDIA-key request (this lane, clips,
+        // vision, judge) spends from one 40/min window. Spent =
+        // skip this provider honestly, keep falling through.
+        if (provider.id === 'nvidia') {
+          const spend = tryAcquireBudget(budgetLane, nowImpl());
+          if (!spend.ok) {
+            laneBudgetWait = spend.waitSeconds;
+            attempts.push(`Free lane budget used — wait ${spend.waitSeconds}s for a slot.`);
+            providerDead = true;
+            break;
+          }
+        }
         let res;
         try {
           res = await fetchImpl(`${provider.baseUrl(env)}/chat/completions`, {
@@ -450,6 +472,7 @@ export async function runProviderChain({
           model,
           message,
           attempts,
+          budget: budgetSnapshot(nowImpl()),
           fallback: kobiVariant
             ? !(provider.id === 'gemini' && model === requestedModel)
             : preferredProvider
@@ -471,5 +494,9 @@ export async function runProviderChain({
   err.attempts = attempts;
   err.noAltProvider = !altConfigured;
   err.configuredProviders = usable.map((p) => p.id);
+  if (laneBudgetWait > 0) {
+    err.budgetWaitSeconds = laneBudgetWait;
+    err.budget = budgetSnapshot(nowImpl());
+  }
   throw err;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { callFunction, isAbortError, loadArray, save, uid, type BackendError } from './lib';
+import { callFunction, isAbortError, loadArray, save, uid, type BackendError, type FreeLaneBudget } from './lib';
 import {
   n4mHonestNote, n4mLabel, n4mTools, n4mVersion,
   appendChatMessage, buildn4mPrompt, createApproval, createChatMessage,
@@ -34,6 +34,8 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
   const [elapsed, setElapsed] = useState(0);
   const [failedText, setFailedText] = useState<string | null>(null);
   const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string } | null>(null);
+  const [budget, setBudget] = useState<FreeLaneBudget | null>(null);
+  const [waiting, setWaiting] = useState<number | null>(null);
   const [toolProposal, setToolProposal] = useState<n4mToolProposal | null>(null);
   const [toolState, setToolState] = useState<'idle' | 'working' | 'done' | 'attention'>('idle');
   const [toolReceipt, setToolReceipt] = useState('');
@@ -53,6 +55,14 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
     const id = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 250);
     return () => clearInterval(id);
   }, [busy]);
+  // Free lane budget meter: shared 40/min across clips/vision/chat.
+  useEffect(() => {
+    let live = true;
+    callFunction<{ budget: FreeLaneBudget }>('grolo-cloud-status', { query: '?action=budget', timeoutMs: 15_000 })
+      .then((d) => { if (live && d.budget) setBudget(d.budget); })
+      .catch(() => { /* meter is best-effort; chat still works */ });
+    return () => { live = false; };
+  }, []);
   useEffect(() => {
     if (!settingsOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSettingsOpen(false); };
@@ -88,10 +98,10 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
     setApprovals(r.approvals); setNotice(r.note ?? 'Recorded.');
   }
 
-  async function sendChat(retryText?: string) {
+  async function sendChat(retryText?: string, opts?: { image?: { name: string; dataUrl: string } | null; autoRetried?: boolean }) {
     const text = (retryText ?? input).trim();
-    if ((!text && !attachedImage) || busy) return;
-    const image = attachedImage; setAttachedImage(null);
+    if ((!text && !attachedImage && !opts?.image) || busy) return;
+    const image = opts?.image ?? attachedImage; setAttachedImage(null);
     if (!retryText) {
       const userMsg = createChatMessage({ id: uid(), role: 'user', text }).message!;
       setChat(appendChatMessage(chat, userMsg));
@@ -110,7 +120,7 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const data = await callFunction<{ message?: { content?: string }; notice?: string }>('chat', {
+      const data = await callFunction<{ message?: { content?: string }; notice?: string; budget?: FreeLaneBudget }>('chat', {
         signal: controller.signal,
         timeoutMs: 55_000, // fallback chain budget server-side is 45s
         body: {
@@ -121,6 +131,7 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
           ...(image ? { imageDataUrl: image.dataUrl } : {}),
         },
       });
+      if (data.budget) setBudget(data.budget);
       const resolved = resolven4mReply(data);
       if (!resolved.ok) throw new Error(`${resolved.error} No reply was faked.`);
       const parsed = parsen4mToolProposal(resolved.text);
@@ -131,7 +142,26 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
       const reply = createChatMessage({ id: uid(), role: 'assistant', text: content }).message!;
       setChat((c) => appendChatMessage(c, reply));
     } catch (err) {
-      if (isAbortError(err)) {
+      const be = err as BackendError;
+      if (be?.budget) setBudget(be.budget);
+      if (!opts?.autoRetried && typeof be?.waitSeconds === 'number' && be.waitSeconds > 0) {
+        // Shared budget spent: honest Waiting countdown, then ONE
+        // auto-retry when a slot opens. Never silent, never faked.
+        let left = be.waitSeconds;
+        setWaiting(left);
+        setNotice(`Waiting — budget used. Chatting resumes in ${left}s; n4m will retry once automatically.`);
+        const tick = setInterval(() => {
+          left -= 1;
+          if (left > 0) {
+            setWaiting(left);
+            setNotice(`Waiting — budget used. Chatting resumes in ${left}s; n4m will retry once automatically.`);
+          }
+        }, 1000);
+        setTimeout(() => {
+          clearInterval(tick); setWaiting(null);
+          void sendChat(text, { image, autoRetried: true });
+        }, be.waitSeconds * 1000 + 250);
+      } else if (isAbortError(err)) {
         setNotice('Stopped. Your message is saved above; no reply was faked.');
       } else {
         const kind = (err as BackendError)?.kind;
@@ -243,6 +273,8 @@ export default function AgentPanel({ ownerId, onOpenChat }: { ownerId: string; o
             </div>
           ))}
           {busy && <p className="muted small" role="status">Working — n4m is thinking… {elapsed}s</p>}
+          {waiting !== null && <p className="muted small" role="status">Waiting — budget used, chatting resumes in {waiting}s. n4m retries once automatically.</p>}
+          {budget && <p className="muted small" role="status">{budget.label} · clips/vision {budget.mediaUsed}/{budget.mediaCap} · chatting keeps its slice</p>}
           <div ref={chatEndRef} />
         </div>
 

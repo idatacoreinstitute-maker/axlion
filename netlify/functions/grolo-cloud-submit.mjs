@@ -19,11 +19,13 @@ export async function handler(event) {
   if (checked.error) return json(checked.needsConfirmation ? 409 : 400,
     { error: checked.error, status: checked.status, quote: checked.quote || null });
   const result = await submitCloudJob(checked.value);
-  if (!result.ok) return json(result.httpStatus === 402 ? 402 : 502,
+  if (!result.ok) return json(result.status === 'Waiting' ? 429 : result.httpStatus === 402 ? 402 : 502,
     { error: result.error, status: result.status, upstreamStatus: result.upstreamStatus || null,
-      upstreamDetail: result.upstreamDetail || null, upstreamRequestId: result.upstreamRequestId || null });
+      upstreamDetail: result.upstreamDetail || null, upstreamRequestId: result.upstreamRequestId || null,
+      ...(result.waitSeconds ? { waitSeconds: result.waitSeconds, budget: result.budget } : {}) });
   return json(202, { jobId: result.jobId, provider: result.provider, statusUrl: result.statusUrl || null,
     status: result.status || 'Waiting', lane: GROLO_CLOUD_LABEL, estimate: result.estimate,
+    ...(result.budget ? { budget: result.budget } : {}),
     ...(result.videoUrl ? { videoUrl: result.videoUrl } : {}),
     creditsCharged: result.creditsCharged ?? null,
     watermark: checked.value.watermark,

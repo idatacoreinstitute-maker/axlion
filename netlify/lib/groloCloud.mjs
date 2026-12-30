@@ -16,6 +16,7 @@
 //     aspect_ratio:'16:9',generate_audio:true} + Idempotency-Key
 //    -> {id,polling_url,status}; poll -> completed + urls[]/unsigned_urls[].
 import { cloudHttpErrorCopy, cloudStatusCopy, cloudEstimate, allCloudEstimates, GROLO_CLOUD_RATES } from '../../shared/groloCloud.mjs';
+import { tryAcquireBudget, budgetSnapshot, budgetWaitingCopy } from './nvidiaBudget.mjs';
 
 // Agnes (parent-owned account, AGNES_API_KEY): agnes-video-2.5-flash
 //   ONLY, 720P, seconds "4"-"12", $0/s limited-time trial (list
@@ -52,12 +53,12 @@ export function pickCloudProvider(env = process.env, engine = 'primary', duratio
 }
 export function cloudQuote(env, durationSeconds, engine = 'primary') {
   const chosen = pickCloudProvider(env, engine, durationSeconds);
-  if (!chosen) return { configured: false, status: 'Needs attention',
+  if (!chosen) return { configured: false, status: 'Needs attention', budget: budgetSnapshot(),
     error: engine === 'lite'
       ? 'Grolo Cloud Lite needs REVIRAL_API_KEY set on the server. Your prompt is safe — add it in Vercel env vars, or use the primary cloud lane / free GPU lane.'
       : 'No cloud video key is set on the server yet. Your prompt is safe — add a free-lane key in Vercel env vars, or use the free GPU lane.',
     estimates: allCloudEstimates(durationSeconds) };
-  return { configured: true, status: 'Ready', estimate: chosen.estimateFor(durationSeconds),
+  return { configured: true, status: 'Ready', budget: budgetSnapshot(), estimate: chosen.estimateFor(durationSeconds),
     ...(engine === 'lite' ? { note: 'Grolo Cloud Lite makes one fixed 8s clip, no sound, flat 12 credits.' }
       : chosen.provider === 'cosmos' ? { note: 'Grolo Cloud free-endpoint lane: 720p, one clip up to about 7.9s, fictional/drawn prompts only. The provider watermark is burned in; the Grolo label still shows over the player per your toggle. If the trial ends this lane stops — it never bills silently.' }
       : chosen.provider === 'agnes' ? { note: 'Grolo Cloud $0 trial lane: 720p, up to 12s, limited-time free. If the trial ends this lane stops — it never bills silently.' }
@@ -152,6 +153,13 @@ export async function submitCloudJob(value, env = process.env, fetchFn = fetch) 
     if (cosmosDay.count >= cosmosDailyCap(env)) return { ok: false, provider, httpStatus: 429,
       status: 'Needs attention',
       error: 'The Grolo Cloud free-endpoint lane hit its daily safety cap (20 clips). Nothing was submitted or charged and your prompt is safe. Next: try again tomorrow, or use the Macher alt lane (free, slower — about 72 min). Nothing switches automatically.' };
+    // Shared 40/min budget, media lane (clips/vision/judge share
+    // 30; chatting keeps 10 guaranteed). Spent = honest Waiting,
+    // fresh tap after the countdown — clips never auto-retry.
+    const spend = tryAcquireBudget('media');
+    if (!spend.ok) return { ok: false, provider, httpStatus: 429,
+      status: 'Waiting', waitSeconds: spend.waitSeconds, budget: spend.budget,
+      error: `${budgetWaitingCopy(spend.waitSeconds, 'Grolo clips')} Your prompt is safe — queue it again after the wait.` };
     // Synchronous hosted generator: one POST returns the MP4 as
     // b64_video. 720p/24fps; 10s request = 189 frames (~7.9s, the
     // lane max), 5s = 121 frames. No audio track is promised, so
@@ -170,7 +178,7 @@ export async function submitCloudJob(value, env = process.env, fetchFn = fetch) 
       }
       cosmosDay.count += 1;
       const jobId = `cloud-${idempotencyKey || Date.now()}`;
-      const result = { ok: true, provider, jobId, status: 'Done', creditsCharged: 0, estimate,
+      const result = { ok: true, provider, jobId, status: 'Done', creditsCharged: 0, estimate, budget: spend.budget,
         videoUrl: `data:video/mp4;base64,${bytes.toString('base64')}`,
         note: 'Done — Grolo Cloud free-endpoint lane, 720p, about ' + (durationSeconds <= 5 ? '5s' : '7.9s') + '. Provider watermark is burned into the file; the Grolo label shows over the player per your watermark toggle.' };
       cosmosJobs.set(jobId, { bytes, result });

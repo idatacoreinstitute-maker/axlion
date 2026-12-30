@@ -13,13 +13,15 @@ export async function handler(event) {
     const jc = validateJudgeRequest(body);
     if (jc.error) return json(400, { error: jc.error, status: jc.status });
     const jr = await runClipJudge(jc.value);
-    if (!jr.ok) return json(jr.httpStatus, { error: jr.error, status: jr.status });
+    if (!jr.ok) return json(jr.httpStatus, { error: jr.error, status: jr.status,
+      ...(jr.waitSeconds ? { waitSeconds: jr.waitSeconds, budget: jr.budget } : {}) });
     const { ok, ...rest } = jr;
     return json(200, rest);
   }
   const checked = validateVisionRequest(body);
   if (checked.error) return json(400, { error: checked.error, status: checked.status });
   const result = await runVision(checked.value);
-  if (!result.ok) return json(result.httpStatus, { error: result.error, status: result.status });
-  return json(200, { message: { role: 'assistant', content: result.content }, status: result.status, lane: result.lane });
+  if (!result.ok) return json(result.httpStatus, { error: result.error, status: result.status,
+    ...(result.waitSeconds ? { waitSeconds: result.waitSeconds, budget: result.budget } : {}) });
+  return json(200, { message: { role: 'assistant', content: result.content }, status: result.status, lane: result.lane, budget: result.budget });
 }

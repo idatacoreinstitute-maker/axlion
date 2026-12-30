@@ -4,12 +4,16 @@
 // Gate first, like every credit-spending endpoint.
 import { json, accessGate } from '../lib/shared.mjs';
 import { pollCloudJob, downloadCloudContent, cloudQuote } from '../lib/groloCloud.mjs';
+import { budgetSnapshot } from '../lib/nvidiaBudget.mjs';
 
 export async function handler(event) {
   if (event.httpMethod !== 'GET') return json(405, { error: 'Method not allowed. Use GET.' });
   const blocked = await accessGate(event);
   if (blocked) return blocked;
   const q = event.queryStringParameters || {};
+  if (q.action === 'budget') {
+    return json(200, { status: 'Ready', budget: budgetSnapshot() });
+  }
   if (q.action === 'quote') {
     const d = Number(q.durationSeconds ?? 10);
     return json(200, cloudQuote(process.env, [5, 10, 15, 20].includes(d) ? d : 10, q.engine === 'lite' ? 'lite' : 'primary'));

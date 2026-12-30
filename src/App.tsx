@@ -75,6 +75,8 @@ import {
   type DisplayMessage,
   type GroloJob,
   type ChatModel,
+  type BackendError,
+  type FreeLaneBudget,
   type Preferences,
   type StatusResponse,
   type ToolCall,
@@ -357,7 +359,7 @@ export default function App() {
   const [groloPreview240, setGroloPreview240] = useState(true);
   // Grolo Cloud is the primary lane; free GPU lane stays selectable.
   const [groloLane, setGroloLane] = useState<'cloud' | 'free'>('cloud');
-  const [cloudQuote, setCloudQuote] = useState<{ configured: boolean; status: string; error?: string; estimate?: { label: string; kind: string } } | null>(null);
+  const [cloudQuote, setCloudQuote] = useState<{ configured: boolean; status: string; error?: string; estimate?: { label: string; kind: string }; budget?: FreeLaneBudget } | null>(null);
   const [cloudConfirm, setCloudConfirm] = useState(false);
   const [cloudEngine, setCloudEngine] = useState<'primary' | 'lite' | 'flow'>('primary');
   const [flowClip, setFlowClip] = useState<any>(null);
@@ -2873,7 +2875,7 @@ export default function App() {
     await send(text, truncated);
   }
 
-  async function runChatLoop(initialChat: Chat) {
+  async function runChatLoop(initialChat: Chat, autoRetried = false) {
     setSending(true);
     const controller = new AbortController();
     sendAbortRef.current = controller;
@@ -3003,6 +3005,24 @@ export default function App() {
         ],
       });
     } catch (err) {
+      const be = err as BackendError;
+      if (!autoRetried && typeof be?.waitSeconds === 'number' && be.waitSeconds > 0
+        && !controller.signal.aborted) {
+        // Shared free-lane budget spent: honest Waiting countdown,
+        // then ONE auto-retry when a slot opens. No fake reply.
+        let left = be.waitSeconds;
+        setNotice(`Waiting — budget used. Chatting resumes in ${left}s; retrying once automatically.`);
+        while (left > 0 && !controller.signal.aborted) {
+          await new Promise((r) => setTimeout(r, 1000));
+          left -= 1;
+          if (left > 0) setNotice(`Waiting — budget used. Chatting resumes in ${left}s; retrying once automatically.`);
+        }
+        if (!controller.signal.aborted) {
+          setNotice(null);
+          await runChatLoop(chat, true);
+          return;
+        }
+      }
       if (isAbortError(err) || controller.signal.aborted) {
         // Stopped by Afraz: honest chip, no fake reply, and no
         // dangling tool_calls left in the api history for next send.
@@ -3260,6 +3280,14 @@ export default function App() {
                     : <>Cloud cost for {groloLength}s: {allCloudEstimates(groloLength).map((e) => e.label).join(' / ')} depending on which key is set (free credits first).
                         {cloudQuote && !cloudQuote.configured ? <> {cloudQuote.error}</> : ' Checking the server quote…'}</>}
                   {' '}Watermark toggle stays on by default; cloud clips show the Grolo label over the player (not burned into the file yet).
+                </p>
+              )}
+              {groloLane === 'cloud' && cloudQuote?.budget && (
+                <p className="muted small" role="status">
+                  {cloudQuote.budget.label} · clips/vision {cloudQuote.budget.mediaUsed}/{cloudQuote.budget.mediaCap} · chatting keeps its slice
+                  {cloudQuote.budget.mediaWaitSeconds > 0
+                    ? ` · Waiting — clips resume in ${cloudQuote.budget.mediaWaitSeconds}s`
+                    : ''}
                 </p>
               )}
               {groloLane === 'cloud' && cloudConfirm && cloudQuote?.estimate && (
