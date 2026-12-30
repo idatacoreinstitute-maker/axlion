@@ -10,11 +10,13 @@ import {
   estimateTempo,
   fftMagnitudes,
   hearingRepresentation,
+  HEARING_MAX_SECONDS,
+  analyzeAudioAsync,
   normalizeTranscript,
   noteForHz,
   spectrogramAscii,
 } from '../shared/audioHearing.mjs';
-import { HEARING_FILE_ACCEPT, isVideoFile, videoMimeForName } from '../shared/hearingMedia.mjs';
+import { HEARING_FILE_ACCEPT, isVideoFile, videoMimeForName, downsampleMono, WAV_STORE_RATE } from '../shared/hearingMedia.mjs';
 
 const sine = (hz, seconds, sr = 44100, amp = 0.5) => {
   const out = new Float32Array(Math.floor(seconds * sr));
@@ -134,7 +136,7 @@ test('hearing wiring: video extraction fallback, never silent', () => {
   assert.match(ts, /captureStream/); // fallback route
   assert.match(ts, /silent\.gain\.value = 0/); // not element.muted
   assert.doesNotMatch(ts, /\.muted = true/);
-  assert.match(ts, /HEARING_MAX_SECONDS/); // 120s cap
+  assert.match(ts, /HEARING_MAX_SECONDS/); // 600s cap
   assert.match(ts, /no audio track/);
   assert.match(ts, /Video file spotted — ignoring the graphics/);
   assert.match(ts, /Extracting the audio track/);
@@ -146,7 +148,32 @@ test('hearing wiring: video extraction fallback, never silent', () => {
   const panel = readFileSync(new URL('../src/Hearing.tsx', import.meta.url), 'utf8');
   assert.match(panel, /Hear an audio or video file/);
   assert.match(panel, /accept=\{HEARING_FILE_ACCEPT\}/);
-  assert.match(panel, /audio track only/);
+  assert.match(panel, /ignores the graphics/);
   assert.match(panel, /busyLabel/);
   assert.doesNotMatch(panel, /Download extracted/); // no downloadable artifact
+  assert.match(ts, /audion-last-extracted-wav/); // single overwritable IDB slot
+  assert.match(ts, /storeExtractedWav/);
+  assert.match(ts, /wavStored = false/); // storage failure non-fatal
+  assert.match(panel, /one overwritable slot/);
+});
+
+test('hearing 10-minute cap: constant, truncation, async progress, downsample', async () => {
+  assert.equal(HEARING_MAX_SECONDS, 600);
+  assert.equal(WAV_STORE_RATE, 22050);
+  const sr = 8000;
+  const over = new Float32Array(601 * sr);
+  for (let i = 0; i < over.length; i++) over[i] = 0.4 * Math.sin(2 * Math.PI * 220 * i / sr);
+  const a = analyzeAudio(over, sr);
+  assert.equal(a.truncated, true);
+  assert.equal(a.durationSeconds, 600);
+  assert.match(hearingRepresentation(a, []).text, /truncated at 600s/);
+  let last = 0;
+  const b = await analyzeAudioAsync(sine(440, 3, 22050), 22050, {
+    onProgress: (f) => { assert.ok(f >= last); last = f; },
+  });
+  assert.equal(last, 1);
+  assert.ok(Math.abs(b.pitch.medianHz - 440) < 5);
+  const down = downsampleMono(sine(440, 1, 48000), 48000);
+  assert.ok(Math.abs(down.length - 22050) <= 1);
+  assert.equal(downsampleMono(down, 22050), down); // already capped: untouched
 });

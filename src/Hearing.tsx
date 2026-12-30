@@ -28,6 +28,7 @@ export default function Hearing({
   const [busyLabel, setBusyLabel] = useState('');
   const [error, setError] = useState('');
   const [sourceName, setSourceName] = useState('');
+  const [wavStored, setWavStored] = useState<boolean | null>(null);
   const [url, setUrl] = useState('');
   const micRef = useRef<MicHearing | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -74,8 +75,9 @@ export default function Hearing({
     ctx.putImageData(img, 0, 0);
   }, [analysis]);
 
-  function applyResult(result: { analysis: AudioAnalysis }) {
+  function applyResult(result: { analysis: AudioAnalysis; wavStored: boolean | null }) {
     setAnalysis(result.analysis);
+    setWavStored(result.wavStored);
   }
 
   async function onFile(file: File | undefined) {
@@ -165,7 +167,11 @@ export default function Hearing({
             <p className="muted">
               Audion 1.0 hearing — Web Audio FFT on this device: loudness, pitch, tempo, spectrogram,
               key — and a representation the AI can reason over. Nothing is uploaded.
-              Video files (iPhone MOV, MP4): Audion hears the audio track only.
+              Video files (iPhone MOV, MP4 screen recordings): Audion ignores the graphics,
+              extracts the audio track to WAV, and hears that. The extracted WAV is kept
+              on this device in one overwritable slot — each new video replaces it.
+              Audion listens up to 10 minutes. If fast extraction fails, the fallback
+              plays the video through in real time, so it takes as long as the clip.
             </p>
           </div>
         </div>
@@ -216,7 +222,9 @@ export default function Hearing({
           <>
             <p className="muted small">
               {sourceName} · {analysis.durationSeconds}s @ {analysis.sampleRate} Hz
-              {analysis.truncated ? ' · analyzed first 120s only' : ''}
+              {analysis.truncated ? ' · analyzed first 10 min only' : ''}
+              {wavStored === true ? ' · extracted WAV saved on-device (one overwritable slot)' : ''}
+              {wavStored === false ? ' · extracted WAV could not be saved on-device (storage full/private mode); hearing still worked' : ''}
             </p>
             <div className="hearing-grid">
               <article className="node-card"><h3>Kind</h3>

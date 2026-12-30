@@ -10,7 +10,7 @@
 export const HEARING_FRAME_SIZE = 2048;
 export const HEARING_HOP_SIZE = 1024;
 export const HEARING_BANDS = 48;
-export const HEARING_MAX_SECONDS = 120;
+export const HEARING_MAX_SECONDS = 600; // 10 minutes
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const round = (v, d = 3) => (Number.isFinite(v) ? Number(v.toFixed(d)) : null);
@@ -178,7 +178,9 @@ export function estimateTempo(onsets, hopSeconds) {
   const env = onsets.map((v) => Math.max(0, v - mean));
   // A steady tone has near-constant flux: no onsets, no tempo.
   // Require real peaks above the mean envelope before autocorrelating.
-  if (!env.some((v) => v > 0) || Math.max(...env) < mean * 1.5) {
+  let envMax = 0;
+  for (const v of env) if (v > envMax) envMax = v;
+  if (!env.some((v) => v > 0) || envMax < mean * 1.5) {
     return { bpm: null, confidence: 0 };
   }
   const minLag = Math.max(1, Math.floor(60 / 200 / hopSeconds));
@@ -228,9 +230,15 @@ export function estimateKey(chroma) {
  * Full-clip analysis. Samples: mono Float32Array-like in [-1, 1].
  * Caps at HEARING_MAX_SECONDS and says so (truncated flag).
  */
-export function analyzeAudio(samples, sampleRate, opts = {}) {
+function* analyzeAudioGen(samples, sampleRate, opts = {}) {
   const frameSize = opts.frameSize ?? HEARING_FRAME_SIZE;
-  const hop = opts.hopSize ?? HEARING_HOP_SIZE;
+  // Long files (up to 10 min): widen the hop so frame count stays
+  // bounded (~7500) instead of freezing on ~28k FFTs at 48 kHz.
+  // 80-100 ms hop still resolves song tempo/pitch/key sanely.
+  const hop = opts.hopSize ?? Math.max(
+    HEARING_HOP_SIZE,
+    Math.ceil(Math.min(samples.length, HEARING_MAX_SECONDS * sampleRate) / 7500),
+  );
   const maxSamples = Math.floor(HEARING_MAX_SECONDS * sampleRate);
   const truncated = samples.length > maxSamples;
   const data = truncated ? samples.slice(0, maxSamples) : samples;
@@ -252,6 +260,9 @@ export function analyzeAudio(samples, sampleRate, opts = {}) {
       pitchHz: f.pitch.hz, pitchConfidence: f.pitch.confidence,
       bands: f.bands, chroma: f.chroma,
     });
+    if (frames.length % 250 === 0) {
+      yield Math.min(1, (start + frameSize) / Math.max(1, data.length));
+    }
   }
   const loud = loudnessOf(data);
   const voiced = frames.filter((f) => f.pitchHz && f.pitchConfidence >= 0.5);
@@ -260,7 +271,8 @@ export function analyzeAudio(samples, sampleRate, opts = {}) {
   const silent = frames.filter((f) => (f.rmsDb ?? -Infinity) < -50).length;
   const chromaMean = new Array(12).fill(0);
   for (const f of frames) f.chroma.forEach((v, i) => { chromaMean[i] += v / Math.max(1, frames.length); });
-  const bandMax = Math.max(1e-9, ...frames.flatMap((f) => [...f.bands]));
+  let bandMax = 1e-9;
+  for (const f of frames) for (const v of f.bands) if (v > bandMax) bandMax = v;
   const spectrogram = frames.map((f) => [...f.bands].map((v) =>
     round(clamp01((20 * Math.log10(v / bandMax + 1e-9) + 60) / 60), 2)));
   const tempo = estimateTempo(onsets, hop / sampleRate);
@@ -293,6 +305,27 @@ export function analyzeAudio(samples, sampleRate, opts = {}) {
     frames: frames.map(({ bands, chroma, ...rest }) => rest),
     classification: { kind, reason, heuristic: true },
   };
+}
+
+export function analyzeAudio(samples, sampleRate, opts = {}) {
+  const gen = analyzeAudioGen(samples, sampleRate, opts);
+  let step = gen.next();
+  while (!step.done) step = gen.next();
+  return step.value;
+}
+
+/** Chunked analysis that yields to the event loop so a 10-minute
+ * song never freezes the page. onProgress(fraction 0..1). */
+export async function analyzeAudioAsync(samples, sampleRate, opts = {}) {
+  const gen = analyzeAudioGen(samples, sampleRate, opts);
+  let step = gen.next();
+  while (!step.done) {
+    opts.onProgress?.(step.value);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    step = gen.next();
+  }
+  opts.onProgress?.(1);
+  return step.value;
 }
 
 /** Validate/clamp transcript segments from Web Speech or manual entry. */

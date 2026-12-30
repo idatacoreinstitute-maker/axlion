@@ -45,6 +45,7 @@ export function analyzeFrame(frame: ArrayLike<number>, sampleRate: number): {
 export function estimateTempo(onsets: number[], hopSeconds: number): { bpm: number | null; confidence: number };
 export function estimateKey(chroma: number[]): string | null;
 export function analyzeAudio(samples: Float32Array, sampleRate: number, opts?: { frameSize?: number; hopSize?: number }): AudioAnalysis;
+export function analyzeAudioAsync(samples: Float32Array, sampleRate: number, opts?: { frameSize?: number; hopSize?: number; onProgress?: (fraction: number) => void }): Promise<AudioAnalysis>;
 export function normalizeTranscript(segments: unknown, durationSeconds?: number): TranscriptSegment[];
 export function spectrogramAscii(analysis: AudioAnalysis, cols?: number, rows?: number): string;
 export function hearingRepresentation(

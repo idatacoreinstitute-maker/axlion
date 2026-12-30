@@ -31,3 +31,21 @@ export function videoMimeForName(name) {
     avi: 'video/x-msvideo',
   }[ext] ?? 'video/mp4';
 }
+
+/** Downsample mono PCM to a capped rate (box-average anti-alias).
+ * Extracted WAVs are stored at 22050 Hz: 10 min mono 16-bit is
+ * ~26.5 MB instead of ~57.6 MB at 48 kHz. */
+export const WAV_STORE_RATE = 22050;
+export function downsampleMono(samples, fromRate, toRate = WAV_STORE_RATE) {
+  if (!samples?.length || fromRate <= toRate) return samples;
+  const ratio = fromRate / toRate;
+  const out = new Float32Array(Math.floor(samples.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += samples[j];
+    out[i] = sum / Math.max(1, end - start);
+  }
+  return out;
+}

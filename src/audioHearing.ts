@@ -4,12 +4,13 @@
 // shared/audioHearing.mjs; nothing leaves the device here.
 import {
   analyzeAudio,
+  analyzeAudioAsync,
   analyzeFrame,
   HEARING_MAX_SECONDS,
   type AudioAnalysis,
   type TranscriptSegment,
 } from '../shared/audioHearing.mjs';
-import { isVideoFile, videoMimeForName } from '../shared/hearingMedia.mjs';
+import { isVideoFile, videoMimeForName, downsampleMono, WAV_STORE_RATE } from '../shared/hearingMedia.mjs';
 
 export type { AudioAnalysis, TranscriptSegment };
 
@@ -196,11 +197,52 @@ export interface HearingResult {
   /** True when the source was a video whose audio track was
    * extracted to WAV internally (no downloadable artifact). */
   extractedFromVideo: boolean;
+  /** Extracted WAV saved to the one overwritable IndexedDB slot?
+   * null = not a video extraction; false = storage failed, hearing
+   * still worked. */
+  wavStored: boolean | null;
+}
+
+export const AUDION_WAV_DB = 'axlion-audion';
+export const AUDION_WAV_KEY = 'audion-last-extracted-wav';
+
+/** Save the extracted WAV in a single overwritable IndexedDB slot
+ * (same pattern as VonoVoices samples): every new extraction
+ * replaces the last, no growing pile. Throws on quota/private
+ * mode; caller treats that as non-fatal. */
+export async function storeExtractedWav(wav: Blob, sourceName: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') throw new Error('IndexedDB unavailable');
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(AUDION_WAV_DB, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains('wav')) req.result.createObjectStore('wav');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('wav', 'readwrite');
+      tx.objectStore('wav').put(
+        { blob: wav, sourceName, savedAt: new Date().toISOString() },
+        AUDION_WAV_KEY,
+      );
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 /** Wrap mono PCM in a lossless WAV blob (16-bit). Audion listens
  * to this extracted WAV; it is internal only, never a download. */
-export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
+export function encodeWav(samplesIn: Float32Array, sampleRateIn: number): Blob {
+  // Stored WAV is capped at 22050 Hz mono: 10 min ≈ 26.5 MB in the
+  // one overwritable slot, not ~57.6 MB at 48 kHz.
+  const samples = downsampleMono(samplesIn, sampleRateIn, WAV_STORE_RATE);
+  const sampleRate = Math.min(sampleRateIn, WAV_STORE_RATE);
   const bytes = 44 + samples.length * 2;
   const buffer = new ArrayBuffer(bytes);
   const view = new DataView(buffer);
@@ -227,6 +269,37 @@ export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+/** Decode bytes at the capped store rate where possible, so a
+ * 10-minute song does not allocate 48 kHz stereo PCM. Safari
+ * decodes MP4/MOV AAC directly here — the fast extraction path. */
+async function decodeMono(blob: Blob): Promise<{ samples: Float32Array; sampleRate: number }> {
+  const data = await blob.arrayBuffer();
+  try {
+    const offline = new OfflineAudioContext(1, 1, WAV_STORE_RATE);
+    const buffer = await offline.decodeAudioData(data.slice(0));
+    return { samples: bufferToMono(buffer), sampleRate: buffer.sampleRate };
+  } catch {
+    const ctx = audioContext();
+    try {
+      const buffer = await ctx.decodeAudioData(data);
+      return { samples: bufferToMono(buffer), sampleRate: buffer.sampleRate };
+    } finally {
+      void ctx.close().catch(() => undefined);
+    }
+  }
+}
+
+async function hearWithProgress(
+  samples: Float32Array,
+  sampleRate: number,
+  label: string,
+  onStatus?: HearingStatus,
+): Promise<AudioAnalysis> {
+  return analyzeAudioAsync(samples, sampleRate, {
+    onProgress: (f) => onStatus?.(`${label} ${Math.round(f * 100)}%…`),
+  });
+}
+
 async function analyzeBlob(
   blob: Blob,
   name: string,
@@ -236,54 +309,51 @@ async function analyzeBlob(
     // Afraz's rule: a video file is not direct audio. Ignore the
     // graphics, extract the audio track into WAV, hear that WAV.
     onStatus?.('Video file spotted — ignoring the graphics');
+    let samples: Float32Array;
+    let sampleRate: number;
+    let truncated = false;
     try {
-      const { samples, sampleRate, truncated } = await extractVideoAudio(blob, onStatus);
+      // Fast path: direct decode of the audio track (Safari does
+      // MP4/MOV AAC natively). No realtime play-through needed.
       onStatus?.('Extracting the audio track to WAV…');
-      const wav = encodeWav(samples, sampleRate);
-      onStatus?.('Hearing the extracted WAV…');
-      const ctx = audioContext();
-      let analysis: AudioAnalysis;
-      try {
-        const decoded = await ctx.decodeAudioData(await wav.arrayBuffer());
-        analysis = analyzeAudio(bufferToMono(decoded), decoded.sampleRate);
-      } finally {
-        void ctx.close().catch(() => undefined);
-      }
-      return {
-        analysis: truncated && !analysis.truncated
-          ? { ...analysis, truncated: true }
-          : analysis,
-        extractedFromVideo: true,
-      };
-    } catch (extractError) {
-      // Extraction can fail where plain decode works (odd codecs):
-      // hear the track directly rather than failing outright.
-      onStatus?.('Extraction hit a snag — hearing the audio track directly…');
-      const ctx = audioContext();
-      try {
-        const buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
-        return {
-          analysis: analyzeAudio(bufferToMono(buffer), buffer.sampleRate),
-          extractedFromVideo: true,
-        };
-      } catch {
-        throw extractError;
-      } finally {
-        void ctx.close().catch(() => undefined);
-      }
+      ({ samples, sampleRate } = await decodeMono(blob));
+      truncated = samples.length > HEARING_MAX_SECONDS * sampleRate;
+      if (truncated) samples = samples.slice(0, HEARING_MAX_SECONDS * sampleRate);
+    } catch {
+      // Fallback only: realtime capture. Warn honestly — this
+      // takes as long as the clip itself.
+      onStatus?.(
+        'Fast extraction failed — playing the video through to capture its audio. ' +
+        'This takes as long as the clip itself…',
+      );
+      ({ samples, sampleRate, truncated } = await extractVideoAudio(blob, onStatus));
+      onStatus?.('Extracting the audio track to WAV…');
     }
-  }
-  const ctx = audioContext();
-  try {
-    const buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const wav = encodeWav(samples, sampleRate);
+    let wavStored = true;
+    try {
+      await storeExtractedWav(wav, name);
+    } catch {
+      wavStored = false; // non-fatal: hearing still works
+      onStatus?.('Could not save the extracted WAV on-device (storage full or private mode) — hearing it anyway…');
+    }
+    const decoded = await decodeMono(wav);
+    const analysis = await hearWithProgress(
+      decoded.samples, decoded.sampleRate, 'Hearing the extracted WAV…', onStatus);
     return {
-      analysis: analyzeAudio(bufferToMono(buffer), buffer.sampleRate),
-      extractedFromVideo: false,
+      analysis: truncated && !analysis.truncated
+        ? { ...analysis, truncated: true }
+        : analysis,
+      extractedFromVideo: true,
+      wavStored,
     };
+  }
+  try {
+    const { samples, sampleRate } = await decodeMono(blob);
+    const analysis = await hearWithProgress(samples, sampleRate, 'Hearing…', onStatus);
+    return { analysis, extractedFromVideo: false, wavStored: null };
   } catch (decodeError) {
     throw new Error(DECODE_FAIL, { cause: decodeError });
-  } finally {
-    void ctx.close().catch(() => undefined);
   }
 }
 
