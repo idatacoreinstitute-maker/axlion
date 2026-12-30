@@ -38,3 +38,47 @@ test('gate and fullscreen do not mimic system/scareware prompts', () => {
   // Fullscreen only from the explicit button handler, never on boot.
   assert.equal((linux.match(/requestFullscreen/g) || []).length, 1);
 });
+
+test('public landing root, lock screen at /unlock, real public pages', () => {
+  const main = read('src/main.tsx');
+  assert.match(main, /PublicSite/);
+  assert.match(main, /publicPathFor/);
+  assert.match(main, /\/unlock/);
+  const pub = read('src/PublicSite.tsx');
+  for (const p of ['/', '/about', '/privacy', '/contact']) {
+    assert.ok(pub.includes(`'${p}'`), `public path ${p}`);
+  }
+  // No code field anywhere on public pages.
+  assert.doesNotMatch(pub, /type="password"|Security code<\/span>/);
+  assert.match(pub, /private personal AI app/);
+  assert.match(pub, /officiaxlion@atomicmail\.io/);
+  // App names its locked path /unlock.
+  assert.match(read('src/App.tsx'), /pathname !== '\/unlock'/);
+});
+
+test('descriptive title/meta, Bing slot, robots + sitemap public only', () => {
+  const html = read('index.html');
+  assert.match(html, /<title>Axlion — private personal AI app<\/title>/);
+  assert.match(html, /og:title" content="Axlion — private personal AI app"/);
+  assert.match(html, /Bing Webmaster Tools verification slot/);
+  assert.doesNotMatch(html, /name="msvalidate\.01" content="(?!PLACEHOLDER)/);
+  // Static root fallback explains Axlion, no password field.
+  assert.match(html, /Static public landing fallback/);
+  assert.doesNotMatch(html, /type="password"/);
+  const robots = read('public/robots.txt');
+  assert.match(robots, /Sitemap: https:\/\/axlion\.vercel\.app\/sitemap\.xml/);
+  assert.match(robots, /Disallow: \/unlock/);
+  const sitemap = read('public/sitemap.xml');
+  for (const u of ['/', '/about', '/privacy', '/contact']) {
+    assert.ok(sitemap.includes(`https://axlion.vercel.app${u}<`), `sitemap ${u}`);
+  }
+  assert.doesNotMatch(sitemap, /unlock|api/);
+});
+
+test('HSTS header present alongside CSP/nosniff/referrer/frame DENY', () => {
+  const vercel = JSON.parse(read('vercel.json'));
+  const all = vercel.headers.find((h) => h.source === '/(.*)');
+  const keys = Object.fromEntries(all.headers.map((h) => [h.key, h.value]));
+  assert.match(keys['Strict-Transport-Security'], /max-age=31536000/);
+  assert.match(keys['Referrer-Policy'], /strict-origin/);
+});

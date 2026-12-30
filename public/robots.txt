@@ -1,4 +1,10 @@
 User-agent: *
-Allow: /
+Allow: /$
+Allow: /about
+Allow: /privacy
+Allow: /contact
 Disallow: /api/
 Disallow: /oauth/
+Disallow: /unlock
+
+Sitemap: https://axlion.vercel.app/sitemap.xml

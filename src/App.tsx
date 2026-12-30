@@ -603,6 +603,15 @@ export default function App() {
   // not-configured server shows the exact setup message; an empty
   // probe can never unlock. Afraz types the code every fresh load.
   useEffect(() => {
+    // Lock screen lives at /unlock (public landing is /). Any app
+    // path that loads locked names itself /unlock, query intact.
+    if (window.location.pathname !== '/unlock') {
+      window.history.replaceState(
+        null,
+        '',
+        `/unlock${window.location.search}${window.location.hash}`,
+      );
+    }
     let cancelled = false;
     (async () => {
       const result = await verifyAccessCode('');
@@ -4470,6 +4479,10 @@ export default function App() {
               </button>
             </>
           )}
+          <p className="muted small gate-public-links">
+            <a href="/">About Axlion</a> · <a href="/privacy">Privacy</a> ·{' '}
+            <a href="/contact">Contact</a>
+          </p>
         </form>
       </div>
     );

@@ -6,17 +6,34 @@
     <meta name="description" content="Axlion — a private, calm, minimal AI app. Chat, tools, files, and Grolo video. No downloads, no payments, no phone numbers." />
     <meta name="application-name" content="Axlion" />
     <meta name="author" content="Axlion" />
-    <meta property="og:title" content="Axlion" />
-    <meta property="og:description" content="A private personal AI app: chat, tools, files, and Grolo video." />
+    <!-- Bing Webmaster Tools verification slot: add the msvalidate.01
+         meta tag here if the owner ever registers the site. No
+         account or Microsoft submission is made from this code. -->
+    <meta property="og:title" content="Axlion — private personal AI app" />
+    <meta property="og:description" content="A private personal AI app: chat, tools, files, and Grolo video. The app is locked; this page explains what Axlion is." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://axlion.vercel.app/" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Axlion — private personal AI app" />
+    <meta name="twitter:description" content="Chat, tools, files, and Grolo video in one private browser app. Nothing to download or install." />
     <link rel="canonical" href="https://axlion.vercel.app/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Axlion</title>
+    <title>Axlion — private personal AI app</title>
   </head>
   <body>
-    <div id="root"></div>
-    <noscript><main style="font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;line-height:1.5"><h1>Axlion</h1><p>Axlion is a private personal AI app (chat, tools, files, and Grolo video). It needs JavaScript to run. It never asks for payment, phone calls, or software installs.</p></main></noscript>
+    <div id="root">
+      <!-- Static public landing fallback (replaced when the app
+           boots): explains Axlion with no code field, so visitors
+           and browser safety scanners never meet a bare code prompt
+           at the root. The owner's lock screen is at /unlock. -->
+      <main style="font-family:system-ui,sans-serif;max-width:42rem;margin:4rem auto;padding:0 1rem;line-height:1.6;color:#1f2321">
+        <h1>Axlion — a private personal AI app</h1>
+        <p>Axlion is a calm, minimal AI workspace: chat with branded models, small tools and files, agents that build websites, and Grolo video generation — all in the browser, with nothing to download or install.</p>
+        <p>The app itself is private and locked. The owner opens it at <a href="/unlock">/unlock</a> with their own security code, asked every time Axlion loads. Axlion never asks for payment, phone calls, remote access, or software installs.</p>
+        <p><a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/contact">Contact</a> · <a href="/unlock">Open Axlion</a></p>
+      </main>
+    </div>
+    <noscript><main style="font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;line-height:1.5"><h1>Axlion</h1><p>Axlion is a private personal AI app (chat, tools, files, and Grolo video). It needs JavaScript to run. It never asks for payment, phone calls, or software installs.</p><p><a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/contact">Contact</a></p></main></noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

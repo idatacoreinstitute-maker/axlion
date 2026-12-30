@@ -1356,3 +1356,35 @@ button:active { transform: scale(0.985); }
   display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 0.45rem 1rem; margin: 0.35rem 0 0.55rem;
 }
+
+/* Public landing / about / privacy / contact (SmartScreen fix):
+   white, minimal, no code field. Lock screen is /unlock. */
+.public-site { min-height: 100dvh; background: var(--bg); color: var(--text); }
+.public-nav {
+  display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;
+  justify-content: space-between; max-width: 56rem; margin: 0 auto;
+  padding: 1.25rem 1.5rem;
+}
+.public-brand { font-size: 1.35rem; font-weight: 650; letter-spacing: -0.02em; color: var(--text); text-decoration: none; }
+.public-nav nav { display: flex; flex-wrap: wrap; gap: 1.1rem; align-items: center; }
+.public-nav nav a { color: var(--muted); text-decoration: none; }
+.public-nav nav a:hover, .public-nav nav a[aria-current="page"] { color: var(--text); }
+.public-nav .public-open { color: var(--text); font-weight: 600; }
+.public-main { max-width: 42rem; margin: 0 auto; padding: 3rem 1.5rem 2rem; line-height: 1.65; }
+.public-main h1 { font-size: 2.2rem; line-height: 1.15; }
+.public-lede { font-size: 1.15rem; color: var(--muted); }
+.public-points { padding-left: 1.2rem; }
+.public-points li { margin: 0.4rem 0; }
+.public-cta {
+  display: inline-block; margin-top: 0.75rem; padding: 0.8rem 1.4rem;
+  border-radius: 999px; background: var(--text); color: #fff;
+  text-decoration: none; font-weight: 600;
+}
+.public-footer {
+  max-width: 42rem; margin: 0 auto; padding: 2rem 1.5rem 3rem;
+  color: var(--muted); font-size: 0.9rem; line-height: 1.6;
+  border-top: 1px solid var(--border);
+}
+.public-footer a, .public-main a { color: var(--accent); }
+.gate-public-links { margin-top: 1rem; }
+.gate-public-links a { color: var(--muted); }
