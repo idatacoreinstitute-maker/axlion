@@ -2,4 +2,4 @@ Expires: 2027-12-22T00:00:00Z
 Contact: https://github.com/idatacoreinstitute-maker/axlion
 Preferred-Languages: en
 Canonical: https://axlion.vercel.app/.well-known/security.txt
-Policy: Axlion is a private personal app. It never asks for payment, phone calls, remote access, or software installs.
+Policy: Axlion is a private personal app. It never asks for payment, phone calls, or remote access. The only downloads are the official Axlion Self-Host builds linked from the Updates section on the home page.

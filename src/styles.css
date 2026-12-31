@@ -1432,7 +1432,7 @@ button:active { transform: scale(0.985); }
 }
 .public-download:hover { border-color: var(--text); }
 .public-download strong { display: block; font-size: 1.05rem; margin-bottom: 0.3rem; }
-.public-download span { color: var(--muted); font-size: 0.95rem; }
+.public-download span { color: var(--muted); font-size: 0.95rem; overflow-wrap: anywhere; }
 .public-download-btn {
   display: inline-block; margin-top: 0.8rem; padding: 0.55rem 1.1rem;
   border-radius: 999px; background: var(--text); color: #fff !important;

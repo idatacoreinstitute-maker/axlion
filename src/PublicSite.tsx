@@ -103,25 +103,32 @@ export default function PublicSite({ path }: { path: PublicPath }) {
                 Ollama model or Axlion BYOK (bring your own key). No
                 account, no gate code. Axlion Cloud is a placeholder for
                 now — it still needs Stripe or Apple IAP — so BYOK is the
-                lane until then.
+                lane until then. The web app above needs no install at
+                all; Self-Host is optional, for running Axlion on your
+                own machine.
               </p>
               <div className="public-downloads">
                 <a className="public-download" href={DMG_DOWNLOAD}>
                   <strong>Download for macOS</strong>
                   <span>
-                    Axlion-Self-Host-0.2.0.dmg · native Swift, universal
-                    Intel + Apple Silicon, macOS 13+, 543 KB. Always DMG,
-                    never Mac App Store. Unsigned: right-click → Open the
-                    first time.
+                    Axlion-Self-Host-0.2.0.dmg · version 0.2.0, native
+                    Swift, universal Intel + Apple Silicon, macOS 13+,
+                    543 KB. Always DMG, never Mac App Store. Ad-hoc
+                    signed, not notarized: right-click → Open the first
+                    time. Built and smoke-tested on GitHub's Mac; not yet
+                    GUI-tested on a real Mac. SHA-256:
+                    81be222de9ff58814319202dd64ac5453eb4264617e99474b5ef2fa80142e35d
                   </span>
                   <span className="public-download-btn">Download DMG ↓</span>
                 </a>
                 <a className="public-download" href={WINDOWS_DOWNLOAD}>
                   <strong>Download for Windows</strong>
                   <span>
-                    Axlion-Self-Host-0.1.0-win.zip · portable, unzip and
-                    run, about 107 MB. Unsigned: SmartScreen may warn —
-                    More info → Run anyway.
+                    Axlion-Self-Host-0.1.0-win.zip · version 0.1.0,
+                    portable, unzip and run, 106 MB. Unsigned:
+                    SmartScreen may warn — More info → Run anyway.
+                    SHA-256:
+                    de3bf530e236eb4aef4a53fe16ad044e7ecce0b6b23628fdf3a64d8686c9428b
                   </span>
                   <span className="public-download-btn">Download ZIP ↓</span>
                 </a>
