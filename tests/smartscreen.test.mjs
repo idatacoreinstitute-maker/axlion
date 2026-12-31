@@ -121,3 +121,16 @@ test('per-route static fallback: distinct titles/meta/content, no-JS', async () 
   const netlify = read('netlify.toml');
   assert.ok(netlify.indexOf('from = "/about"') < netlify.indexOf('from = "/*"'));
 });
+
+test('landing Updates: ITS NEW!!! with Windows + DMG downloads', () => {
+  const pub = read('src/PublicSite.tsx');
+  assert.match(pub, /id="updates"/);
+  assert.match(pub, /ITS NEW!!!/);
+  assert.match(pub, /Axlion-Self-Host-0\.2\.0\.dmg/);
+  assert.match(pub, /Axlion-Self-Host-0\.1\.0-win\.zip/);
+  assert.match(pub, /never Mac App Store/);
+  const html = read('index.html');
+  assert.match(html, /Updates — ITS NEW!!!/);
+  assert.match(html, /Axlion-Self-Host-0\.2\.0\.dmg/);
+  assert.match(html, /Axlion-Self-Host-0\.1\.0-win\.zip/);
+});

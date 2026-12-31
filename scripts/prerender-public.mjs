@@ -27,12 +27,12 @@ export const PUBLIC_PAGES = [
     route: 'about',
     title: 'About Axlion — private personal AI app',
     description:
-      'About Axlion: a personal AI app built by its owner — chat, tools, files, website-building agents, and Grolo video, locked behind a security code. No public accounts, nothing to buy or install.',
+      'About Axlion: a personal AI app built by its owner — chat, tools, files, website-building agents, and Grolo video, locked behind a security code. No public accounts; free Self-Host downloads for Windows and macOS are in Updates on the home page.',
     body:
       '<h1>About Axlion</h1>' +
       '<p>Axlion is a personal AI app built by its owner, not a public product launch. It is a private workspace for chat, tools, files, website-building agents, and Grolo video.</p>' +
-      '<p>Everything inside the app sits behind the owner\'s security code, entered fresh on every load at <a href="/unlock">/unlock</a>. There are no public accounts, no sign-up, and nothing to buy or install.</p>' +
-      '<p>Axlion never asks for payment, phone calls, remote access, or software installs. If a page claiming to be Axlion asks for any of those, it is not this app.</p>',
+      '<p>Everything inside the app sits behind the owner\'s security code, entered fresh on every load at <a href="/unlock">/unlock</a>. There are no public accounts, no sign-up. The free Axlion Self-Host downloads for Windows and macOS live in <a href="/#updates">Updates</a> on the home page.</p>' +
+      '<p>Axlion never asks for payment, phone calls, or remote access. If a page claiming to be Axlion asks for any of those, it is not this app.</p>',
   },
   {
     route: 'privacy',
@@ -46,7 +46,7 @@ export const PUBLIC_PAGES = [
       '<li>The security code is asked on every fresh load and is not stored in cookies or browser storage.</li>' +
       '<li>App APIs refuse requests without the code.</li>' +
       '<li>Chats and files inside the app belong to the owner and are not published on these public pages.</li>' +
-      '<li>No payment details, phone numbers, or installs are ever requested.</li>' +
+      '<li>No payment details or phone numbers are ever requested.</li>' +
       '</ul>' +
       '<p>Questions about privacy can go to the project mailbox on the <a href="/contact">contact page</a>.</p>',
   },

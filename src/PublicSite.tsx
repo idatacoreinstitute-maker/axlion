@@ -10,6 +10,13 @@ export type PublicPath = (typeof PUBLIC_PATHS)[number];
 
 export const PROJECT_EMAIL = 'officiaxlion@atomicmail.io';
 
+export const SELFHOST_RELEASE =
+  'https://github.com/idatacoreinstitute-maker/axlion-selfhost/releases/tag/v0.2.0';
+export const DMG_DOWNLOAD =
+  'https://github.com/idatacoreinstitute-maker/axlion-selfhost/releases/download/v0.2.0/Axlion-Self-Host-0.2.0.dmg';
+export const WINDOWS_DOWNLOAD =
+  'https://github.com/idatacoreinstitute-maker/axlion-selfhost/releases/download/v0.2.0/Axlion-Self-Host-0.1.0-win.zip';
+
 export function publicPathFor(pathname: string): PublicPath | null {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   return (PUBLIC_PATHS as readonly string[]).includes(clean)
@@ -33,6 +40,7 @@ function Nav({ current }: { current: PublicPath }) {
             {label}
           </a>
         ))}
+        <a href="/#updates">Updates</a>
         <a className="public-open" href="/unlock">Open Axlion</a>
       </nav>
     </header>
@@ -44,7 +52,8 @@ function Footer() {
     <footer className="public-footer">
       <p>
         Axlion is a private personal app. It never asks for payment, phone
-        calls, remote access, or software installs.
+        calls, or remote access. The only downloads are the official
+        Axlion Self-Host builds linked in Updates above.
       </p>
       <p>
         <a href="/about">About</a> · <a href="/privacy">Privacy</a> ·{' '}
@@ -65,8 +74,8 @@ export default function PublicSite({ path }: { path: PublicPath }) {
             <p className="public-lede">
               Axlion is a calm, minimal AI workspace: chat with branded
               models, small tools and files, agents that build websites,
-              and Grolo video generation — all in the browser, with
-              nothing to download or install.
+              and Grolo video generation — in the browser, and now also
+              as Axlion Self-Host downloads for Windows and macOS.
             </p>
             <p>
               The app itself is private and locked. The owner opens it at{' '}
@@ -83,6 +92,47 @@ export default function PublicSite({ path }: { path: PublicPath }) {
             <p>
               <a className="public-cta" href="/unlock">Open Axlion</a>
             </p>
+
+            <section id="updates" className="public-updates" aria-label="Updates">
+              <h2>
+                Updates <span className="public-new">ITS NEW!!!</span>
+              </h2>
+              <p>
+                <strong>Axlion Self-Host is here.</strong> Your machine,
+                your brain: run Axlion on your own computer with a local
+                Ollama model or Axlion BYOK (bring your own key). No
+                account, no gate code. Axlion Cloud is a placeholder for
+                now — it still needs Stripe or Apple IAP — so BYOK is the
+                lane until then.
+              </p>
+              <div className="public-downloads">
+                <a className="public-download" href={DMG_DOWNLOAD}>
+                  <strong>Download for macOS</strong>
+                  <span>
+                    Axlion-Self-Host-0.2.0.dmg · native Swift, universal
+                    Intel + Apple Silicon, macOS 13+, 543 KB. Always DMG,
+                    never Mac App Store. Unsigned: right-click → Open the
+                    first time.
+                  </span>
+                  <span className="public-download-btn">Download DMG ↓</span>
+                </a>
+                <a className="public-download" href={WINDOWS_DOWNLOAD}>
+                  <strong>Download for Windows</strong>
+                  <span>
+                    Axlion-Self-Host-0.1.0-win.zip · portable, unzip and
+                    run, about 107 MB. Unsigned: SmartScreen may warn —
+                    More info → Run anyway.
+                  </span>
+                  <span className="public-download-btn">Download ZIP ↓</span>
+                </a>
+              </div>
+              <p className="public-updates-note">
+                Both builds are free and MIT licensed, from the official{' '}
+                <a href={SELFHOST_RELEASE}>Axlion Self-Host v0.2.0 release</a>.
+                If a download claiming to be Axlion comes from anywhere
+                else, it is not this app.
+              </p>
+            </section>
           </>
         )}
         {path === '/about' && (
@@ -96,13 +146,15 @@ export default function PublicSite({ path }: { path: PublicPath }) {
             <p>
               Everything inside the app sits behind the owner's security
               code, entered fresh on every load at{' '}
-              <a href="/unlock">/unlock</a>. There are no public accounts,
-              no sign-up, and nothing to buy or install.
+              <a href="/unlock">/unlock</a>. There are no public accounts
+              and no sign-up. The free Axlion Self-Host downloads for
+              Windows and macOS live in{' '}
+              <a href="/#updates">Updates</a> on the home page.
             </p>
             <p>
-              Axlion never asks for payment, phone calls, remote access,
-              or software installs. If a page claiming to be Axlion asks
-              for any of those, it is not this app.
+              Axlion never asks for payment, phone calls, or remote
+              access. If a page claiming to be Axlion asks for any of
+              those, it is not this app.
             </p>
           </>
         )}
@@ -118,7 +170,7 @@ export default function PublicSite({ path }: { path: PublicPath }) {
               <li>The security code is asked on every fresh load and is not stored in cookies or browser storage.</li>
               <li>App APIs refuse requests without the code.</li>
               <li>Chats and files inside the app belong to the owner and are not published on these public pages.</li>
-              <li>No payment details, phone numbers, or installs are ever requested.</li>
+              <li>No payment details or phone numbers are ever requested.</li>
             </ul>
             <p>
               Questions about privacy can go to the project mailbox on the{' '}
