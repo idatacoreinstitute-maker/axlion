@@ -82,3 +82,42 @@ test('HSTS header present alongside CSP/nosniff/referrer/frame DENY', () => {
   assert.match(keys['Strict-Transport-Security'], /max-age=31536000/);
   assert.match(keys['Referrer-Policy'], /strict-origin/);
 });
+
+test('per-route static fallback: distinct titles/meta/content, no-JS', async () => {
+  const { PUBLIC_PAGES, renderPublicPage } = await import(
+    '../scripts/prerender-public.mjs'
+  );
+  const shell = read('index.html');
+  const titles = new Set(['Axlion — private personal AI app']);
+  const bodies = new Set();
+  for (const page of PUBLIC_PAGES) {
+    const html = renderPublicPage(shell, page);
+    assert.ok(html.includes(`<title>${page.title}</title>`), page.route);
+    assert.ok(!titles.has(page.title), `distinct title ${page.route}`);
+    titles.add(page.title);
+    assert.ok(
+      html.includes(`rel="canonical" href="https://axlion.vercel.app/${page.route}"`),
+      `canonical ${page.route}`,
+    );
+    assert.ok(html.includes(`Static ${page.route} fallback`), page.route);
+    assert.doesNotMatch(html, /type="password"/);
+    // Absolute assets so /<route>/ depth cannot break the JS boot.
+    assert.doesNotMatch(html, /"\.\/assets\//);
+    bodies.add(page.body);
+  }
+  assert.equal(bodies.size, 3);
+  // Build runs the prerender; hosts route public paths to their files
+  // before the SPA catch-all.
+  assert.match(read('package.json'), /prerender-public\.mjs/);
+  const vercel = JSON.parse(read('vercel.json'));
+  const sources = vercel.rewrites.map((r) => r.source);
+  for (const r of ['/about', '/privacy', '/contact']) {
+    assert.ok(sources.indexOf(r) < sources.length - 1, `rewrite ${r} before catch-all`);
+    assert.equal(
+      vercel.rewrites[sources.indexOf(r)].destination,
+      `${r}/index.html`,
+    );
+  }
+  const netlify = read('netlify.toml');
+  assert.ok(netlify.indexOf('from = "/about"') < netlify.indexOf('from = "/*"'));
+});
